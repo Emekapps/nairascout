@@ -121,7 +121,8 @@ export const SELLER_PLANS: Record<SellerPlanId, SellerPlanSpec> = {
   sprawl: {
     id: 'sprawl',
     enumPlan: 'SPRAWL',
-    name: 'Sprawl',
+    // NS-UI-320, NS-UI-321: Display name renamed from Sprawl to Growth Plus
+    name: 'Growth Plus',
     tagline: 'For high-volume sellers and merchant teams (up to 5 seats)',
     monthlyPriceKobo: 25000000,
     maxActiveListings: 20,

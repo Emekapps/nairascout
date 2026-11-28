@@ -359,6 +359,11 @@ export default function DedicatedAppView({
     </footer>
   );
 
+  const isSellerSubPage =
+    section === 'seller-hub' ||
+    section === 'seller-listings' ||
+    section === 'seller-orders';
+
   return (
     <>
       <AppShell
@@ -387,17 +392,20 @@ export default function DedicatedAppView({
         onSelectSearchPerson={handleSelectSearchPerson}
         banners={banners}
         footer={footer}
+        headerMode={isSellerSubPage ? 'seller-subpage' : 'default'}
       >
         <div className="space-y-5">
-          <div>
-            <Link
-              href="/"
-              className="inline-flex items-center gap-1.5 text-xs font-semibold text-muted-foreground hover:text-foreground transition-colors"
-            >
-              <ArrowLeft className="w-4 h-4" aria-hidden="true" />
-              Back
-            </Link>
-          </div>
+          {!isSellerSubPage && (
+            <div>
+              <Link
+                href="/"
+                className="inline-flex items-center gap-1.5 text-xs font-semibold text-muted-foreground hover:text-foreground transition-colors"
+              >
+                <ArrowLeft className="w-4 h-4" aria-hidden="true" />
+                Back
+              </Link>
+            </div>
+          )}
 
           {section === 'referrals-inbox' && (
             <ReferralsView

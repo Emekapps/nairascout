@@ -166,8 +166,8 @@ VALUES
     'seller-plans-and-listing-media-limits',
     'SELLERS_PLANS',
     'Seller Plans, Listing Quotas, Multi-Image & Video Rules',
-    'Compare Starter, Traction, Growth, and Sprawl active listing caps, monthly publications, 10-image limits, and video links.',
-    E'# Seller Plans & Listing Entitlements\n\nAll plans support up to 10 images per listing and 10-day listing durations. Verified Sellers can publish listings up to their plan limits (Starter 1/3, Traction 3/10, Growth 5/25, Sprawl 20/100 and up to 5 team seats).',
+    'Compare Starter, Traction, Growth, and Growth Plus active listing caps, monthly publications, 10-image limits, and video links.',
+    E'# Seller Plans & Listing Entitlements\n\nAll plans support up to 10 images per listing and 10-day listing durations. Verified Sellers can publish listings up to their plan limits (Starter 1/3, Traction 3/10, Growth 5/25, Growth Plus 20/100 and up to 5 team seats).',
     'SELLER',
     5,
     TRUE

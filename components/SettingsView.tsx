@@ -1,11 +1,13 @@
 'use client';
 
+// NS-UI-310, NS-UI-320, NS-UI-322: Accounts Settings Header, Profile Cards, Privacy Controls & Verification Overhaul
 import { useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import {
   AlertTriangle,
   ArrowLeft,
+  Bell,
   Camera,
   CheckCircle2,
   Clock,
@@ -310,6 +312,11 @@ export default function SettingsView({ initialSnapshot, initialTab }: SettingsVi
     }
     return base;
   }, [liveStates, locationState]);
+
+  const unreadNotificationsCount = useMemo(
+    () => snapshot.notifications.filter((n) => !(n.isRead ?? n.read)).length,
+    [snapshot.notifications]
+  );
 
   if (!snapshot.authenticated || !scout) {
     return (
@@ -639,18 +646,36 @@ export default function SettingsView({ initialSnapshot, initialTab }: SettingsVi
             <ArrowLeft className="w-4 h-4" aria-hidden="true" />
             Back to Home
           </Link>
-          <div className="flex items-center gap-3">
-            <span className="font-sans text-xs text-muted-foreground">@{scout.handle}</span>
+          <div className="flex items-center gap-2">
+            <Link
+              href="/notifications"
+              aria-label={
+                unreadNotificationsCount > 0
+                  ? `Notifications (${unreadNotificationsCount} unread)`
+                  : 'Notifications'
+              }
+              className="relative inline-flex items-center justify-center w-10 h-10 rounded-lg border border-border bg-card text-foreground hover:bg-muted/70 transition-colors"
+            >
+              <Bell className="w-4 h-4" aria-hidden="true" />
+              {unreadNotificationsCount > 0 && (
+                <span
+                  aria-hidden="true"
+                  className="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-[#5C7C5D] dark:bg-[#6E9470] text-white font-numeric text-[10px] font-bold tabular-nums flex items-center justify-center shadow-xs"
+                >
+                  {unreadNotificationsCount > 99 ? '99+' : unreadNotificationsCount}
+                </span>
+              )}
+            </Link>
             <ThemeToggle />
           </div>
         </div>
       </header>
 
-      <main className="max-w-5xl mx-auto px-4 sm:px-8 py-8 space-y-8">
-        <div className="flex flex-col gap-5 border-b border-border pb-6">
+      <main className="max-w-5xl mx-auto px-4 sm:px-8 py-8 space-y-6">
+        <div className="flex flex-col gap-5 pb-1">
           <div>
             <h1 className="font-sans text-2xl md:text-3xl font-bold text-foreground">
-              Account Settings
+              {scout.displayName}
             </h1>
             <div className="mt-1.5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-1.5 text-sm text-muted-foreground">
               <span className="font-sans">{scout.email}</span>
@@ -673,9 +698,9 @@ export default function SettingsView({ initialSnapshot, initialTab }: SettingsVi
               {(
                 [
                   { id: 'profile', label: 'Profile' },
-                  { id: 'privacy', label: 'Privacy & Referrals' },
+                  { id: 'privacy', label: 'Privacy Controls' },
                   { id: 'security', label: 'Security & 2FA' },
-                  { id: 'verification', label: 'Verification & Banking' },
+                  { id: 'verification', label: 'Verification' },
                   { id: 'lifecycle', label: 'Account Lifecycle' },
                 ] as { id: SettingsTab; label: string }[]
               ).map((t) => (
@@ -771,7 +796,7 @@ export default function SettingsView({ initialSnapshot, initialTab }: SettingsVi
                       Profile Photo
                     </h2>
                     <p className="font-sans text-xs text-muted-foreground mt-0.5">
-                      Static JPG, PNG, or WebP (minimum 200 × 200 px, up to 5 MB). Square-cropped with EXIF/GPS metadata stripped automatically.
+                      Static JPG, PNG, or WebP (minimum 200 × 200 px, up to 5 MB).
                     </p>
                   </div>
                   <input
@@ -896,175 +921,87 @@ export default function SettingsView({ initialSnapshot, initialTab }: SettingsVi
               </div>
             </div>
 
-            {/* Card 4: Bio & Preferred Categories */}
-            <div className="rounded-2xl border border-border bg-card p-5 space-y-4">
-              <h2 className="font-sans text-base font-bold text-foreground">
-                Bio &amp; Preferred Categories
-              </h2>
-              <div>
-                <div className="flex items-center justify-between mb-1">
-                  <label htmlFor="settings-bio" className="block text-xs font-medium text-muted-foreground">
-                    Bio (Optional)
-                  </label>
-                  <span className="text-[11px] font-mono tabular-nums text-muted-foreground">
-                    {bio.length} / {SCOUT_BIO_MAX_LENGTH}
-                  </span>
-                </div>
-                <textarea
-                  id="settings-bio"
-                  rows={3}
-                  maxLength={SCOUT_BIO_MAX_LENGTH}
-                  value={bio}
-                  onChange={(e) => setBio(e.target.value.slice(0, SCOUT_BIO_MAX_LENGTH))}
-                  placeholder="Share a brief note about products or categories you follow..."
-                  className="w-full px-3.5 py-2 text-sm bg-background text-foreground border border-input rounded-xl"
-                />
+            {/* Card 4: Standalone Bio Container (NS-UI-322) */}
+            <div className="rounded-2xl border border-border bg-card p-4 space-y-2">
+              <div className="flex items-center justify-between">
+                <label htmlFor="settings-bio" className="block text-sm font-bold text-foreground">
+                  Bio (Optional)
+                </label>
+                <span className="text-[11px] font-numeric tabular-nums text-muted-foreground">
+                  {bio.length} / {SCOUT_BIO_MAX_LENGTH}
+                </span>
               </div>
+              <textarea
+                id="settings-bio"
+                rows={3}
+                maxLength={SCOUT_BIO_MAX_LENGTH}
+                value={bio}
+                onChange={(e) => setBio(e.target.value.slice(0, SCOUT_BIO_MAX_LENGTH))}
+                placeholder="Share a brief note about products or categories you follow..."
+                className="w-full px-3.5 py-2 text-sm bg-background text-foreground border border-input rounded-xl"
+              />
+            </div>
 
-              <div>
-                <p className="text-xs font-medium text-muted-foreground mb-2">Preferred Categories</p>
-                <div className="flex flex-wrap gap-2">
-                  {availableCategoryNames.map((cat) => {
-                    const active = preferredCategories.includes(cat);
-                    return (
-                      <button
-                        key={cat}
-                        type="button"
-                        onClick={() => toggleCategory(cat)}
-                        className={`px-3 py-1.5 text-xs rounded-xl border cursor-pointer ${
-                          active
-                            ? 'bg-[#2E5339] text-[#FFFFFF] border-[#2E5339] dark:bg-[#3A6B49] dark:border-[#3A6B49] font-semibold'
-                            : 'bg-background text-muted-foreground border-border'
-                        }`}
-                      >
+            {/* Unwrapped 3-Column Rounded-Square Tiles for Preferred Categories (NS-UI-322) */}
+            <div className="space-y-2.5 pt-1">
+              <p className="text-xs font-semibold text-foreground">Preferred Categories</p>
+              <div className="grid grid-cols-3 gap-2.5">
+                {availableCategoryNames.map((cat) => {
+                  const active = preferredCategories.includes(cat);
+                  return (
+                    <button
+                      key={cat}
+                      type="button"
+                      onClick={() => toggleCategory(cat)}
+                      aria-pressed={active}
+                      className={`min-h-[84px] rounded-xl p-2.5 flex flex-col items-center justify-center text-center transition-all relative cursor-pointer ${
+                        active
+                          ? 'border-2 border-[#5C7C5D] bg-[#F2F6F2] dark:bg-[#1F2E24] text-foreground font-semibold'
+                          : 'border border-[#E2DDD5] dark:border-[#2E3631] bg-card text-foreground font-medium hover:bg-muted/40'
+                      }`}
+                    >
+                      {active && (
+                        <CheckCircle2
+                          className="w-4 h-4 text-[#5C7C5D] dark:text-[#6E9470] mb-1 shrink-0"
+                          aria-hidden="true"
+                        />
+                      )}
+                      <span className="font-sans text-[11px] leading-tight line-clamp-2">
                         {cat}
-                      </button>
-                    );
-                  })}
-                </div>
+                      </span>
+                    </button>
+                  );
+                })}
               </div>
             </div>
 
-            {/* Card 5: Save & Privacy Link */}
-            <div className="rounded-2xl border border-border bg-card p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            {/* Unwrapped Save Profile Changes Button (NS-UI-322) */}
+            <div className="pt-2">
               <button
                 type="submit"
                 disabled={busy}
-                className="px-5 py-2.5 text-xs font-semibold text-primary-foreground bg-primary border border-primary-border rounded-xl hover:bg-primary/90 cursor-pointer"
+                className="w-full sm:w-auto px-5 py-2.5 text-xs font-semibold text-primary-foreground bg-primary border border-primary-border rounded-xl hover:bg-primary/90 cursor-pointer disabled:opacity-50"
               >
                 {busy ? 'Saving...' : 'Save Profile Changes'}
               </button>
-              <Link
-                href="/settings/privacy"
-                className="text-xs font-semibold text-foreground hover:underline"
-              >
-                Manage Privacy &amp; Profile Visibility →
-              </Link>
             </div>
           </form>
         )}
 
         {tab === 'privacy' && (
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-8">
-            <form
-              onSubmit={(e) => {
-                e.preventDefault();
-                patchSettings(
-                  {
-                    section: 'privacy',
-                    invitationPolicy,
-                    muteReferrals,
-                    profileVisibility,
-                  },
-                  'Privacy and referral preferences saved.'
-                );
-              }}
-              className="lg:col-span-7 bg-card border border-border rounded-2xl p-6 space-y-5"
-            >
-              <h2 className="font-sans text-lg font-bold text-foreground">
-                Scouts List, Profile Privacy &amp; Referral Controls
-              </h2>
-
-              <div className="space-y-2">
-                <label
-                  htmlFor="privacy-profile-visibility"
-                  className="block text-xs font-medium text-muted-foreground"
-                >
-                  Scout Profile Visibility
-                </label>
-                <select
-                  id="privacy-profile-visibility"
-                  value={profileVisibility}
-                  onChange={(e) => {
-                    const val = e.target.value;
-                    if (val === 'PRIVATE' || val === 'NETWORK_ONLY' || val === 'PUBLIC') {
-                      setProfileVisibility(val);
-                    }
-                  }}
-                  className="w-full px-3.5 py-2 text-sm border border-input rounded-xl bg-background text-foreground"
-                >
-                  <option value="PRIVATE">Private (Default) — Hide optional bio, State/LGA &amp; categories</option>
-                  <option value="NETWORK_ONLY">Scouts List Only — Share optional details with contacts</option>
-                  <option value="PUBLIC">Public Directory — Share optional details in Scouts search</option>
-                </select>
-                <p className="text-[11px] text-muted-foreground">
-                  Email address, phone number, Scouts List connections, referral ancestry, and wallet figures remain strictly private regardless of visibility mode.
-                </p>
-              </div>
-
-              <div className="space-y-2">
-                <label className="block text-xs font-medium text-muted-foreground">
-                  Who can send you Scouts List invitations?
-                </label>
-                <select
-                  value={invitationPolicy}
-                  onChange={(e) => setInvitationPolicy(e.target.value as InvitationPolicy)}
-                  className="w-full px-3.5 py-2 text-sm border border-input rounded-xl bg-background text-foreground"
-                >
-                  <option value="EVERYONE">EVERYONE — Any active Scout can invite you</option>
-                  <option value="CONTACTS_ONLY">
-                    CONTACTS_ONLY — Only Scouts sharing a mutual contact
-                  </option>
-                  <option value="NOBODY">NOBODY — Disable all incoming Scouts List invites</option>
-                </select>
-              </div>
-
-              <label className="flex items-start gap-3 p-4 bg-muted/50 border border-border rounded-xl cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={muteReferrals}
-                  onChange={(e) => setMuteReferrals(e.target.checked)}
-                  className="mt-0.5 accent-foreground"
-                />
-                <div className="text-xs">
-                  <p className="font-semibold text-foreground">Mute Incoming Product Referrals</p>
-                  <p className="text-muted-foreground mt-0.5">
-                    When enabled, other Scouts cannot dispatch new product referral cards to your
-                    inbox. Your permanent ancestry links remain unaffected.
-                  </p>
-                </div>
-              </label>
-
-              <button
-                type="submit"
-                disabled={busy}
-                className="px-5 py-2.5 text-xs font-semibold text-primary-foreground bg-primary border border-primary-border rounded-xl hover:bg-primary/90 cursor-pointer"
-              >
-                {busy ? 'Saving...' : 'Save Privacy Preferences'}
-              </button>
-            </form>
-
-            <div className="lg:col-span-5 bg-card border border-border rounded-2xl p-6 space-y-4">
-              <h3 className="font-sans text-lg font-bold text-foreground">
+          <div className="max-w-2xl space-y-4">
+            {/* Blocked Users Card moved to top (NS-UI-322) */}
+            <div className="bg-card border border-border rounded-2xl p-5 space-y-3">
+              <h2 className="font-sans text-base font-bold text-foreground">
                 Blocked Users ({snapshot.blockedUsers.length})
-              </h3>
+              </h2>
               <p className="text-xs text-muted-foreground">
                 Blocked accounts cannot view your directory entry, send invitations, or refer
                 products to you.
               </p>
 
               {snapshot.blockedUsers.length === 0 ? (
-                <p className="text-xs text-muted-foreground py-4">You have not blocked any users.</p>
+                <p className="text-xs text-muted-foreground py-2">You have not blocked any users.</p>
               ) : (
                 <div className="divide-y divide-border">
                   {snapshot.blockedUsers.map((b) => (
@@ -1091,6 +1028,170 @@ export default function SettingsView({ initialSnapshot, initialTab }: SettingsVi
                 </div>
               )}
             </div>
+
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                patchSettings(
+                  {
+                    section: 'privacy',
+                    invitationPolicy,
+                    muteReferrals,
+                    profileVisibility,
+                  },
+                  'Privacy and referral preferences saved.'
+                );
+              }}
+              className="space-y-4"
+            >
+              {/* Scout Profile Visibility Card + Selection Cards */}
+              <div className="rounded-2xl border border-border bg-card p-4 space-y-3">
+                <h2 className="font-sans text-base font-bold text-foreground">
+                  Scout Profile Visibility
+                </h2>
+                <div className="space-y-2.5">
+                  {(
+                    [
+                      {
+                        value: 'PRIVATE',
+                        label: 'Private (Default)',
+                        desc: 'Hide optional bio, State/LGA and categories',
+                      },
+                      {
+                        value: 'NETWORK_ONLY',
+                        label: 'Scouts List Only',
+                        desc: 'Share optional details with contacts',
+                      },
+                      {
+                        value: 'PUBLIC',
+                        label: 'Public Directory',
+                        desc: 'Share optional details in Scouts search',
+                      },
+                    ] as const
+                  ).map((opt) => {
+                    const selected = profileVisibility === opt.value;
+                    return (
+                      <button
+                        key={opt.value}
+                        type="button"
+                        onClick={() => setProfileVisibility(opt.value)}
+                        aria-pressed={selected}
+                        className={`w-full text-left rounded-xl p-3.5 flex items-start justify-between gap-3 transition-all cursor-pointer ${
+                          selected
+                            ? 'border-2 border-[#5C7C5D] bg-[#F2F6F2] dark:bg-[#1F2E24]'
+                            : 'border border-[#E2DDD5] dark:border-[#2E3631] bg-background hover:bg-muted/40'
+                        }`}
+                      >
+                        <div className="min-w-0">
+                          <p className="font-sans text-sm font-bold text-foreground">{opt.label}</p>
+                          <p className="font-sans text-xs text-muted-foreground mt-0.5">
+                            {opt.desc}
+                          </p>
+                        </div>
+                        {selected && (
+                          <CheckCircle2
+                            className="w-4 h-4 text-[#5C7C5D] dark:text-[#6E9470] shrink-0 mt-0.5"
+                            aria-hidden="true"
+                          />
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
+                <p className="text-[11px] text-muted-foreground leading-relaxed">
+                  Email address, phone number, Scouts List connections, referral ancestry, and wallet figures remain strictly private regardless of visibility mode.
+                </p>
+              </div>
+
+              {/* Scouts List Invitation Card + Selection Cards */}
+              <div className="rounded-2xl border border-border bg-card p-4 space-y-3">
+                <div>
+                  <h2 className="font-sans text-base font-bold text-foreground">
+                    Scouts List Invitation
+                  </h2>
+                  <p className="font-sans text-xs text-muted-foreground mt-0.5">
+                    Who can send you invitations?
+                  </p>
+                </div>
+                <div className="space-y-2.5">
+                  {(
+                    [
+                      {
+                        value: 'EVERYONE',
+                        label: 'Everyone',
+                        desc: 'Any active Scout can invite you',
+                      },
+                      {
+                        value: 'CONTACTS_ONLY',
+                        label: 'Contacts Only',
+                        desc: 'Only Scouts sharing a mutual contact',
+                      },
+                      {
+                        value: 'NOBODY',
+                        label: 'Nobody',
+                        desc: 'Disable all incoming Scouts List invites',
+                      },
+                    ] as const
+                  ).map((opt) => {
+                    const selected = invitationPolicy === opt.value;
+                    return (
+                      <button
+                        key={opt.value}
+                        type="button"
+                        onClick={() => setInvitationPolicy(opt.value)}
+                        aria-pressed={selected}
+                        className={`w-full text-left rounded-xl p-3.5 flex items-start justify-between gap-3 transition-all cursor-pointer ${
+                          selected
+                            ? 'border-2 border-[#5C7C5D] bg-[#F2F6F2] dark:bg-[#1F2E24]'
+                            : 'border border-[#E2DDD5] dark:border-[#2E3631] bg-background hover:bg-muted/40'
+                        }`}
+                      >
+                        <div className="min-w-0">
+                          <p className="font-sans text-sm font-bold text-foreground">{opt.label}</p>
+                          <p className="font-sans text-xs text-muted-foreground mt-0.5">
+                            {opt.desc}
+                          </p>
+                        </div>
+                        {selected && (
+                          <CheckCircle2
+                            className="w-4 h-4 text-[#5C7C5D] dark:text-[#6E9470] shrink-0 mt-0.5"
+                            aria-hidden="true"
+                          />
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* Mute Incoming Product Referrals Card */}
+              <label className="flex items-start gap-3 p-4 rounded-2xl border border-border bg-card cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={muteReferrals}
+                  onChange={(e) => setMuteReferrals(e.target.checked)}
+                  className="mt-0.5 accent-[#2E5339]"
+                />
+                <div className="text-xs">
+                  <p className="font-semibold text-foreground">Mute Incoming Product Referrals</p>
+                  <p className="text-muted-foreground mt-0.5 leading-relaxed">
+                    When enabled, other Scouts cannot dispatch new product referral cards to your
+                    inbox. Your permanent ancestry links remain unaffected
+                  </p>
+                </div>
+              </label>
+
+              {/* Unwrapped Save Privacy Preferences Button */}
+              <div className="pt-1">
+                <button
+                  type="submit"
+                  disabled={busy}
+                  className="w-full sm:w-auto px-5 py-2.5 text-xs font-semibold text-primary-foreground bg-primary border border-primary-border rounded-xl hover:bg-primary/90 cursor-pointer disabled:opacity-50"
+                >
+                  {busy ? 'Saving...' : 'Save Privacy Preferences'}
+                </button>
+              </div>
+            </form>
           </div>
         )}
 
@@ -1541,8 +1642,182 @@ export default function SettingsView({ initialSnapshot, initialTab }: SettingsVi
         )}
 
         {tab === 'verification' && (
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-8">
-            <div className="lg:col-span-7 bg-card border border-border rounded-2xl p-6 space-y-4">
+          <div className="max-w-3xl space-y-6">
+            {/* Submit Verification Details moved to top (NS-UI-322) */}
+            <form
+              onSubmit={async (e) => {
+                e.preventDefault();
+                const submitVerification = async () => {
+                  let targetPath = `verification-docs/${scout.id}/${docName}`;
+                  const supabase = createSupabaseBrowserClient();
+                  if (docFile && supabase) {
+                    const objectKey = `${scout.id}/${Date.now()}-${docFile.name}`;
+                    const { error: uploadErr } = await supabase.storage
+                      .from('verification-docs')
+                      .upload(objectKey, docFile, { upsert: true });
+                    if (uploadErr) {
+                      setFeedback({ type: 'err', message: uploadErr.message });
+                      return;
+                    }
+                    targetPath = `verification-docs/${objectKey}`;
+                  }
+                  await patchSettings(
+                    {
+                      section: 'verification',
+                      category: verifCat,
+                      evidencePaths: [targetPath],
+                      bankSummary: verifCat === 'PAYOUT_BANK' ? bankSummary : undefined,
+                    },
+                    `${verifCat} verification submitted for review.`
+                  );
+                };
+
+                if (verifCat === 'PAYOUT_BANK') {
+                  const cooldownRemaining = formatRemainingCooldown(
+                    scout.withdrawalCooldownUntil
+                  );
+                  if (cooldownRemaining) {
+                    setFeedback({
+                      type: 'err',
+                      message: `24-hour post-recovery financial cooling-off lock is active. Payout bank edits resume in ${cooldownRemaining}.`,
+                    });
+                    return;
+                  }
+                  requireFreshReauth('adding or updating your payout bank destination', submitVerification);
+                  return;
+                }
+
+                await submitVerification();
+              }}
+              className="bg-card border border-border rounded-2xl p-6 space-y-4"
+            >
+              <h2 className="font-sans text-lg font-bold text-foreground">
+                Submit Verification Details
+              </h2>
+
+              {verifCat === 'PAYOUT_BANK' &&
+                formatRemainingCooldown(scout.withdrawalCooldownUntil) && (
+                  <div className="p-3 rounded-xl bg-amber-500/10 border border-amber-500/30 text-xs text-amber-800 dark:text-amber-200 flex items-start gap-2">
+                    <Clock className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" />
+                    <span>
+                      24-hour cooling-off lock active after account recovery. Payout bank edits
+                      resume in {formatRemainingCooldown(scout.withdrawalCooldownUntil)}.
+                    </span>
+                  </div>
+                )}
+
+              <div className="space-y-2">
+                <p className="text-xs font-medium text-muted-foreground">
+                  Verification Category
+                </p>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  {(
+                    [
+                      {
+                        value: 'IDENTITY',
+                        label: 'IDENTITY',
+                        desc: "NIN/Passport/Driver's Licence",
+                      },
+                      {
+                        value: 'PAYOUT_BANK',
+                        label: 'PAYOUT BANK',
+                        desc: 'Naira Settlement Account',
+                      },
+                      {
+                        value: 'SELLER',
+                        label: 'SELLER',
+                        desc: 'Additional Seller Proof',
+                      },
+                      {
+                        value: 'BUSINESS',
+                        label: 'BUSINESS',
+                        desc: 'CAC Registration',
+                      },
+                    ] as const
+                  ).map((opt) => {
+                    const selected = verifCat === opt.value;
+                    return (
+                      <button
+                        key={opt.value}
+                        type="button"
+                        onClick={() => setVerifCat(opt.value)}
+                        aria-pressed={selected}
+                        className={`text-left rounded-xl p-3.5 flex items-start justify-between gap-2.5 transition-all cursor-pointer ${
+                          selected
+                            ? 'border-2 border-[#5C7C5D] bg-[#F2F6F2] dark:bg-[#1F2E24]'
+                            : 'border border-[#E2DDD5] dark:border-[#2E3631] bg-background hover:bg-muted/40'
+                        }`}
+                      >
+                        <div className="min-w-0">
+                          <p className="font-sans text-sm font-bold text-foreground">{opt.label}</p>
+                          <p className="font-sans text-xs text-muted-foreground mt-0.5">
+                            {opt.desc}
+                          </p>
+                        </div>
+                        {selected && (
+                          <CheckCircle2
+                            className="w-4 h-4 text-[#5C7C5D] dark:text-[#6E9470] shrink-0 mt-0.5"
+                            aria-hidden="true"
+                          />
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {verifCat === 'PAYOUT_BANK' && (
+                <div>
+                  <label className="block text-xs font-medium text-muted-foreground mb-1">
+                    Nigerian Bank &amp; Account Summary (Same-name match)
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={bankSummary}
+                    onChange={(e) => setBankSummary(e.target.value)}
+                    placeholder="e.g., GTBank · 0123456789"
+                    className="w-full px-3 py-2 text-sm bg-background text-foreground border border-input rounded-xl"
+                  />
+                </div>
+              )}
+
+              <div>
+                <label className="block text-xs font-medium text-muted-foreground mb-1">
+                  Evidence Document
+                </label>
+                <input
+                  type="file"
+                  onChange={(e) => {
+                    const f = e.target.files?.[0];
+                    if (f) {
+                      setDocFile(f);
+                      setDocName(f.name);
+                    }
+                  }}
+                  className="block w-full text-xs text-muted-foreground file:mr-3 file:py-2 file:px-3 file:rounded-lg file:border-0 file:bg-secondary file:text-secondary-foreground file:font-semibold"
+                />
+                <p className="mt-1 font-sans text-[11px] text-muted-foreground">
+                  {docFile
+                    ? `Document ready for submission (${docFile.name})`
+                    : 'Upload NIN, Passport, CAC, or Bank Proof (PDF, JPG, PNG)'}
+                </p>
+              </div>
+
+              <button
+                type="submit"
+                disabled={
+                  busy ||
+                  (verifCat === 'PAYOUT_BANK' &&
+                    Boolean(formatRemainingCooldown(scout.withdrawalCooldownUntil)))
+                }
+                className="w-full py-2.5 px-4 text-xs font-semibold text-primary-foreground bg-primary border border-primary-border rounded-xl hover:bg-primary/90 disabled:opacity-50 cursor-pointer"
+              >
+                {busy ? 'Submitting...' : 'Submit for Officer Review'}
+              </button>
+            </form>
+
+            <div className="bg-card border border-border rounded-2xl p-6 space-y-4">
               <div className="flex items-center gap-2">
                 <ShieldCheck className="w-4 h-4 text-success" aria-hidden="true" />
                 <h2 className="font-sans text-lg font-bold text-foreground">
@@ -1553,7 +1828,7 @@ export default function SettingsView({ initialSnapshot, initialTab }: SettingsVi
               <div className="divide-y divide-border">
                 {scout.verifications.length === 0 ? (
                   <p className="text-xs text-muted-foreground py-4">
-                    No verification submissions yet. Submit Identity or Bank details on the right.
+                    No verification submissions yet. Submit Identity or Bank details above.
                   </p>
                 ) : (
                   scout.verifications.map((v) => (
@@ -1701,135 +1976,6 @@ export default function SettingsView({ initialSnapshot, initialTab }: SettingsVi
                 </div>
               )}
             </div>
-
-            <form
-              onSubmit={async (e) => {
-                e.preventDefault();
-                const submitVerification = async () => {
-                  let targetPath = `verification-docs/${scout.id}/${docName}`;
-                  const supabase = createSupabaseBrowserClient();
-                  if (docFile && supabase) {
-                    const objectKey = `${scout.id}/${Date.now()}-${docFile.name}`;
-                    const { error: uploadErr } = await supabase.storage
-                      .from('verification-docs')
-                      .upload(objectKey, docFile, { upsert: true });
-                    if (uploadErr) {
-                      setFeedback({ type: 'err', message: uploadErr.message });
-                      return;
-                    }
-                    targetPath = `verification-docs/${objectKey}`;
-                  }
-                  await patchSettings(
-                    {
-                      section: 'verification',
-                      category: verifCat,
-                      evidencePaths: [targetPath],
-                      bankSummary: verifCat === 'PAYOUT_BANK' ? bankSummary : undefined,
-                    },
-                    `${verifCat} verification submitted for review.`
-                  );
-                };
-
-                if (verifCat === 'PAYOUT_BANK') {
-                  const cooldownRemaining = formatRemainingCooldown(
-                    scout.withdrawalCooldownUntil
-                  );
-                  if (cooldownRemaining) {
-                    setFeedback({
-                      type: 'err',
-                      message: `24-hour post-recovery financial cooling-off lock is active. Payout bank edits resume in ${cooldownRemaining}.`,
-                    });
-                    return;
-                  }
-                  requireFreshReauth('adding or updating your payout bank destination', submitVerification);
-                  return;
-                }
-
-                await submitVerification();
-              }}
-              className="lg:col-span-5 bg-card border border-border rounded-2xl p-6 space-y-4 self-start"
-            >
-              <h3 className="font-sans text-lg font-bold text-foreground">
-                Submit Verification / Bank Details
-              </h3>
-
-              {verifCat === 'PAYOUT_BANK' &&
-                formatRemainingCooldown(scout.withdrawalCooldownUntil) && (
-                  <div className="p-3 rounded-xl bg-amber-500/10 border border-amber-500/30 text-xs text-amber-800 dark:text-amber-200 flex items-start gap-2">
-                    <Clock className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" />
-                    <span>
-                      24-hour cooling-off lock active after account recovery. Payout bank edits
-                      resume in {formatRemainingCooldown(scout.withdrawalCooldownUntil)}.
-                    </span>
-                  </div>
-                )}
-
-              <div>
-                <label className="block text-xs font-medium text-muted-foreground mb-1">
-                  Verification Category
-                </label>
-                <select
-                  value={verifCat}
-                  onChange={(e) => setVerifCat(e.target.value as VerificationCategory)}
-                  className="appearance-none w-full px-3.5 py-2 text-sm border border-input rounded-xl bg-background text-foreground"
-                >
-                  <option value="IDENTITY">IDENTITY (NIN / Passport / Driver&apos;s License)</option>
-                  <option value="PAYOUT_BANK">PAYOUT_BANK (Nigerian Naira Settlement Account)</option>
-                  <option value="SELLER">SELLER (Additional Seller Proof)</option>
-                  <option value="BUSINESS">BUSINESS (CAC Registration)</option>
-                </select>
-              </div>
-
-              {verifCat === 'PAYOUT_BANK' && (
-                <div>
-                  <label className="block text-xs font-medium text-muted-foreground mb-1">
-                    Nigerian Bank &amp; Account Summary (Same-name match)
-                  </label>
-                  <input
-                    type="text"
-                    required
-                    value={bankSummary}
-                    onChange={(e) => setBankSummary(e.target.value)}
-                    placeholder="e.g., GTBank · 0123456789"
-                    className="w-full px-3 py-2 text-sm bg-background text-foreground border border-input rounded-xl"
-                  />
-                </div>
-              )}
-
-              <div>
-                <label className="block text-xs font-medium text-muted-foreground mb-1">
-                  Evidence Document
-                </label>
-                <input
-                  type="file"
-                  onChange={(e) => {
-                    const f = e.target.files?.[0];
-                    if (f) {
-                      setDocFile(f);
-                      setDocName(f.name);
-                    }
-                  }}
-                  className="block w-full text-xs text-muted-foreground file:mr-3 file:py-2 file:px-3 file:rounded-lg file:border-0 file:bg-secondary file:text-secondary-foreground file:font-semibold"
-                />
-                <p className="mt-1 font-sans text-[11px] text-muted-foreground">
-                  {docFile
-                    ? `Document ready for submission (${docFile.name})`
-                    : 'Upload NIN, Passport, CAC, or Bank Proof (PDF, JPG, PNG)'}
-                </p>
-              </div>
-
-              <button
-                type="submit"
-                disabled={
-                  busy ||
-                  (verifCat === 'PAYOUT_BANK' &&
-                    Boolean(formatRemainingCooldown(scout.withdrawalCooldownUntil)))
-                }
-                className="w-full py-2.5 px-4 text-xs font-semibold text-primary-foreground bg-primary border border-primary-border rounded-xl hover:bg-primary/90 disabled:opacity-50 cursor-pointer"
-              >
-                {busy ? 'Submitting...' : 'Submit for Officer Review'}
-              </button>
-            </form>
           </div>
         )}
 

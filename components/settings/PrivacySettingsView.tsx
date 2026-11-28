@@ -3,7 +3,7 @@
 // NS-UI-310, NS-UI-321 & NS-SCT-015: Dedicated Privacy Settings View
 import { useState } from 'react';
 import Link from 'next/link';
-import { Lock } from 'lucide-react';
+import { CheckCircle2, Lock } from 'lucide-react';
 import type { ProfileVisibility } from '@/lib/auth/rbac';
 import type { InvitationPolicy, NairaScoutSnapshot } from '@/lib/nairascout-store';
 import { UserIdentityRow } from '@/components/shared/UserIdentityRow';
@@ -34,7 +34,7 @@ export default function PrivacySettingsView({
       <div className="bg-card border border-border rounded-2xl p-10 text-center space-y-3">
         <Lock className="w-8 h-8 text-foreground mx-auto" aria-hidden="true" />
         <h1 className="font-sans text-xl md:text-2xl font-bold text-foreground">
-          Sign In to Manage Privacy Settings
+          Sign In to Manage Privacy Controls
         </h1>
         <p className="text-sm text-muted-foreground max-w-md mx-auto">
           Control profile visibility, Scouts List invitation permissions, referral muting, and
@@ -79,17 +79,11 @@ export default function PrivacySettingsView({
   };
 
   return (
-    <div className="space-y-6">
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-border pb-5">
-        <div>
-          <h1 className="font-sans text-xl md:text-2xl font-bold tracking-tight text-foreground">
-            Privacy Settings
-          </h1>
-          <p className="text-xs text-muted-foreground mt-1">
-            Private-by-default Scout controls. Email, phone, wallet balances, and ancestry remain
-            strictly private.
-          </p>
-        </div>
+    <div className="max-w-2xl space-y-6">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <h1 className="font-sans text-xl md:text-2xl font-bold tracking-tight text-foreground">
+          Privacy Controls
+        </h1>
         <Link
           href="/settings"
           className="text-xs font-semibold text-foreground hover:underline shrink-0"
@@ -111,145 +105,201 @@ export default function PrivacySettingsView({
         </div>
       )}
 
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-        <form
-          onSubmit={(e) => {
-            e.preventDefault();
-            void patchPrivacy(
-              {
-                section: 'privacy',
-                invitationPolicy,
-                muteReferrals,
-                profileVisibility,
-              },
-              'Privacy and referral preferences saved.'
-            );
-          }}
-          className="lg:col-span-7 bg-card border border-border rounded-2xl p-6 space-y-5"
-        >
-          <h2 className="font-sans text-lg font-bold text-foreground">
-            Profile Visibility &amp; Referral Controls
-          </h2>
+      {/* Blocked Users Card at Top */}
+      <div className="bg-card border border-border rounded-2xl p-5 space-y-3">
+        <h2 className="font-sans text-base font-bold text-foreground">
+          Blocked Users ({snapshot.blockedUsers.length})
+        </h2>
+        <p className="text-xs text-muted-foreground">
+          Blocked accounts cannot view your directory entry, send invitations, or refer products
+          to you.
+        </p>
 
-          <div className="space-y-2">
-            <label
-              htmlFor="dedicated-privacy-visibility"
-              className="block text-xs font-medium text-muted-foreground"
-            >
-              Scout Profile Visibility
-            </label>
-            <select
-              id="dedicated-privacy-visibility"
-              value={profileVisibility}
-              onChange={(e) => {
-                const val = e.target.value;
-                if (val === 'PRIVATE' || val === 'NETWORK_ONLY' || val === 'PUBLIC') {
-                  setProfileVisibility(val);
-                }
-              }}
-              className="w-full px-3.5 py-2 text-sm border border-input rounded-xl bg-background text-foreground"
-            >
-              <option value="PRIVATE">
-                Private (Default) — Hide optional bio, State/LGA &amp; categories
-              </option>
-              <option value="NETWORK_ONLY">
-                Scouts List Only — Share optional details with contacts
-              </option>
-              <option value="PUBLIC">
-                Public Directory — Share optional details in Scouts search
-              </option>
-            </select>
-            <p className="text-[11px] text-muted-foreground">
-              There is no public /scouts/[username] profile page. Only permitted directory snippets
-              are shown according to your selection.
+        {snapshot.blockedUsers.length === 0 ? (
+          <p className="text-xs text-muted-foreground py-2">You have not blocked any users.</p>
+        ) : (
+          <div className="divide-y divide-border">
+            {snapshot.blockedUsers.map((b) => (
+              <div key={b.userId} className="py-3 flex items-center justify-between gap-3">
+                <UserIdentityRow
+                  displayName={b.displayName}
+                  username={b.username}
+                  size="sm"
+                />
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() =>
+                    void patchPrivacy(
+                      { section: 'unblock', targetUserId: b.userId },
+                      `Unblocked @${b.username}.`
+                    )
+                  }
+                  className="px-3 py-1.5 text-xs font-semibold border border-border rounded-lg text-foreground hover:bg-muted cursor-pointer"
+                >
+                  Unblock
+                </button>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+
+      <form
+        onSubmit={(e) => {
+          e.preventDefault();
+          void patchPrivacy(
+            {
+              section: 'privacy',
+              invitationPolicy,
+              muteReferrals,
+              profileVisibility,
+            },
+            'Privacy and referral preferences saved.'
+          );
+        }}
+        className="space-y-4"
+      >
+        <div className="rounded-2xl border border-border bg-card p-4 space-y-3">
+          <h2 className="font-sans text-base font-bold text-foreground">
+            Scout Profile Visibility
+          </h2>
+          <div className="space-y-2.5">
+            {(
+              [
+                {
+                  value: 'PRIVATE',
+                  label: 'Private (Default)',
+                  desc: 'Hide optional bio, State/LGA and categories',
+                },
+                {
+                  value: 'NETWORK_ONLY',
+                  label: 'Scouts List Only',
+                  desc: 'Share optional details with contacts',
+                },
+                {
+                  value: 'PUBLIC',
+                  label: 'Public Directory',
+                  desc: 'Share optional details in Scouts search',
+                },
+              ] as const
+            ).map((opt) => {
+              const selected = profileVisibility === opt.value;
+              return (
+                <button
+                  key={opt.value}
+                  type="button"
+                  onClick={() => setProfileVisibility(opt.value)}
+                  aria-pressed={selected}
+                  className={`w-full text-left rounded-xl p-3.5 flex items-start justify-between gap-3 transition-all cursor-pointer ${
+                    selected
+                      ? 'border-2 border-[#5C7C5D] bg-[#F2F6F2] dark:bg-[#1F2E24]'
+                      : 'border border-[#E2DDD5] dark:border-[#2E3631] bg-background hover:bg-muted/40'
+                  }`}
+                >
+                  <div className="min-w-0">
+                    <p className="font-sans text-sm font-bold text-foreground">{opt.label}</p>
+                    <p className="font-sans text-xs text-muted-foreground mt-0.5">{opt.desc}</p>
+                  </div>
+                  {selected && (
+                    <CheckCircle2
+                      className="w-4 h-4 text-[#5C7C5D] dark:text-[#6E9470] shrink-0 mt-0.5"
+                      aria-hidden="true"
+                    />
+                  )}
+                </button>
+              );
+            })}
+          </div>
+          <p className="text-[11px] text-muted-foreground leading-relaxed">
+            Email address, phone number, Scouts List connections, referral ancestry, and wallet figures remain strictly private regardless of visibility mode.
+          </p>
+        </div>
+
+        <div className="rounded-2xl border border-border bg-card p-4 space-y-3">
+          <div>
+            <h2 className="font-sans text-base font-bold text-foreground">
+              Scouts List Invitation
+            </h2>
+            <p className="font-sans text-xs text-muted-foreground mt-0.5">
+              Who can send you invitations?
             </p>
           </div>
-
-          <div className="space-y-2">
-            <label
-              htmlFor="dedicated-invitation-policy"
-              className="block text-xs font-medium text-muted-foreground"
-            >
-              Who can send you Scouts List invitations?
-            </label>
-            <select
-              id="dedicated-invitation-policy"
-              value={invitationPolicy}
-              onChange={(e) => setInvitationPolicy(e.target.value as InvitationPolicy)}
-              className="w-full px-3.5 py-2 text-sm border border-input rounded-xl bg-background text-foreground"
-            >
-              <option value="EVERYONE">EVERYONE — Any active Scout can invite you</option>
-              <option value="CONTACTS_ONLY">
-                CONTACTS_ONLY — Only Scouts sharing a mutual contact
-              </option>
-              <option value="NOBODY">NOBODY — Disable all incoming Scouts List invites</option>
-            </select>
+          <div className="space-y-2.5">
+            {(
+              [
+                {
+                  value: 'EVERYONE',
+                  label: 'Everyone',
+                  desc: 'Any active Scout can invite you',
+                },
+                {
+                  value: 'CONTACTS_ONLY',
+                  label: 'Contacts Only',
+                  desc: 'Only Scouts sharing a mutual contact',
+                },
+                {
+                  value: 'NOBODY',
+                  label: 'Nobody',
+                  desc: 'Disable all incoming Scouts List invites',
+                },
+              ] as const
+            ).map((opt) => {
+              const selected = invitationPolicy === opt.value;
+              return (
+                <button
+                  key={opt.value}
+                  type="button"
+                  onClick={() => setInvitationPolicy(opt.value)}
+                  aria-pressed={selected}
+                  className={`w-full text-left rounded-xl p-3.5 flex items-start justify-between gap-3 transition-all cursor-pointer ${
+                    selected
+                      ? 'border-2 border-[#5C7C5D] bg-[#F2F6F2] dark:bg-[#1F2E24]'
+                      : 'border border-[#E2DDD5] dark:border-[#2E3631] bg-background hover:bg-muted/40'
+                  }`}
+                >
+                  <div className="min-w-0">
+                    <p className="font-sans text-sm font-bold text-foreground">{opt.label}</p>
+                    <p className="font-sans text-xs text-muted-foreground mt-0.5">{opt.desc}</p>
+                  </div>
+                  {selected && (
+                    <CheckCircle2
+                      className="w-4 h-4 text-[#5C7C5D] dark:text-[#6E9470] shrink-0 mt-0.5"
+                      aria-hidden="true"
+                    />
+                  )}
+                </button>
+              );
+            })}
           </div>
+        </div>
 
-          <label className="flex items-start gap-3 p-4 bg-muted/50 border border-border rounded-xl cursor-pointer">
-            <input
-              type="checkbox"
-              checked={muteReferrals}
-              onChange={(e) => setMuteReferrals(e.target.checked)}
-              className="mt-0.5 accent-foreground"
-            />
-            <div className="text-xs">
-              <p className="font-semibold text-foreground">Mute Incoming Product Referrals</p>
-              <p className="text-muted-foreground mt-0.5">
-                When enabled, other Scouts cannot dispatch new product referral cards to your inbox.
-                Your permanent ancestry links remain unaffected.
-              </p>
-            </div>
-          </label>
+        <label className="flex items-start gap-3 p-4 rounded-2xl border border-border bg-card cursor-pointer">
+          <input
+            type="checkbox"
+            checked={muteReferrals}
+            onChange={(e) => setMuteReferrals(e.target.checked)}
+            className="mt-0.5 accent-[#2E5339]"
+          />
+          <div className="text-xs">
+            <p className="font-semibold text-foreground">Mute Incoming Product Referrals</p>
+            <p className="text-muted-foreground mt-0.5 leading-relaxed">
+              When enabled, other Scouts cannot dispatch new product referral cards to your inbox.
+              Your permanent ancestry links remain unaffected
+            </p>
+          </div>
+        </label>
 
+        <div className="pt-1">
           <button
             type="submit"
             disabled={busy}
-            className="px-5 py-2.5 text-xs font-semibold text-primary-foreground bg-primary border border-primary-border rounded-xl hover:bg-primary/90 cursor-pointer disabled:opacity-50"
+            className="w-full sm:w-auto px-5 py-2.5 text-xs font-semibold text-primary-foreground bg-primary border border-primary-border rounded-xl hover:bg-primary/90 cursor-pointer disabled:opacity-50"
           >
             {busy ? 'Saving...' : 'Save Privacy Preferences'}
           </button>
-        </form>
-
-        <div className="lg:col-span-5 bg-card border border-border rounded-2xl p-6 space-y-4 self-start">
-          <h2 className="font-sans text-lg font-bold text-foreground">
-            Blocked Users ({snapshot.blockedUsers.length})
-          </h2>
-          <p className="text-xs text-muted-foreground">
-            Blocked accounts cannot view your directory entry, send invitations, or refer products
-            to you.
-          </p>
-
-          {snapshot.blockedUsers.length === 0 ? (
-            <p className="text-xs text-muted-foreground py-4">You have not blocked any users.</p>
-          ) : (
-            <div className="divide-y divide-border">
-              {snapshot.blockedUsers.map((b) => (
-                <div key={b.userId} className="py-3 flex items-center justify-between gap-3">
-                  <UserIdentityRow
-                    displayName={b.displayName}
-                    username={b.username}
-                    size="sm"
-                  />
-                  <button
-                    type="button"
-                    disabled={busy}
-                    onClick={() =>
-                      void patchPrivacy(
-                        { section: 'unblock', targetUserId: b.userId },
-                        `Unblocked @${b.username}.`
-                      )
-                    }
-                    className="px-3 py-1.5 text-xs font-semibold border border-border rounded-lg text-foreground hover:bg-muted cursor-pointer"
-                  >
-                    Unblock
-                  </button>
-                </div>
-              ))}
-            </div>
-          )}
         </div>
-      </div>
+      </form>
     </div>
   );
 }

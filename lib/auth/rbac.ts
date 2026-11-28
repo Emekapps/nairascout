@@ -485,7 +485,7 @@ export function assertCanManageSellerTeam(
 
   if (!entitlements.teamAccountsAllowed) {
     throw new AuthorizationError(
-      'Upgrade to the Sprawl plan to manage Seller team accounts (up to 5 seats).',
+      'Upgrade to the Growth Plus plan to manage Seller team accounts (up to 5 seats).',
       403,
       'SPRAWL_PLAN_REQUIRED'
     );
@@ -505,7 +505,7 @@ export function assertCanManageSellerTeam(
     options.activeOrInvitedSeats >= SPRAWL_MAX_TEAM_SEATS
   ) {
     throw new AuthorizationError(
-      `Sprawl plan seat cap (${SPRAWL_MAX_TEAM_SEATS} active or invited team seats) reached. Revoke an inactive seat before inviting another member.`,
+      `Growth Plus plan seat cap (${SPRAWL_MAX_TEAM_SEATS} active or invited team seats) reached. Revoke an inactive seat before inviting another member.`,
       403,
       'SPRAWL_TEAM_SEAT_LIMIT_REACHED'
     );

@@ -1,9 +1,10 @@
 'use client';
 
-// NS-UI-310 & NS-UI-312: Top Header Brand Wordmark & Enlarged 44x44 / 74x58 Mobile Touch Targets
+// NS-UI-310, NS-UI-312, NS-UI-320: Top Header Brand Wordmark, Sub-Page Back Header & Enlarged 44x44 / 74x58 Mobile Touch Targets
 import { useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import {
+  ArrowLeft,
   Bell,
   Loader2,
   LogIn,
@@ -15,6 +16,7 @@ import {
   User,
   X,
 } from 'lucide-react';
+import { ThemeToggle } from './ThemeToggle';
 import type {
   GlobalSearchCategoryHit,
   GlobalSearchPersonHit,
@@ -38,6 +40,7 @@ interface TopUtilityBarProps {
   onSelectHome: () => void;
   notifications: PlatformNotification[];
   authenticated: boolean;
+  headerMode?: 'default' | 'seller-subpage';
 }
 
 type FlatSearchItem =
@@ -58,6 +61,7 @@ export function TopUtilityBar({
   onSelectHome,
   notifications,
   authenticated,
+  headerMode = 'default',
 }: TopUtilityBarProps) {
   const [dropdownOpen, setDropdownOpen] = useState(false);
   const [searching, setSearching] = useState(false);
@@ -199,21 +203,34 @@ export function TopUtilityBar({
       searchResults!.categories.length > 0 ||
       searchResults!.people.length > 0);
 
+  const isSellerSubPage = headerMode === 'seller-subpage';
+
   return (
     <header className="sticky top-0 z-30 h-[76px] md:h-16 border-b border-border bg-background/85 backdrop-blur-md">
       <div className="h-full max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex items-center justify-between gap-2 sm:gap-5">
-        {/* Mobile Brand Wordmark (Lexend Extrabold 27px, Deep Forest Olive Light / White Dark) */}
-        <button
-          type="button"
-          onClick={onSelectHome}
-          className="md:hidden shrink-0 cursor-pointer"
-        >
-          <span className="font-brand font-extrabold text-[27px] leading-none tracking-tight text-[#2E5339] dark:text-[#FFFFFF]">
-            NairaScout
-          </span>
-        </button>
+        {isSellerSubPage ? (
+          <Link
+            href="/"
+            className="inline-flex items-center gap-1.5 text-xs font-semibold text-foreground hover:text-muted-foreground whitespace-nowrap shrink-0"
+          >
+            <ArrowLeft className="w-4 h-4" aria-hidden="true" />
+            Back to Home
+          </Link>
+        ) : (
+          /* Mobile Brand Wordmark (Lexend Extrabold 27px, Deep Forest Olive Light / White Dark) */
+          <button
+            type="button"
+            onClick={onSelectHome}
+            className="md:hidden shrink-0 cursor-pointer"
+          >
+            <span className="font-brand font-extrabold text-[27px] leading-none tracking-tight text-[#2E5339] dark:text-[#FFFFFF]">
+              NairaScout
+            </span>
+          </button>
+        )}
 
         {/* Global Smart Search + Location Trigger (Desktop) */}
+        {!isSellerSubPage && (
         <div className="hidden md:flex flex-1 max-w-xl items-center gap-2">
           <div ref={searchContainerRef} className="flex-1 min-w-0 relative">
             <form
@@ -483,17 +500,20 @@ export function TopUtilityBar({
             </span>
           </button>
         </div>
+        )}
 
-        {/* Right Utility Cluster: Mobile Search (74x58 wrapper, 44x44 icon) + Notifications Bell (74x58 wrapper, 44x44 icon) */}
+        {/* Right Utility Cluster: Mobile Search (when default) + Notifications Bell + ThemeToggle (on seller sub-pages) */}
         <div className="flex items-center gap-1 md:gap-2 shrink-0 ml-auto">
-          <button
-            type="button"
-            onClick={onOpenMobileSearch}
-            aria-label="Open search"
-            className="md:hidden inline-flex items-center justify-center h-[74px] w-[58px] rounded-xl text-foreground hover:bg-muted/70 transition-colors cursor-pointer"
-          >
-            <Search className="w-[44px] h-[44px] p-2.5" aria-hidden="true" />
-          </button>
+          {!isSellerSubPage && (
+            <button
+              type="button"
+              onClick={onOpenMobileSearch}
+              aria-label="Open search"
+              className="md:hidden inline-flex items-center justify-center h-[74px] w-[58px] rounded-xl text-foreground hover:bg-muted/70 transition-colors cursor-pointer"
+            >
+              <Search className="w-[44px] h-[44px] p-2.5" aria-hidden="true" />
+            </button>
+          )}
 
           {/* Notifications Bell navigating directly to dedicated Notifications page */}
           <Link
@@ -513,6 +533,8 @@ export function TopUtilityBar({
               </span>
             )}
           </Link>
+
+          {isSellerSubPage && <ThemeToggle />}
 
           {!authenticated && (
             <Link

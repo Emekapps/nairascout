@@ -665,6 +665,15 @@ async function ensureTablesReady(db: NairaScoutDb) {
             })
             .onConflictDoNothing({ target: helpArticles.slug });
         }
+        // NS-UI-320, NS-UI-321: Idempotently update existing DB copy from Sprawl to Growth Plus
+        await sql`
+          UPDATE public.help_articles
+          SET
+            summary = REPLACE(summary, 'Sprawl', 'Growth Plus'),
+            body_markdown = REPLACE(body_markdown, 'Sprawl', 'Growth Plus'),
+            updated_at = NOW()
+          WHERE summary LIKE '%Sprawl%' OR body_markdown LIKE '%Sprawl%';
+        `;
       })().catch((seedErr) => {
         globalForFoundationSeed.__nsFoundationSeeded = undefined;
         throw seedErr;
@@ -3204,7 +3213,7 @@ export async function createSellerDraftListing(
   if (rawVideoEntries.length > planEntitlements.maxVideosPerListing) {
     throw new AuthorizationError(
       planEntitlements.maxVideosPerListing === 0
-        ? `Your ${planSpec.name} plan does not include product video links. Upgrade to Traction, Growth, or Sprawl to attach videos.`
+        ? `Your ${planSpec.name} plan does not include product video links. Upgrade to Traction, Growth, or Growth Plus to attach videos.`
         : `Your ${planSpec.name} plan allows up to ${planEntitlements.maxVideosPerListing} video link(s) per listing.`,
       403,
       'VIDEO_QUOTA_EXCEEDED'

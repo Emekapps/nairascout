@@ -37,6 +37,7 @@ interface AppShellProps {
   onSelectSearchPerson?: (person: GlobalSearchPersonHit) => void;
   banners?: React.ReactNode;
   footer?: React.ReactNode;
+  headerMode?: 'default' | 'seller-subpage';
   children: React.ReactNode;
 }
 
@@ -61,6 +62,7 @@ export function AppShell({
   onSelectSearchPerson,
   banners,
   footer,
+  headerMode = 'default',
   children,
 }: AppShellProps) {
   const router = useRouter();
@@ -107,6 +109,7 @@ export function AppShell({
           }}
           notifications={notifications}
           authenticated={authenticated}
+          headerMode={headerMode}
         />
 
         {banners}

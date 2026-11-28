@@ -324,7 +324,7 @@ export default function SellerHubView({
                 >
                   <p className="font-sans font-bold text-foreground">Business Seller</p>
                   <p className="text-xs text-muted-foreground mt-1">
-                    For registered CAC entities with business verification and Sprawl team accounts.
+                    For registered CAC entities with business verification and Growth Plus team accounts.
                   </p>
                 </button>
               </div>
@@ -686,44 +686,29 @@ export default function SellerHubView({
   const showListingsSection = viewMode === 'all' || viewMode === 'listings';
   const showOrdersSection = viewMode === 'all' || viewMode === 'orders';
 
-  const pageHeading =
-    viewMode === 'listings'
-      ? 'Listings'
-      : viewMode === 'orders'
-        ? 'Order Fulfilment'
-        : 'Seller Hub';
-
   const listingsSectionNode = (
     <section className="space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h2 className="font-sans text-lg font-bold text-foreground">
-            Your Listings ({snapshot.sellerListings.length})
-          </h2>
-          <p className="text-xs text-muted-foreground mt-0.5">
-            {sellerStats.activeListingsCount} / {currentPlan.maxActiveListings} active ·{' '}
-            {sellerStats.draftListingsCount} drafts · {sellerStats.monthlyPublicationsUsed} /{' '}
-            {currentPlan.monthlyPublications} monthly publications
-          </p>
-        </div>
-        {canPublishNow ? (
+      {viewMode === 'all' && (
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 className="font-sans text-lg font-bold text-foreground">
+              Your Listings ({snapshot.sellerListings.length})
+            </h2>
+            <p className="text-xs text-muted-foreground mt-0.5 tabular-nums">
+              {sellerStats.activeListingsCount}/{currentPlan.maxActiveListings} active •{' '}
+              {sellerStats.draftListingsCount} Drafts • {sellerStats.monthlyPublicationsUsed}/
+              {currentPlan.monthlyPublications} monthly publications
+            </p>
+          </div>
           <Link
             href="/seller/listings/new"
             className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-xl bg-[#2E5339] text-white dark:bg-[#3A6B49] hover:opacity-90 transition-opacity"
           >
             <PackagePlus className="w-3.5 h-3.5" aria-hidden="true" />
-            Create Listing
+            + Create Listing
           </Link>
-        ) : (
-          <Link
-            href="/seller/listings/new"
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-xl border border-border bg-card text-foreground hover:bg-muted transition-colors"
-          >
-            <PackagePlus className="w-3.5 h-3.5" aria-hidden="true" />
-            Create Draft
-          </Link>
-        )}
-      </div>
+        </div>
+      )}
       <div className="bg-card border border-border rounded-2xl divide-y divide-border">
         {snapshot.sellerListings.length === 0 ? (
           <div className="p-6 text-sm text-muted-foreground">
@@ -789,15 +774,17 @@ export default function SellerHubView({
 
   const ordersSectionNode = (
     <section className="space-y-4">
-      <div>
-        <h2 className="font-sans text-lg font-bold text-foreground">
-          Order Fulfilment &amp; Commission Release Pipeline
-        </h2>
-        <p className="text-xs text-muted-foreground">
-          Confirming delivery transitions linked Scout commissions from Pending to Available in the
-          immutable ledger.
-        </p>
-      </div>
+      {viewMode === 'all' && (
+        <div>
+          <h2 className="font-sans text-lg font-bold text-foreground">
+            Order Fulfilment
+          </h2>
+          <p className="text-xs text-muted-foreground">
+            Confirming that an order has been delivered makes the commissions earned by Scouts
+            available for withdrawal.
+          </p>
+        </div>
+      )}
 
       <div className="bg-card border border-border rounded-2xl divide-y divide-border">
         {snapshot.orders.length === 0 ? (
@@ -883,20 +870,48 @@ export default function SellerHubView({
   );
 
   return (
-    <div className="space-y-8">
-      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border pb-5">
-        <h1 className="font-sans text-xl md:text-2xl font-bold tracking-tight text-foreground">
-          {pageHeading}
-        </h1>
-        {viewMode !== 'all' && viewMode !== 'hub' && (
+    <div className="space-y-6">
+      {/* NS-UI-324 & NS-UI-325: Clean Heading Area (no divider line, no top Back link) */}
+      {viewMode === 'listings' && (
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <h1 className="font-sans text-xl md:text-2xl font-bold tracking-tight text-foreground">
+              Your Listings
+            </h1>
+            <p className="font-numeric text-xs text-muted-foreground mt-1 tabular-nums">
+              {sellerStats.activeListingsCount}/{currentPlan.maxActiveListings} active •{' '}
+              {sellerStats.draftListingsCount} Drafts • {sellerStats.monthlyPublicationsUsed}/
+              {currentPlan.monthlyPublications} monthly publications
+            </p>
+          </div>
           <Link
-            href="/seller/hub"
-            className="text-xs font-semibold text-[#2E5339] dark:text-[#6E9470] hover:underline"
+            href="/seller/listings/new"
+            className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold rounded-xl bg-[#2E5339] text-[#FFFFFF] dark:bg-[#3A6B49] hover:opacity-90 transition-opacity shrink-0"
           >
-            ← Back to Seller Hub
+            + Create Listing
           </Link>
-        )}
-      </div>
+        </div>
+      )}
+
+      {viewMode === 'orders' && (
+        <div className="space-y-1">
+          <h1 className="font-sans text-xl md:text-2xl font-bold tracking-tight text-foreground">
+            Order Fulfilment
+          </h1>
+          <p className="text-xs text-muted-foreground leading-relaxed">
+            Confirming that an order has been delivered makes the commissions earned by Scouts
+            available for withdrawal.
+          </p>
+        </div>
+      )}
+
+      {viewMode === 'all' && (
+        <div>
+          <h1 className="font-sans text-xl md:text-2xl font-bold tracking-tight text-foreground">
+            Seller Hub
+          </h1>
+        </div>
+      )}
 
       {/* Mandatory Verification & Lifecycle Gate Banner */}
       {!canPublishNow && (
@@ -923,84 +938,47 @@ export default function SellerHubView({
 
       {showProfileAndStats && (
         <div className="space-y-6">
-          {/* Seller Hub Profile Card with Medium Emerald (#10B981) Active Dot (NS-UI-317) */}
-          <div className="rounded-2xl border border-border bg-card p-5 space-y-4">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-              <div className="flex items-start gap-4 min-w-0">
-                <div className="relative shrink-0">
-                  <UserAvatar
-                    avatarUrl={sellerProfile.logoUrl}
-                    displayName={sellerProfile.sellerName}
-                    username={scout.handle}
-                    size="logo"
-                    shape="rounded-square"
-                  />
-                  {sellerProfile.sellerStatus === 'ACTIVE' && (
-                    <span
-                      title="Seller Active"
-                      aria-label="Seller Active"
-                      className="absolute -bottom-1 -right-1 w-4 h-4 rounded-full bg-[#10B981] border-2 border-card"
-                    />
-                  )}
-                </div>
-
-                <div className="min-w-0 space-y-1.5">
-                  <p className="font-sans text-base md:text-lg font-bold text-foreground">
-                    {sellerProfile.sellerName}{' '}
-                    <span className="text-xs font-medium text-muted-foreground">
-                      ({sellerProfile.sellerType})
-                    </span>
-                  </p>
-
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span className="inline-flex items-center px-2.5 py-0.5 rounded-md bg-[#F7F5F0] dark:bg-muted border border-border font-sans text-xs font-semibold text-foreground">
-                      Seller: {sellerProfile.sellerStatus}
-                    </span>
-                    <span
-                      className={`inline-flex items-center px-2.5 py-0.5 rounded-md font-sans text-xs font-semibold border ${
-                        scout.sellerVerificationStatus === 'VERIFIED'
-                          ? 'bg-[#F2F6F2] border-[#5C7C5D]/30 text-[#5C7C5D] dark:bg-[#1F2E24] dark:text-[#6E9470] dark:border-[#6E9470]/40'
-                          : 'bg-[#C88A2B]/12 border-[#C88A2B]/30 text-[#6B4214] dark:text-[#E0A13B]'
-                      }`}
-                    >
-                      Verification: {scout.sellerVerificationStatus}
-                    </span>
-                    <span className="inline-flex items-center px-2.5 py-0.5 rounded-md bg-card text-muted-foreground border border-border font-sans text-xs font-medium">
-                      Plan: {currentPlan.name} ({sellerProfile.subscriptionStatus})
-                    </span>
-                  </div>
-                </div>
-              </div>
-
-              <div className="flex flex-wrap items-center gap-2 shrink-0">
-                <input
-                  ref={activeLogoInputRef}
-                  type="file"
-                  accept="image/jpeg,image/png,image/webp"
-                  onChange={handleLogoFileChange}
-                  className="sr-only"
-                  aria-label="Update business profile photo"
+          {/* NS-UI-323: Unwrapped Seller Logo + Change Logo Capsule & Stacked Details */}
+          <div className="space-y-3.5">
+            <div className="flex items-end gap-3">
+              <div className="relative shrink-0">
+                <UserAvatar
+                  avatarUrl={sellerProfile.logoUrl}
+                  displayName={sellerProfile.sellerName}
+                  username={scout.handle}
+                  size="logo"
+                  shape="rounded-square"
                 />
-                <button
-                  type="button"
-                  disabled={logoBusy}
-                  onClick={() => activeLogoInputRef.current?.click()}
-                  className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold rounded-xl border border-border bg-card text-foreground hover:bg-muted cursor-pointer disabled:opacity-50"
-                >
-                  {logoBusy ? (
-                    <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
-                  ) : (
-                    <Camera className="w-3.5 h-3.5" aria-hidden="true" />
-                  )}
-                  Change Logo
-                </button>
-                <Link
-                  href="/settings/closure"
-                  className="px-3 py-2 text-xs font-semibold rounded-xl bg-destructive text-destructive-foreground hover:bg-destructive/90"
-                >
-                  Close Seller Capabilities
-                </Link>
+                {sellerProfile.sellerStatus === 'ACTIVE' && (
+                  <span
+                    title="Seller Active"
+                    aria-label="Seller Active"
+                    className="absolute -bottom-1 -right-1 w-4 h-4 rounded-full bg-[#10B981] border-2 border-background"
+                  />
+                )}
               </div>
+
+              <input
+                ref={activeLogoInputRef}
+                type="file"
+                accept="image/jpeg,image/png,image/webp"
+                onChange={handleLogoFileChange}
+                className="sr-only"
+                aria-label="Update business profile photo"
+              />
+              <button
+                type="button"
+                disabled={logoBusy}
+                onClick={() => activeLogoInputRef.current?.click()}
+                className="inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-semibold border border-border bg-card text-foreground hover:bg-muted cursor-pointer disabled:opacity-50"
+              >
+                {logoBusy ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
+                ) : (
+                  <Camera className="w-3.5 h-3.5" aria-hidden="true" />
+                )}
+                Change Logo
+              </button>
             </div>
 
             {logoFeedback && (
@@ -1013,8 +991,46 @@ export default function SellerHubView({
               </p>
             )}
 
-            {/* Inline Hub Toggle Pills (Overview / Plan / Team) */}
-            <div className="pt-2 border-t border-border -mx-1 px-1 overflow-x-auto no-scrollbar scrollbar-none">
+            {/* 1. Business Name + Seller Type */}
+            <p className="font-sans text-lg md:text-xl font-bold text-foreground">
+              {sellerProfile.sellerName} ({sellerProfile.sellerType})
+            </p>
+
+            {/* 2. Seller Status & Verification Status Badges Side-by-Side */}
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="inline-flex items-center px-2.5 py-0.5 rounded-md bg-[#F7F5F0] dark:bg-muted border border-border font-sans text-xs font-semibold text-foreground">
+                Seller: {sellerProfile.sellerStatus}
+              </span>
+              <span
+                className={`inline-flex items-center px-2.5 py-0.5 rounded-md font-sans text-xs font-semibold border ${
+                  scout.sellerVerificationStatus === 'VERIFIED'
+                    ? 'bg-[#F2F6F2] border-[#5C7C5D]/30 text-[#5C7C5D] dark:bg-[#1F2E24] dark:text-[#6E9470] dark:border-[#6E9470]/40'
+                    : 'bg-[#C88A2B]/12 border-[#C88A2B]/30 text-[#6B4214] dark:text-[#E0A13B]'
+                }`}
+              >
+                Verification: {scout.sellerVerificationStatus}
+              </span>
+            </div>
+
+            {/* 3. Subscription Plan Badge */}
+            <div>
+              <span className="inline-flex items-center px-2.5 py-0.5 rounded-md bg-card text-muted-foreground border border-border font-sans text-xs font-medium">
+                Plan: {currentPlan.name} ({sellerProfile.subscriptionStatus})
+              </span>
+            </div>
+
+            {/* 4. Close Seller Capabilities Button */}
+            <div>
+              <Link
+                href="/settings/closure"
+                className="inline-flex items-center justify-center px-3.5 py-2 text-xs font-semibold rounded-xl bg-destructive text-destructive-foreground hover:bg-destructive/90"
+              >
+                Close Seller Capabilities
+              </Link>
+            </div>
+
+            {/* 5. Chip Toggle (Overview / Plans / Team) with NO divider line above */}
+            <div className="pt-1 -mx-1 px-1 overflow-x-auto no-scrollbar scrollbar-none">
               <div className="flex items-center gap-1.5 p-1 bg-[#F7F5F0] dark:bg-[#222925] border border-border rounded-xl w-max">
                 <button
                   type="button"
@@ -1110,39 +1126,20 @@ export default function SellerHubView({
               </section>
 
               {viewMode === 'hub' && (
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div className="rounded-2xl border border-border bg-card p-5 flex items-center justify-between gap-3">
+                  <div>
+                    <p className="font-sans text-sm font-bold text-foreground">
+                      Seller Capability Lifecycle
+                    </p>
+                    <p className="text-xs text-muted-foreground mt-0.5">
+                      Close only Seller capabilities while keeping your Scout account and wallet active.
+                    </p>
+                  </div>
                   <Link
-                    href="/seller/listings"
-                    className="rounded-2xl border border-border bg-card p-5 hover:border-foreground/30 transition-colors flex items-center justify-between gap-3"
+                    href="/settings/closure"
+                    className="text-xs font-semibold text-destructive hover:underline shrink-0"
                   >
-                    <div>
-                      <p className="font-sans text-sm font-bold text-foreground">
-                        Listings ({snapshot.sellerListings.length})
-                      </p>
-                      <p className="text-xs text-muted-foreground mt-0.5">
-                        {sellerStats.activeListingsCount} / {currentPlan.maxActiveListings} active ·{' '}
-                        {sellerStats.draftListingsCount} drafts
-                      </p>
-                    </div>
-                    <span className="text-xs font-semibold text-[#2E5339] dark:text-[#6E9470]">
-                      Open →
-                    </span>
-                  </Link>
-                  <Link
-                    href="/seller/orders"
-                    className="rounded-2xl border border-border bg-card p-5 hover:border-foreground/30 transition-colors flex items-center justify-between gap-3"
-                  >
-                    <div>
-                      <p className="font-sans text-sm font-bold text-foreground">
-                        Order Fulfilment ({snapshot.orders.length})
-                      </p>
-                      <p className="text-xs text-muted-foreground mt-0.5">
-                        Dispatch orders &amp; confirm delivery
-                      </p>
-                    </div>
-                    <span className="text-xs font-semibold text-[#2E5339] dark:text-[#6E9470]">
-                      Open →
-                    </span>
+                    Close Seller Capabilities →
                   </Link>
                 </div>
               )}
@@ -1279,6 +1276,16 @@ export default function SellerHubView({
                   );
                 })}
               </div>
+
+              {/* NS-UI-323 B.4.2: Clean text link container directly underneath Growth Plus card */}
+              <div className="rounded-2xl border border-border bg-card p-4">
+                <Link
+                  href="/settings/closure"
+                  className="text-xs font-semibold text-foreground hover:underline"
+                >
+                  Close Seller Capabilities →
+                </Link>
+              </div>
             </div>
           )}
 
@@ -1289,11 +1296,11 @@ export default function SellerHubView({
                   <div className="flex items-center gap-2 text-amber-600 dark:text-amber-400">
                     <Lock className="w-5 h-5" aria-hidden="true" />
                     <h2 className="font-sans text-lg font-bold text-foreground">
-                      Seller Team Accounts Require the Sprawl Plan
+                      Seller Team Accounts Require the Growth Plus Plan
                     </h2>
                   </div>
                   <p className="text-sm text-muted-foreground">
-                    Business Sellers on the Sprawl plan (₦250,000/mo) can delegate listing, order, and
+                    Business Sellers on the Growth Plus plan (₦250,000/mo) can delegate listing, order, and
                     analytics permissions to team members while keeping primary Scout identities
                     separate.
                   </p>
@@ -1302,7 +1309,7 @@ export default function SellerHubView({
                     onClick={() => setSubTab('plans')}
                     className="px-4 py-2 text-xs font-semibold text-primary-foreground bg-primary border border-primary-border rounded-xl hover:bg-primary/90 cursor-pointer"
                   >
-                    View Sprawl Plan Entitlements
+                    View Growth Plus Plan Entitlements
                   </button>
                 </div>
               ) : (
@@ -1439,6 +1446,17 @@ export default function SellerHubView({
 
       {showListingsSection && (subTab === 'operations' || viewMode === 'listings') && listingsSectionNode}
       {showOrdersSection && (subTab === 'operations' || viewMode === 'orders') && ordersSectionNode}
+
+      {(viewMode === 'hub' || viewMode === 'listings' || viewMode === 'orders') && (
+        <div className="pt-2">
+          <Link
+            href="/seller/hub"
+            className="text-xs font-semibold text-[#2E5339] dark:text-[#6E9470] hover:underline"
+          >
+            ← Back to Seller Hub
+          </Link>
+        </div>
+      )}
     </div>
   );
 }

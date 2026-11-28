@@ -271,8 +271,9 @@ Your **Scouts List** is separate from product referral cards:
     slug: 'seller-plans-and-listing-media-limits',
     category: 'SELLERS_PLANS',
     title: 'Seller Plans, Listing Quotas, Multi-Image & Video Rules',
+    // NS-UI-320, NS-UI-321
     summary:
-      'Compare Starter, Traction, Growth, and Sprawl active listing caps, monthly publications, 10-image limits, and video links.',
+      'Compare Starter, Traction, Growth, and Growth Plus active listing caps, monthly publications, 10-image limits, and video links.',
     audienceRole: 'SELLER',
     sortOrder: 7,
     isPublished: true,
@@ -282,7 +283,7 @@ Every Seller plan supports up to **10 product images per listing** (JPEG, PNG, W
 - **Starter (Free):** 1 active listing · 3 monthly publications · 1 category · 0 video links · No team seats.
 - **Traction (₦4,500/mo):** 3 active listings · 10 monthly publications · 3 categories · 1 YouTube/TikTok video link.
 - **Growth (₦35,000/mo):** 5 active listings · 25 monthly publications · 10 categories · 3 YouTube/TikTok video links.
-- **Sprawl (₦250,000/mo):** 20 active listings · 100 monthly publications · All categories · 5 YouTube/TikTok video links · Up to **5 Business Team seats**.
+- **Growth Plus (₦250,000/mo):** 20 active listings · 100 monthly publications · All categories · 5 YouTube/TikTok video links · Up to **5 Business Team seats**.
 
 Verified Sellers can launch the 4-step **Create Listing** wizard anytime via the floating **+** button.`,
   },

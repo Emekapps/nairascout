@@ -645,7 +645,7 @@ export default function CreateListingWizard({ initialSnapshot }: CreateListingWi
                         Video links are not included on the Starter plan (0 videos).
                       </p>
                       <p className="text-xs text-muted-foreground">
-                        Upgrade to Traction (1 video), Growth (3 videos), or Sprawl (5 videos) to
+                        Upgrade to Traction (1 video), Growth (3 videos), or Growth Plus (5 videos) to
                         embed YouTube and TikTok product videos in the Marketplace Feed.
                       </p>
                       <input
