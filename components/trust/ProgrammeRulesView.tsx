@@ -39,13 +39,13 @@ export default function ProgrammeRulesView({
   const handleSelectPolicy = (slug: string) => {
     setSelectedSlug(slug);
     if (typeof window !== 'undefined') {
-      const nextUrl = `/programme-rules?policy=${encodeURIComponent(slug)}`;
+      const nextUrl = `/guide?policy=${encodeURIComponent(slug)}`;
       window.history.replaceState(null, '', nextUrl);
     }
   };
 
   return (
-    <div className="min-h-screen bg-background text-foreground pb-24">
+    <div className="min-h-screen bg-background text-foreground pb-28">
       <header className="border-b border-border bg-card/85 backdrop-blur-md sticky top-0 z-30">
         <div className="max-w-4xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-4">
           <Link
@@ -70,27 +70,28 @@ export default function ProgrammeRulesView({
       </header>
 
       <main className="max-w-4xl mx-auto px-4 sm:px-6 py-8 space-y-6">
-        <section className="bg-card border border-border rounded-2xl p-6 space-y-3">
-          <div className="inline-flex items-center gap-2 text-xs font-semibold text-success">
+        {/* NS-UI-332: Unwrapped Program Guide heading directly on page canvas */}
+        <div className="space-y-2.5">
+          <div className="inline-flex items-center gap-2 text-xs font-semibold text-[#5C7C5D] dark:text-[#6E9470]">
             <Scale className="w-4 h-4" aria-hidden="true" />
             <span>Official Governance &amp; Commercial Standards</span>
           </div>
           <h1 className="font-sans text-2xl sm:text-3xl font-bold tracking-tight text-foreground">
-            Programme Rules &amp; Platform Boundaries
+            Program Guide
           </h1>
           <p className="font-sans text-sm sm:text-base font-semibold text-foreground">
-            {NAIRASCOUT_TAGLINE}{' '}
+            NairaScout… {NAIRASCOUT_TAGLINE}{' '}
             <span className="font-normal text-muted-foreground">{NAIRASCOUT_VALUE_PROPOSITION}</span>
           </p>
-        </section>
+        </div>
 
-        {/* Horizontally sliding capsule selector for published policies */}
+        {/* NS-UI-332: Home-Feed style horizontally sliding capsule selector */}
         {initialPolicies.length > 0 && (
-          <div className="-mx-4 px-4 sm:mx-0 sm:px-0 overflow-x-auto scrollbar-none snap-x">
+          <div className="-mx-4 px-4 sm:mx-0 sm:px-0 overflow-x-auto scrollbar-none pb-1">
             <div
               role="tablist"
               aria-label="Published platform policies"
-              className="inline-flex items-center gap-1.5 p-1 bg-[#F7F5F0] dark:bg-[#222925] border border-border rounded-full w-max"
+              className="flex items-center gap-2 w-max"
             >
               {initialPolicies.map((policy) => {
                 const active = policy.slug === activePolicy?.slug;
@@ -101,10 +102,10 @@ export default function ProgrammeRulesView({
                     role="tab"
                     aria-selected={active}
                     onClick={() => handleSelectPolicy(policy.slug)}
-                    className={`snap-start px-3.5 py-1.5 rounded-full text-xs whitespace-nowrap transition-colors cursor-pointer ${
+                    className={`px-3.5 py-2 text-xs rounded-xl border whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
                       active
-                        ? 'bg-[#2E5339] text-[#FFFFFF] border border-[#2E5339] dark:bg-[#3A6B49] dark:text-[#FFFFFF] dark:border-[#3A6B49] font-semibold shadow-xs'
-                        : 'bg-card text-foreground border border-border font-medium hover:opacity-90'
+                        ? 'bg-[#2E5339] text-[#FFFFFF] border-[#2E5339] dark:bg-[#3A6B49] dark:text-[#FFFFFF] dark:border-[#3A6B49] font-semibold'
+                        : 'bg-card text-foreground border-border hover:bg-muted font-medium'
                     }`}
                   >
                     {policy.title}

@@ -211,6 +211,7 @@ export const sellerProfiles = pgTable('seller_profiles', {
   businessContactEmail: text('business_contact_email'),
   businessContactPhone: text('business_contact_phone'),
   sellerStatus: sellerStatusEnum('seller_status').default('ACTIVATION_PENDING').notNull(),
+  sellerLga: text('seller_lga'),
   subscriptionPlan: subscriptionPlanEnum('subscription_plan').default('STARTER').notNull(),
   subscriptionStatus: subscriptionStatusEnum('subscription_status').default('ACTIVE').notNull(),
   subscriptionExpiresAt: timestamp('subscription_expires_at', { withTimezone: true }),
@@ -285,6 +286,7 @@ export const scoutsListInvitations = pgTable(
       .notNull()
       .references(() => users.id, { onDelete: 'cascade' }),
     status: invitationStatusEnum('status').default('PENDING').notNull(),
+    interestCategories: jsonb('interest_categories').$type<string[]>().default([]).notNull(),
     expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
     createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
     respondedAt: timestamp('responded_at', { withTimezone: true }),
@@ -308,6 +310,7 @@ export const scoutsListContacts = pgTable(
       () => scoutsListInvitations.id,
       { onDelete: 'set null' }
     ),
+    interestCategories: jsonb('interest_categories').$type<string[]>().default([]).notNull(),
     createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
   },
   (table) => [
@@ -471,6 +474,21 @@ export const nigerianStates = pgTable('nigerian_states', {
   name: text('name').notNull().unique(),
   geoZone: text('geo_zone').notNull(),
 });
+
+export const nigerianLgas = pgTable(
+  'nigerian_lgas',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    stateCode: text('state_code')
+      .notNull()
+      .references(() => nigerianStates.code, { onDelete: 'cascade' }),
+    stateName: text('state_name').notNull(),
+    lgaName: text('lga_name').notNull(),
+  },
+  (table) => [
+    uniqueIndex('nigerian_lgas_unique_per_state').on(table.stateCode, table.lgaName),
+  ]
+);
 
 export const listingCategories = pgTable('listing_categories', {
   id: uuid('id').defaultRandom().primaryKey(),

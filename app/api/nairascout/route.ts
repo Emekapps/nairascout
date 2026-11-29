@@ -148,11 +148,12 @@ export async function POST(req: NextRequest) {
       });
     }
 
-    // NS-NET-001: Scouts List invitations, relationship blocks & abuse reporting
+    // NS-NET-001 & NS-UI-336: Scouts List invitations, relationship blocks & abuse reporting
     if (action === 'invite_scout') {
       const invitation = await inviteToScoutsListForActor(
         actorUserId,
-        String(body.targetScoutId || '')
+        String(body.targetScoutId || ''),
+        Array.isArray(body.interestCategories) ? body.interestCategories.map(String) : undefined
       );
       return NextResponse.json({ invitation, snapshot: await getNairaScoutSnapshot(actorUserId) });
     }

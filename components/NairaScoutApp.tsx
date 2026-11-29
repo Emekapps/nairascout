@@ -15,11 +15,11 @@ import type {
   ProductListing,
   ProductReferralEvent,
   SellerPlanId,
-  SupportCase,
 } from '@/lib/nairascout-store';
 import {
   NAIRASCOUT_EARNINGS_DISCLAIMER,
   NAIRASCOUT_TAGLINE,
+  NAIRASCOUT_VALUE_PROPOSITION,
 } from '@/lib/constants/foundation-content';
 import { NIGERIAN_STATES_SEED } from '@/lib/constants/nigeria-and-categories';
 import { createSupabaseBrowserClient } from '@/lib/supabase/client';
@@ -32,8 +32,8 @@ import WalletView from './WalletView';
 import SellerHubView from './SellerHubView';
 import CheckoutDrawer from './CheckoutDrawer';
 import ReferProductModal from './ReferProductModal';
-import TrustGuideDrawer from './TrustGuideDrawer';
-import { MobileSearchView } from './search/MobileSearchView';
+import { ScoutSelectionPanel } from './referrals/ScoutSelectionPanel';
+import CreateListingWizard from './seller/CreateListingWizard';
 import { LocationPickerSheet } from './location/LocationPickerSheet';
 
 // NS-UI-310: Support initialSearchQuery and initialCategory from URL params
@@ -61,7 +61,6 @@ export default function NairaScoutApp({
   const [globalSearchQuery, setGlobalSearchQuery] = useState(initialSearchQuery);
   const [locationFilter, setLocationFilter] = useState<string>('All');
   const [locationSheetOpen, setLocationSheetOpen] = useState(false);
-  const [mobileSearchOpen, setMobileSearchOpen] = useState(false);
   const [marketplaceCategoryFilter, setMarketplaceCategoryFilter] = useState<string>(initialCategory);
   const [networkSubTab, setNetworkSubTab] = useState<NetworkSubTab>('explorer');
   const [networkScoutSearch, setNetworkScoutSearch] = useState('');
@@ -69,9 +68,16 @@ export default function NairaScoutApp({
     product: ProductListing;
     referralEvent: ProductReferralEvent | null;
   } | null>(null);
+  const [sharePanelProduct, setSharePanelProduct] = useState<ProductListing | null>(null);
   const [referModalProduct, setReferModalProduct] = useState<ProductListing | null>(null);
-  const [guideOpen, setGuideOpen] = useState(false);
+  const [duplicateProduct, setDuplicateProduct] = useState<ProductListing | null>(null);
   const [feedback, setFeedback] = useState<{ type: 'ok' | 'err'; message: string } | null>(null);
+
+  const isActiveSeller = Boolean(
+    snapshot.authenticated &&
+      snapshot.activeScout?.sellerProfile &&
+      snapshot.activeScout.sellerProfile.sellerStatus !== 'CLOSED'
+  );
 
   const availableStates = useMemo(() => {
     const dbStates =
@@ -219,8 +225,12 @@ export default function NairaScoutApp({
     }
   };
 
-  const handleInviteScout = async (targetScoutId: string) => {
-    const data = await callApi({ action: 'invite_scout', targetScoutId });
+  const handleInviteScout = async (targetScoutId: string, interestCategories?: string[]) => {
+    const data = await callApi({
+      action: 'invite_scout',
+      targetScoutId,
+      interestCategories: interestCategories ?? [],
+    });
     if (data?.invitation) {
       showFeedback(
         'ok',
@@ -304,17 +314,6 @@ export default function NairaScoutApp({
     return true;
   };
 
-  const handleSubmitSupport = async (payload: {
-    topic: SupportCase['topic'];
-    subject: string;
-    details: string;
-  }) => {
-    const data = await callApi({ action: 'submit_support', ...payload });
-    if (!data?.supportCase) return false;
-    showFeedback('ok', `Support case ${data.supportCase.id} logged.`);
-    return true;
-  };
-
   const activeInboxCount = snapshot.referralsInbox.filter((r) => r.status === 'active').length;
 
   const banners = (
@@ -378,20 +377,21 @@ export default function NairaScoutApp({
   );
 
   const footer = (
-    <footer className="border-t border-border bg-card/70 pb-20 md:pb-0">
+    <footer className="border-t border-border bg-card/70 pb-24 md:pb-0">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 flex flex-col lg:flex-row items-start lg:items-center justify-between gap-4 text-xs text-muted-foreground">
-        <div className="space-y-1 max-w-2xl">
+        <div className="space-y-1.5 max-w-2xl">
           <p className="font-semibold text-foreground">
-            NairaScout · {NAIRASCOUT_TAGLINE}
+            NairaScout… {NAIRASCOUT_TAGLINE}
           </p>
-          <p>{NAIRASCOUT_EARNINGS_DISCLAIMER}</p>
+          <p className="leading-relaxed">{NAIRASCOUT_VALUE_PROPOSITION}</p>
+          <p className="text-[11px] opacity-90">{NAIRASCOUT_EARNINGS_DISCLAIMER}</p>
         </div>
         <div className="flex flex-wrap items-center gap-x-5 gap-y-2 shrink-0">
           <Link
-            href="/programme-rules?policy=programme-rules"
+            href="/guide?policy=programme-rules"
             className="hover:text-foreground transition-colors"
           >
-            Programme Rules
+            Guide
           </Link>
           <button
             type="button"
@@ -404,19 +404,22 @@ export default function NairaScoutApp({
             Commission Calculator
           </button>
           <Link
-            href="/programme-rules?policy=payout-policy"
+            href="/guide?policy=payout-policy"
             className="hover:text-foreground transition-colors"
           >
             Payout Policy
           </Link>
           <Link
-            href="/programme-rules?policy=platform-boundaries"
+            href="/guide?policy=platform-boundaries"
             className="hover:text-foreground transition-colors"
           >
             Platform Boundaries
           </Link>
           <Link href="/help" className="hover:text-foreground transition-colors">
             Help Centre
+          </Link>
+          <Link href="/support" className="hover:text-foreground transition-colors">
+            Support
           </Link>
         </div>
       </div>
@@ -428,7 +431,6 @@ export default function NairaScoutApp({
       <AppShell
         activeTab={activeTab}
         onSelectTab={setActiveTab}
-        onOpenGuide={() => setGuideOpen(true)}
         inboxCount={activeInboxCount}
         totalEarningsKobo={
           (snapshot.wallet.availableKobo ?? 0) +
@@ -438,6 +440,8 @@ export default function NairaScoutApp({
         notifications={snapshot.notifications}
         authenticated={snapshot.authenticated}
         activeScout={snapshot.activeScout}
+        categories={snapshot.categories}
+        onSnapshotUpdate={setSnapshot}
         onLogout={handleLogout}
         searchQuery={globalSearchQuery}
         selectedLocation={locationFilter}
@@ -446,7 +450,6 @@ export default function NairaScoutApp({
           setActiveTab('marketplace');
         }}
         onOpenLocationPicker={() => setLocationSheetOpen(true)}
-        onOpenMobileSearch={() => setMobileSearchOpen(true)}
         onSelectSearchProduct={handleSelectSearchProduct}
         onSelectSearchCategory={handleSelectSearchCategory}
         onSelectSearchPerson={handleSelectSearchPerson}
@@ -471,7 +474,10 @@ export default function NairaScoutApp({
               onStartDirectCheckout={(product) =>
                 setCheckoutSession({ product, referralEvent: null })
               }
-              onOpenReferModal={(product) => setReferModalProduct(product)}
+              onOpenReferModal={(product) => setSharePanelProduct(product)}
+              onDuplicateListing={
+                isActiveSeller ? (product) => setDuplicateProduct(product) : undefined
+              }
               onGoToReferrals={() => setActiveTab('referrals')}
             />
           )}
@@ -482,7 +488,7 @@ export default function NairaScoutApp({
               onStartReferralCheckout={(product, referralEvent) =>
                 setCheckoutSession({ product, referralEvent })
               }
-              onOpenReferModal={(product) => setReferModalProduct(product)}
+              onOpenReferModal={(product) => setSharePanelProduct(product)}
             />
           )}
 
@@ -497,7 +503,7 @@ export default function NairaScoutApp({
               onRespondInvite={handleRespondInvite}
               onManageContact={handleManageContact}
               onReportAbuse={handleReportAbuse}
-              onOpenReferForProduct={(product) => setReferModalProduct(product)}
+              onOpenReferForProduct={(product) => setSharePanelProduct(product)}
             />
           )}
 
@@ -530,6 +536,21 @@ export default function NairaScoutApp({
         onConfirmOrder={handleConfirmOrder}
       />
 
+      <ScoutSelectionPanel
+        key={sharePanelProduct?.id ?? 'share-panel-closed'}
+        product={sharePanelProduct}
+        snapshot={snapshot}
+        onClose={() => setSharePanelProduct(null)}
+        onShareToScout={(product, recipientScoutId) =>
+          handleSendReferral({
+            productListingId: product.id,
+            recipientScoutIds: [recipientScoutId],
+            note: '',
+          })
+        }
+        onOpenShareModal={(product) => setReferModalProduct(product)}
+      />
+
       <ReferProductModal
         key={referModalProduct?.id ?? 'closed'}
         product={referModalProduct}
@@ -538,37 +559,49 @@ export default function NairaScoutApp({
         onSendReferral={handleSendReferral}
       />
 
-      <TrustGuideDrawer
-        open={guideOpen}
-        snapshot={snapshot}
-        onClose={() => setGuideOpen(false)}
-        onSubmitSupport={handleSubmitSupport}
-      />
-
-      <MobileSearchView
-        open={mobileSearchOpen}
-        searchQuery={globalSearchQuery}
-        selectedLocation={locationFilter}
-        onSearchChange={setGlobalSearchQuery}
-        onSearchSubmit={() => {
-          setActiveTab('marketplace');
-        }}
-        onOpenLocationPicker={() => setLocationSheetOpen(true)}
-        onSelectProduct={handleSelectSearchProduct}
-        onSelectCategory={handleSelectSearchCategory}
-        onSelectPerson={handleSelectSearchPerson}
-        onClose={() => setMobileSearchOpen(false)}
-      />
+      {duplicateProduct && (
+        <CreateListingWizard
+          key={`duplicate-${duplicateProduct.id}`}
+          mode="modal"
+          initialSnapshot={snapshot}
+          initialDraft={{
+            title: duplicateProduct.title,
+            category: duplicateProduct.category,
+            stock: '',
+            priceNaira: String(Math.round(duplicateProduct.priceKobo / 100)),
+            deliveryFeeNaira: '',
+            description: duplicateProduct.description,
+            imageUrls:
+              duplicateProduct.imageUrls && duplicateProduct.imageUrls.length > 0
+                ? duplicateProduct.imageUrls
+                : duplicateProduct.imageUrl
+                  ? [duplicateProduct.imageUrl]
+                  : [],
+            videoLinks: [],
+          }}
+          onClose={() => setDuplicateProduct(null)}
+          onComplete={(nextSnapshot, _listingId, action) => {
+            setDuplicateProduct(null);
+            if (nextSnapshot) setSnapshot(nextSnapshot);
+            invalidateScoutQueries();
+            showFeedback(
+              'ok',
+              action === 'publish'
+                ? 'Listing published immediately to Marketplace Feed.'
+                : 'Listing saved to Seller Drafts.'
+            );
+          }}
+        />
+      )}
 
       <LocationPickerSheet
         open={locationSheetOpen}
         selectedLocation={locationFilter}
         states={availableStates}
+        lgas={snapshot.lgas}
         onSelectLocation={(loc) => {
           setLocationFilter(loc);
-          if (!mobileSearchOpen) {
-            setActiveTab('marketplace');
-          }
+          setActiveTab('marketplace');
         }}
         onClose={() => setLocationSheetOpen(false)}
       />

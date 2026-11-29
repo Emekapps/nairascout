@@ -1,4 +1,3 @@
 {
-  "/api/admin/route": "app/api/admin/route.js",
-  "/api/seller/team/route": "app/api/seller/team/route.js"
+  "/api/deliverables/[filename]/route": "app/api/deliverables/[filename]/route.js"
 }

@@ -67,6 +67,7 @@ import {
   helpArticles,
   listingCategories,
   makerCheckerRequests,
+  nigerianLgas,
   nigerianStates,
   platformAdminRoles,
   platformPolicies,
@@ -128,6 +129,7 @@ import {
 } from './media/video-links';
 import {
   DEFAULT_LISTING_CATEGORIES_SEED,
+  NIGERIAN_LGAS_SEED,
   NIGERIAN_STATES_SEED,
   slugifyCategoryName,
 } from './constants/nigeria-and-categories';
@@ -184,6 +186,7 @@ export interface SellerProfileRecord {
   businessContactEmail: string | null;
   businessContactPhone: string | null;
   sellerStatus: SellerStatus;
+  sellerLga?: string | null;
   subscriptionPlan: SubscriptionPlan;
   subscriptionStatus: SubscriptionStatus;
   termsAcceptedAt: string;
@@ -298,6 +301,7 @@ export interface ProductListing {
   sellerName: string;
   sellerLogoUrl?: string | null;
   sellerCity: string;
+  sellerLga?: string | null;
   hasActiveSellerBadge: boolean;
   isSellerVerified: boolean;
   status: 'DRAFT' | 'PUBLISHED' | 'EXPIRED';
@@ -323,6 +327,9 @@ export interface ScoutsListContact {
   displayName: string;
   avatarUrl?: string | null;
   city: string;
+  preferredCategories: string[];
+  interestCategories: string[];
+  muteReferrals: boolean;
   addedAt: string;
   blocked: boolean;
   hasActiveSellerBadge: boolean;
@@ -339,6 +346,7 @@ export interface ScoutsListInvitation {
   otherDisplayName: string;
   otherAvatarUrl?: string | null;
   otherCity: string;
+  interestCategories: string[];
   status: 'pending' | 'accepted' | 'rejected' | 'withdrawn' | 'expired';
   createdAt: string;
   expiresAt: string;
@@ -551,6 +559,13 @@ export interface NigerianStateDTO {
   geoZone: string;
 }
 
+export interface NigerianLgaDTO {
+  id: string;
+  stateCode: string;
+  stateName: string;
+  lgaName: string;
+}
+
 export interface ListingCategoryDTO {
   id: string;
   name: string;
@@ -619,6 +634,7 @@ export interface NairaScoutSnapshot {
   supportCases: SupportCase[];
   allScoutsDirectory: PublicScoutProfileDTO[];
   states: NigerianStateDTO[];
+  lgas: NigerianLgaDTO[];
   categories: ListingCategoryDTO[];
   platformPolicies: PlatformPolicyDTO[];
 }
@@ -665,15 +681,71 @@ async function ensureTablesReady(db: NairaScoutDb) {
             })
             .onConflictDoNothing({ target: helpArticles.slug });
         }
-        // NS-UI-320, NS-UI-321: Idempotently update existing DB copy from Sprawl to Growth Plus
-        await sql`
+        // NS-UI-320, NS-UI-321, NS-UI-334, NS-UI-339: Idempotently update existing DB copy
+        await db.execute(sql`
+          UPDATE public.platform_policies
+          SET
+            title = REPLACE(title, 'Programme Rules', 'Program Guide'),
+            content_markdown = REPLACE(
+              REPLACE(
+                REPLACE(
+                  REPLACE(
+                    content_markdown,
+                    '**No earning limits.** Earn way more from people in your referral network who find buyers for products you recommend.',
+                    '**NairaScout… Share more, earn more.** Every product post you share to your contacts is one more product you can earn from when somebody buys the product after seeing it from a contact of your contact. No need to be a vendor. No need to convince anybody to buy. Simply become one among a connected line of persons through whom the product reaches the buyer. That''s how you earn a share of the commission on every sale.'
+                  ),
+                  'No earning limits.',
+                  'Share more, earn more.'
+                ),
+                'Traceable REFER Events:',
+                'Traceable Share Events:'
+              ),
+              'Trust & Guide',
+              'Accounts'
+            ),
+            updated_at = NOW()
+          WHERE title LIKE '%Programme Rules%'
+             OR content_markdown LIKE '%No earning limits%'
+             OR content_markdown LIKE '%Traceable REFER%'
+             OR content_markdown LIKE '%Trust & Guide%';
+        `);
+        await db.execute(sql`
           UPDATE public.help_articles
           SET
-            summary = REPLACE(summary, 'Sprawl', 'Growth Plus'),
-            body_markdown = REPLACE(body_markdown, 'Sprawl', 'Growth Plus'),
+            title = REPLACE(title, 'One Identity, No Earning Limits', 'Share More, Earn More'),
+            summary = REPLACE(REPLACE(summary, 'Sprawl', 'Growth Plus'), 'REFER', 'Share'),
+            body_markdown = REPLACE(
+              REPLACE(
+                REPLACE(
+                  REPLACE(
+                    REPLACE(
+                      REPLACE(
+                        body_markdown,
+                        'Sprawl',
+                        'Growth Plus'
+                      ),
+                      '**No earning limits.** Earn way more from people in your referral network who find buyers for products you recommend.',
+                      '**NairaScout… Share more, earn more.** Every product post you share to your contacts is one more product you can earn from when somebody buys the product after seeing it from a contact of your contact. No need to be a vendor. No need to convince anybody to buy. Simply become one among a connected line of persons through whom the product reaches the buyer. That''s how you earn a share of the commission on every sale.'
+                    ),
+                    'No earning limits.',
+                    'Share more, earn more.'
+                  ),
+                  '**Referral Card** (\`REFER\`)',
+                  '**Referral Card** (**Share**)'
+                ),
+                'Always use **REFER**',
+                'Always use **Share**'
+              ),
+              'Trust & Guide',
+              'Accounts'
+            ),
             updated_at = NOW()
-          WHERE summary LIKE '%Sprawl%' OR body_markdown LIKE '%Sprawl%';
-        `;
+          WHERE summary LIKE '%Sprawl%'
+             OR body_markdown LIKE '%Sprawl%'
+             OR body_markdown LIKE '%No earning limits%'
+             OR body_markdown LIKE '%REFER%'
+             OR body_markdown LIKE '%Trust & Guide%';
+        `);
       })().catch((seedErr) => {
         globalForFoundationSeed.__nsFoundationSeeded = undefined;
         throw seedErr;
@@ -1309,6 +1381,46 @@ export async function getNigerianStates(): Promise<NigerianStateDTO[]> {
   }));
 }
 
+export async function getNigerianLgas(stateCodeOrName?: string): Promise<NigerianLgaDTO[]> {
+  const filter = stateCodeOrName?.trim().toLowerCase();
+  const db = getDb();
+  if (!db) {
+    return NIGERIAN_LGAS_SEED.filter(
+      (l) => !filter || l.stateCode.toLowerCase() === filter || l.stateName.toLowerCase() === filter
+    ).map((l, idx) => ({
+      id: `seed-lga-${idx + 1}`,
+      stateCode: l.stateCode,
+      stateName: l.stateName,
+      lgaName: l.lgaName,
+    }));
+  }
+  await ensureTablesReady(db);
+  const rows = await db
+    .select()
+    .from(nigerianLgas)
+    .orderBy(asc(nigerianLgas.stateName), asc(nigerianLgas.lgaName));
+
+  const mapped =
+    rows.length > 0
+      ? rows.map((r) => ({
+          id: r.id,
+          stateCode: r.stateCode,
+          stateName: r.stateName,
+          lgaName: r.lgaName,
+        }))
+      : NIGERIAN_LGAS_SEED.map((l, idx) => ({
+          id: `seed-lga-${idx + 1}`,
+          stateCode: l.stateCode,
+          stateName: l.stateName,
+          lgaName: l.lgaName,
+        }));
+
+  if (!filter) return mapped;
+  return mapped.filter(
+    (l) => l.stateCode.toLowerCase() === filter || l.stateName.toLowerCase() === filter
+  );
+}
+
 export async function getListingCategories(options?: {
   includeInactive?: boolean;
 }): Promise<ListingCategoryDTO[]> {
@@ -1421,6 +1533,12 @@ export async function getNairaScoutSnapshot(
       supportCases: [],
       allScoutsDirectory: [],
       states: NIGERIAN_STATES_SEED.map((s) => ({ ...s })),
+      lgas: NIGERIAN_LGAS_SEED.map((l, idx) => ({
+        id: `seed-lga-${idx + 1}`,
+        stateCode: l.stateCode,
+        stateName: l.stateName,
+        lgaName: l.lgaName,
+      })),
       categories: DEFAULT_LISTING_CATEGORIES_SEED.map((c, idx) => ({
         id: `default-${idx + 1}`,
         name: c.name,
@@ -1447,8 +1565,9 @@ export async function getNairaScoutSnapshot(
 
   await ensureTablesReady(db);
 
-  const [statesList, activeCategoriesList, publishedPoliciesList] = await Promise.all([
+  const [statesList, lgasList, activeCategoriesList, publishedPoliciesList] = await Promise.all([
     getNigerianStates(),
+    getNigerianLgas(),
     getListingCategories({ includeInactive: false }),
     getPublishedPlatformPolicies(),
   ]);
@@ -1537,6 +1656,7 @@ export async function getNairaScoutSnapshot(
       sellerProfileId: p.sellerProfileId,
       sellerName: p.sellerName,
       sellerCity: p.sellerCity,
+      sellerLga: p.sellerLga ?? sellerById.get(p.sellerProfileId)?.sellerLga ?? null,
       ...flags,
       status: p.status as ProductListing['status'],
       imageSeed: p.imageSeed,
@@ -1623,6 +1743,7 @@ export async function getNairaScoutSnapshot(
       supportCases: [],
       allScoutsDirectory: [],
       states: statesList,
+      lgas: lgasList,
       categories: activeCategoriesList,
       platformPolicies: publishedPoliciesList,
     };
@@ -1672,6 +1793,7 @@ export async function getNairaScoutSnapshot(
         businessContactEmail: sellerProfileRow.businessContactEmail,
         businessContactPhone: sellerProfileRow.businessContactPhone,
         sellerStatus: normalizeSellerStatus(sellerProfileRow.sellerStatus),
+        sellerLga: sellerProfileRow.sellerLga ?? viewerScout.locationLga ?? null,
         subscriptionPlan: sellerProfileRow.subscriptionPlan as SubscriptionPlan,
         subscriptionStatus: normalizeSubscriptionStatus(sellerProfileRow.subscriptionStatus),
         termsAcceptedAt: sellerProfileRow.termsAcceptedAt.toISOString(),
@@ -1704,6 +1826,7 @@ export async function getNairaScoutSnapshot(
       sellerProfileId: p.sellerProfileId,
       sellerName: p.sellerName,
       sellerCity: p.sellerCity,
+      sellerLga: p.sellerLga ?? sellerProfile?.sellerLga ?? null,
       ...getSellerFlags(p.sellerProfileId),
       status: p.status as ProductListing['status'],
       imageSeed: p.imageSeed,
@@ -1908,6 +2031,8 @@ export async function getNairaScoutSnapshot(
     const flags = seller
       ? getSellerFlags(seller.id)
       : { hasActiveSellerBadge: false, isSellerVerified: false };
+    const preferredCategories = Array.isArray(cs?.preferredCategories) ? cs.preferredCategories : [];
+    const interestCategories = Array.isArray(c.interestCategories) ? c.interestCategories : [];
     return {
       contactId: c.id,
       ownerUserId: c.ownerUserId,
@@ -1916,6 +2041,9 @@ export async function getNairaScoutSnapshot(
       displayName: cs?.displayName || 'Scout',
       avatarUrl: cs?.avatarUrl ?? null,
       city: cs?.locationState || 'Nigeria',
+      preferredCategories,
+      interestCategories,
+      muteReferrals: Boolean(cs?.muteReferrals),
       addedAt: c.createdAt.toISOString().slice(0, 10),
       blocked: blockedSet.has(c.contactUserId),
       ...flags,
@@ -1949,6 +2077,7 @@ export async function getNairaScoutSnapshot(
       otherDisplayName: os?.displayName || 'Scout',
       otherAvatarUrl: os?.avatarUrl ?? null,
       otherCity: os?.locationState || 'Nigeria',
+      interestCategories: Array.isArray(i.interestCategories) ? i.interestCategories : [],
       status: (expired ? 'expired' : i.status.toLowerCase()) as ScoutsListInvitation['status'],
       createdAt: i.createdAt.toISOString(),
       expiresAt: i.expiresAt.toISOString().slice(0, 10),
@@ -2157,6 +2286,7 @@ export async function getNairaScoutSnapshot(
     })),
     allScoutsDirectory,
     states: statesList,
+    lgas: lgasList,
     categories: activeCategoriesList,
     platformPolicies: publishedPoliciesList,
   };
@@ -2655,7 +2785,8 @@ export async function createReferralEventForActor(
 
 export async function inviteToScoutsListForActor(
   actorUserId: string,
-  targetScoutId: string
+  targetScoutId: string,
+  rawInterestCategories?: string[]
 ): Promise<ScoutsListInvitation> {
   const db = requireDb();
 
@@ -2764,6 +2895,10 @@ export async function inviteToScoutsListForActor(
     );
   }
 
+  const interestCategories = Array.isArray(rawInterestCategories)
+    ? Array.from(new Set(rawInterestCategories.map((c) => c.trim()).filter(Boolean))).slice(0, 12)
+    : [];
+
   const expiresAt = new Date(Date.now() + getExpiryDays() * 24 * 60 * 60 * 1000);
   const [inv] = await db
     .insert(scoutsListInvitations)
@@ -2771,6 +2906,7 @@ export async function inviteToScoutsListForActor(
       senderId: actorUserId,
       recipientId: targetScoutId,
       status: 'PENDING',
+      interestCategories,
       expiresAt,
     })
     .returning();
@@ -2784,6 +2920,7 @@ export async function inviteToScoutsListForActor(
     otherHandle: target.username,
     otherDisplayName: target.displayName,
     otherCity: target.locationState || 'Nigeria',
+    interestCategories: Array.isArray(inv.interestCategories) ? inv.interestCategories : [],
     status: 'pending',
     createdAt: inv.createdAt.toISOString(),
     expiresAt: inv.expiresAt.toISOString().slice(0, 10),
@@ -2842,6 +2979,7 @@ export async function respondToInvitationForActor(
       .set({ status: 'ACCEPTED', respondedAt: new Date() })
       .where(eq(scoutsListInvitations.id, inv.id));
 
+    const invInterests = Array.isArray(inv.interestCategories) ? inv.interestCategories : [];
     await tx
       .insert(scoutsListContacts)
       .values([
@@ -2849,11 +2987,13 @@ export async function respondToInvitationForActor(
           ownerUserId: inv.senderId,
           contactUserId: inv.recipientId,
           sourceInvitationId: inv.id,
+          interestCategories: invInterests,
         },
         {
           ownerUserId: inv.recipientId,
           contactUserId: inv.senderId,
           sourceInvitationId: inv.id,
+          interestCategories: invInterests,
         },
       ])
       .onConflictDoNothing();
@@ -3225,7 +3365,7 @@ export async function createSellerDraftListing(
     const parsed = parseAndNormalizeVideoLink(rawUrl);
     if (!parsed) {
       throw new AuthorizationError(
-        `Invalid video link "${rawUrl}". Only valid YouTube or TikTok URLs are permitted.`,
+        `Invalid video link "${rawUrl}". Only valid YouTube, TikTok, or uploaded clip URLs are permitted.`,
         400,
         'INVALID_VIDEO_URL'
       );
@@ -3255,6 +3395,7 @@ export async function createSellerDraftListing(
       sellerProfileId: seller.id,
       sellerName: seller.sellerName,
       sellerCity: ownerScout?.locationState || 'Lagos',
+      sellerLga: seller.sellerLga ?? ownerScout?.locationLga ?? null,
       status: 'DRAFT',
       imageSeed: seed,
       imageUrl: resolvedImages[0],
@@ -3281,6 +3422,7 @@ export async function createSellerDraftListing(
     sellerName: inserted.sellerName,
     sellerLogoUrl: seller.logoUrl ?? null,
     sellerCity: inserted.sellerCity,
+    sellerLga: inserted.sellerLga ?? null,
     hasActiveSellerBadge: normalizeSellerStatus(seller.sellerStatus) === 'ACTIVE',
     isSellerVerified: normalizeVerificationStatus(ctx!.seller!.sellerVerificationStatus) === 'VERIFIED',
     status: 'DRAFT',
@@ -3371,6 +3513,7 @@ export async function publishSellerListingById(
     sellerName: listing.sellerName,
     sellerLogoUrl: sellerRows[0]?.logoUrl ?? null,
     sellerCity: listing.sellerCity,
+    sellerLga: listing.sellerLga ?? null,
     hasActiveSellerBadge: true,
     isSellerVerified: true,
     status: 'PUBLISHED',

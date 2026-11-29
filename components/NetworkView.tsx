@@ -19,6 +19,7 @@ import {
 } from 'lucide-react';
 import type { NairaScoutSnapshot, ProductListing } from '@/lib/nairascout-store';
 import { CommissionBreakdown, formatKoboToNaira } from '@/lib/commission-engine';
+import { DEFAULT_LISTING_CATEGORIES_SEED } from '@/lib/constants/nigeria-and-categories';
 import {
   NAIRASCOUT_EARNINGS_DISCLAIMER,
   NAIRASCOUT_TAGLINE,
@@ -36,7 +37,7 @@ interface NetworkViewProps {
   onExternalSubTabChange?: (tab: NetworkSubTab) => void;
   externalScoutSearch?: string;
   onExternalScoutSearchChange?: (q: string) => void;
-  onInviteScout: (targetScoutId: string) => Promise<void>;
+  onInviteScout: (targetScoutId: string, interestCategories?: string[]) => Promise<void>;
   onRespondInvite: (invitationId: string, decision: 'accept' | 'reject' | 'withdraw') => Promise<void>;
   onManageContact: (payload: {
     contactId?: string;
@@ -85,9 +86,24 @@ export default function NetworkView({
   const [searchFocused, setSearchFocused] = useState(false);
   const searchDropdownRef = useRef<HTMLDivElement | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [inviteInterests, setInviteInterests] = useState<string[]>([]);
   const [abuseTarget, setAbuseTarget] = useState<{ userId: string; handle: string } | null>(null);
   const [abuseReason, setAbuseReason] = useState('Unsolicited spam or harassment');
   const [abuseDesc, setAbuseDesc] = useState('');
+
+  const platformCategories = useMemo(
+    () =>
+      snapshot.categories && snapshot.categories.length > 0
+        ? snapshot.categories.filter((c) => c.isActive).map((c) => c.name)
+        : DEFAULT_LISTING_CATEGORIES_SEED.map((c) => c.name),
+    [snapshot.categories]
+  );
+
+  const toggleInviteInterest = (cat: string) => {
+    setInviteInterests((prev) =>
+      prev.includes(cat) ? prev.filter((item) => item !== cat) : [...prev, cat]
+    );
+  };
 
   useEffect(() => {
     const handlePointerDown = (event: MouseEvent) => {
@@ -484,7 +500,7 @@ export default function NetworkView({
                     Scouts List
                   </h2>
                   <span className="text-xs text-muted-foreground">
-                    INVITE is separate from product REFER
+                    INVITE is separate from product SHARE
                   </span>
                 </div>
 
@@ -523,7 +539,7 @@ export default function NetworkView({
                               className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold text-primary-foreground bg-primary border border-primary-border rounded-lg hover:bg-primary/90 cursor-pointer"
                             >
                               <Send className="w-3 h-3" aria-hidden="true" />
-                              Refer
+                              Share
                             </button>
                           )}
                           <button
@@ -671,7 +687,7 @@ export default function NetworkView({
                                       disabled={busyId === scout.userId}
                                       onClick={async () => {
                                         setBusyId(scout.userId);
-                                        await onInviteScout(scout.userId);
+                                        await onInviteScout(scout.userId, inviteInterests);
                                         setBusyId(null);
                                         setSearchFocused(false);
                                       }}
@@ -688,6 +704,32 @@ export default function NetworkView({
                         )}
                       </div>
                     )}
+                  </div>
+                </div>
+
+                {/* NS-UI-336: Optional Product Interest Category Tags for Invitations */}
+                <div className="rounded-xl border border-border bg-card/70 p-3 space-y-2">
+                  <p className="text-[11px] font-semibold text-foreground">
+                    Tag product categories for invited Scouts (optional)
+                  </p>
+                  <div className="flex flex-wrap gap-1.5">
+                    {platformCategories.map((cat) => {
+                      const active = inviteInterests.includes(cat);
+                      return (
+                        <button
+                          key={`inv-cat-${cat}`}
+                          type="button"
+                          onClick={() => toggleInviteInterest(cat)}
+                          className={`px-2.5 py-1 rounded-lg text-[11px] border transition-colors cursor-pointer ${
+                            active
+                              ? 'bg-[#2E5339] text-white border-[#2E5339] dark:bg-[#3A6B49] dark:border-[#3A6B49] font-semibold'
+                              : 'bg-background text-foreground border-border hover:bg-muted'
+                          }`}
+                        >
+                          {cat}
+                        </button>
+                      );
+                    })}
                   </div>
                 </div>
 
@@ -746,7 +788,7 @@ export default function NetworkView({
                               disabled={busyId === scout.userId}
                               onClick={async () => {
                                 setBusyId(scout.userId);
-                                await onInviteScout(scout.userId);
+                                await onInviteScout(scout.userId, inviteInterests);
                                 setBusyId(null);
                               }}
                               className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-semibold text-primary-foreground bg-primary border border-primary-border rounded-lg hover:bg-primary/90 cursor-pointer"

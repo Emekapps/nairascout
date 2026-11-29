@@ -30,6 +30,7 @@ export const productListings = pgTable('product_listings', {
     .references(() => sellerProfiles.id, { onDelete: 'restrict' }),
   sellerName: text('seller_name').notNull(),
   sellerCity: text('seller_city').notNull(),
+  sellerLga: text('seller_lga'),
   status: text('status').default('DRAFT').notNull(), // 'DRAFT' | 'PUBLISHED' | 'EXPIRED'
   imageSeed: text('image_seed').notNull(),
   imageUrl: text('image_url').notNull(),
@@ -502,6 +503,90 @@ export async function ensureCommerceTables(
           requested_at timestamptz NOT NULL DEFAULT now(),
           processed_at timestamptz
         );
+      `);
+      // NS-UI-336 & NS-UI-341: v3.3 columns & Nigerian LGAs lookup table
+      await executeSql(sql`
+        ALTER TABLE public.scouts_list_invitations
+          ADD COLUMN IF NOT EXISTS interest_categories jsonb NOT NULL DEFAULT '[]'::jsonb;
+      `);
+      await executeSql(sql`
+        ALTER TABLE public.scouts_list_contacts
+          ADD COLUMN IF NOT EXISTS interest_categories jsonb NOT NULL DEFAULT '[]'::jsonb;
+      `);
+      await executeSql(sql`
+        ALTER TABLE public.seller_profiles
+          ADD COLUMN IF NOT EXISTS seller_lga text;
+      `);
+      await executeSql(sql`
+        ALTER TABLE public.product_listings
+          ADD COLUMN IF NOT EXISTS seller_lga text;
+      `);
+      await executeSql(sql`
+        CREATE TABLE IF NOT EXISTS public.nigerian_lgas (
+          id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+          state_code text NOT NULL REFERENCES public.nigerian_states(code) ON DELETE CASCADE,
+          state_name text NOT NULL,
+          lga_name text NOT NULL,
+          CONSTRAINT nigerian_lgas_unique_per_state UNIQUE (state_code, lga_name)
+        );
+      `);
+      await executeSql(sql`
+        INSERT INTO public.nigerian_lgas (state_code, state_name, lga_name) VALUES
+          ('RI', 'Rivers', 'Port Harcourt'),
+          ('RI', 'Rivers', 'Obio/Akpor'),
+          ('RI', 'Rivers', 'Eleme'),
+          ('RI', 'Rivers', 'Ikwerre'),
+          ('RI', 'Rivers', 'Oyigbo'),
+          ('RI', 'Rivers', 'Bonny'),
+          ('LA', 'Lagos', 'Ikeja'),
+          ('LA', 'Lagos', 'Eti-Osa'),
+          ('LA', 'Lagos', 'Lagos Island'),
+          ('LA', 'Lagos', 'Lagos Mainland'),
+          ('LA', 'Lagos', 'Surulere'),
+          ('LA', 'Lagos', 'Alimosho'),
+          ('LA', 'Lagos', 'Kosofe'),
+          ('LA', 'Lagos', 'Ikorodu'),
+          ('LA', 'Lagos', 'Lekki / Ibeju-Lekki'),
+          ('FC', 'FCT - Abuja', 'Abuja Municipal (AMAC)'),
+          ('FC', 'FCT - Abuja', 'Bwari'),
+          ('FC', 'FCT - Abuja', 'Gwagwalada'),
+          ('FC', 'FCT - Abuja', 'Kuje'),
+          ('KN', 'Kano', 'Kano Municipal'),
+          ('KN', 'Kano', 'Nassarawa'),
+          ('KN', 'Kano', 'Fagge'),
+          ('KN', 'Kano', 'Tarauni'),
+          ('OY', 'Oyo', 'Ibadan North'),
+          ('OY', 'Oyo', 'Ibadan South-West'),
+          ('OY', 'Oyo', 'Egbeda'),
+          ('OY', 'Oyo', 'Ogbomosho North'),
+          ('EN', 'Enugu', 'Enugu North'),
+          ('EN', 'Enugu', 'Enugu South'),
+          ('EN', 'Enugu', 'Enugu East'),
+          ('EN', 'Enugu', 'Nsukka'),
+          ('IM', 'Imo', 'Owerri Municipal'),
+          ('IM', 'Imo', 'Owerri North'),
+          ('IM', 'Imo', 'Owerri West'),
+          ('IM', 'Imo', 'Orlu'),
+          ('OG', 'Ogun', 'Abeokuta South'),
+          ('OG', 'Ogun', 'Abeokuta North'),
+          ('OG', 'Ogun', 'Ado-Odo/Ota'),
+          ('OG', 'Ogun', 'Sagamu'),
+          ('AN', 'Anambra', 'Awka South'),
+          ('AN', 'Anambra', 'Onitsha North'),
+          ('AN', 'Anambra', 'Nnewi North'),
+          ('DE', 'Delta', 'Oshimili South (Asaba)'),
+          ('DE', 'Delta', 'Warri South'),
+          ('DE', 'Delta', 'Uvwie'),
+          ('ED', 'Edo', 'Oredo (Benin City)'),
+          ('ED', 'Edo', 'Egor'),
+          ('ED', 'Edo', 'Ikpoba-Okha'),
+          ('KD', 'Kaduna', 'Kaduna North'),
+          ('KD', 'Kaduna', 'Kaduna South'),
+          ('KD', 'Kaduna', 'Zaria'),
+          ('AB', 'Abia', 'Aba North'),
+          ('AB', 'Abia', 'Aba South'),
+          ('AB', 'Abia', 'Umuahia North')
+        ON CONFLICT (state_code, lga_name) DO NOTHING;
       `);
     })().catch((err) => {
       globalForDdl.__nsCommerceTablesReady = undefined;

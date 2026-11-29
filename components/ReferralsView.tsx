@@ -297,7 +297,7 @@ export default function ReferralsView({
                             className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2.5 text-xs font-bold uppercase tracking-wider text-[#FFFFFF] bg-[#2E5339] border border-transparent rounded-lg hover:bg-[#23412C] dark:bg-[#3A6B49] dark:hover:bg-[#305A3D] transition-colors whitespace-nowrap cursor-pointer"
                           >
                             <Send className="w-3.5 h-3.5" aria-hidden="true" />
-                            Refer On
+                            Share On
                           </button>
                         </div>
                       </div>

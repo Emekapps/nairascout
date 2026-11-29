@@ -7,9 +7,10 @@ import {
 import {
   createSellerDraftListing,
   getNairaScoutSnapshot,
+  publishSellerListingById,
 } from '@/lib/nairascout-store';
 
-// NS-SEL-002 & NS-SEL-006: Seller draft listing creation with up to 10 images and plan-capped video links
+// NS-SEL-002, NS-SEL-006 & NS-UI-337: Seller listing creation (Save Draft or immediate Publish with VERIFIED gate)
 export async function POST(req: NextRequest) {
   if (!verifyMutationOrigin(req)) {
     return NextResponse.json({ error: 'Invalid request origin.' }, { status: 403 });
@@ -22,7 +23,7 @@ export async function POST(req: NextRequest) {
 
   try {
     const body = await req.json();
-    const listing = await createSellerDraftListing(identity.userId, {
+    const draft = await createSellerDraftListing(identity.userId, {
       title: String(body.title || ''),
       category: String(body.category || 'Fashion & Apparel'),
       priceNaira: Number(body.priceNaira || 0),
@@ -33,6 +34,11 @@ export async function POST(req: NextRequest) {
       videoLinks: Array.isArray(body.videoLinks) ? body.videoLinks : undefined,
     });
 
+    const publishNow = body.publishNow === true;
+    const listing = publishNow
+      ? await publishSellerListingById(identity.userId, draft.id)
+      : draft;
+
     return NextResponse.json({
       ok: true,
       listing,
@@ -42,6 +48,6 @@ export async function POST(req: NextRequest) {
     if (err instanceof AuthorizationError) {
       return NextResponse.json({ error: err.message, code: err.code }, { status: err.statusCode });
     }
-    return NextResponse.json({ error: 'Failed to create draft listing.' }, { status: 400 });
+    return NextResponse.json({ error: 'Failed to save listing.' }, { status: 400 });
   }
 }

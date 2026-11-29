@@ -18,6 +18,7 @@ interface MarketplaceViewProps {
   onExternalCategoryChange?: (cat: string) => void;
   onStartDirectCheckout: (product: ProductListing) => void;
   onOpenReferModal: (product: ProductListing) => void;
+  onDuplicateListing?: (product: ProductListing) => void;
   onGoToReferrals: () => void;
 }
 
@@ -31,6 +32,7 @@ export default function MarketplaceView({
   onExternalCategoryChange,
   onStartDirectCheckout,
   onOpenReferModal,
+  onDuplicateListing,
   onGoToReferrals,
 }: MarketplaceViewProps) {
   const [localSelectedCategory, setLocalSelectedCategory] = useState<string>('All');
@@ -94,7 +96,17 @@ export default function MarketplaceView({
             ? preferredSet.has(p.category)
             : true
           : p.category === effectiveCategory;
-      const cityMatch = cityFilter === 'All' || p.sellerCity === cityFilter;
+      const cityMatch = (() => {
+        if (cityFilter === 'All') return true;
+        if (cityFilter.includes(',')) {
+          const [lgaPart, ...stateParts] = cityFilter.split(',').map((s) => s.trim().toLowerCase());
+          const statePart = stateParts.join(', ');
+          if (p.sellerCity.toLowerCase() !== statePart) return false;
+          if (p.sellerLga) return p.sellerLga.toLowerCase() === lgaPart;
+          return true;
+        }
+        return p.sellerCity === cityFilter;
+      })();
       const textMatch =
         !q ||
         p.title.toLowerCase().includes(q) ||
@@ -120,7 +132,7 @@ export default function MarketplaceView({
         <DismissibleNoticePanel
           storageKey="nairascout_feed_discovery_notice_v1"
           title="General Product Discovery"
-          description="Direct BUY initiates a direct marketplace order • REFER shares a traceable Referral Card"
+          description="Direct BUY initiates a direct marketplace order • SHARE sends a traceable Referral Card"
           ariaLabel="General Product Discovery Notice"
         />
 
@@ -190,13 +202,14 @@ export default function MarketplaceView({
             </div>
           </div>
         ) : (
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
             {filteredProducts.map((product, index) => (
               <Fragment key={product.id}>
                 <ProductCard
                   product={product}
                   onBuyDirect={onStartDirectCheckout}
                   onRefer={onOpenReferModal}
+                  onDuplicate={onDuplicateListing}
                 />
                 {(index + 1) % 25 === 0 && (
                   <div className="col-span-full">

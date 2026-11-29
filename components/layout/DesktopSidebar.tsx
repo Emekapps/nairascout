@@ -4,12 +4,12 @@
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import {
-  BookOpen,
   Calculator,
   Compass,
   GitBranch,
   HelpCircle,
   Inbox,
+  LifeBuoy,
   Lock,
   LogIn,
   Package,
@@ -30,7 +30,7 @@ import { ThemeToggle } from './ThemeToggle';
 interface DesktopSidebarProps {
   activeTab?: NavTab;
   onSelectTab?: (tab: NavTab) => void;
-  onOpenGuide: () => void;
+  onOpenGuide?: () => void;
   inboxCount: number;
   unreadWalletCount?: number;
   authenticated: boolean;
@@ -40,7 +40,6 @@ interface DesktopSidebarProps {
 export function DesktopSidebar({
   activeTab,
   onSelectTab,
-  onOpenGuide,
   inboxCount,
   unreadWalletCount = 0,
   authenticated,
@@ -253,19 +252,10 @@ export function DesktopSidebar({
             </Link>
           )}
 
-          <button
-            type="button"
-            onClick={onOpenGuide}
-            className="w-full flex items-center gap-3 px-3 py-2 rounded-xl text-sm font-medium text-sidebar-foreground hover:bg-muted hover:text-foreground transition-colors cursor-pointer text-left"
-          >
-            <BookOpen className="w-4 h-4 shrink-0" aria-hidden="true" />
-            <span>Trust &amp; 13-Gen Guide</span>
-          </button>
-
-          <Link href="/programme-rules" className={linkClass(isRouteActive('/programme-rules'))}>
+          <Link href="/guide" className={linkClass(isRouteActive('/guide'))}>
             <span className="flex items-center gap-3 min-w-0">
               <Scale className="w-4 h-4 shrink-0" aria-hidden="true" />
-              <span className="truncate">Program Rules</span>
+              <span className="truncate">Guide</span>
             </span>
           </Link>
 
@@ -273,6 +263,13 @@ export function DesktopSidebar({
             <span className="flex items-center gap-3 min-w-0">
               <HelpCircle className="w-4 h-4 shrink-0" aria-hidden="true" />
               <span className="truncate">Help Center</span>
+            </span>
+          </Link>
+
+          <Link href="/support" className={linkClass(isRouteActive('/support'))}>
+            <span className="flex items-center gap-3 min-w-0">
+              <LifeBuoy className="w-4 h-4 shrink-0" aria-hidden="true" />
+              <span className="truncate">Support</span>
             </span>
           </Link>
         </div>

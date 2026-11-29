@@ -2,7 +2,7 @@
 
 import { useMemo, useState } from 'react';
 import Link from 'next/link';
-import { AnimatePresence, motion, type PanInfo } from 'motion/react';
+import { AnimatePresence, motion } from 'motion/react';
 import { ArrowLeft, BookOpen, ChevronRight, HelpCircle, Search, ShieldCheck, X } from 'lucide-react';
 import {
   HELP_ARTICLE_CATEGORIES,
@@ -82,12 +82,12 @@ export default function HelpCentreView({
 
           <div className="flex items-center gap-3">
             <Link
-              href="/programme-rules"
+              href="/guide"
               className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-border bg-card text-xs font-semibold text-foreground hover:bg-muted transition-colors"
             >
               <ShieldCheck className="w-3.5 h-3.5 text-success" aria-hidden="true" />
-              <span className="hidden sm:inline">Programme Rules</span>
-              <span className="sm:hidden">Rules</span>
+              <span className="hidden sm:inline">Program Guide</span>
+              <span className="sm:hidden">Guide</span>
             </Link>
             <ThemeToggle />
           </div>
@@ -137,12 +137,12 @@ export default function HelpCentreView({
             )}
           </div>
 
-          {/* Horizontally sliding capsule category pills */}
-          <div className="-mx-4 px-4 sm:mx-0 sm:px-0 overflow-x-auto scrollbar-none snap-x">
+          {/* NS-UI-333: Home-Feed style horizontally sliding capsule selector */}
+          <div className="-mx-4 px-4 sm:mx-0 sm:px-0 overflow-x-auto scrollbar-none pb-1">
             <div
               role="tablist"
               aria-label="Help Centre categories"
-              className="inline-flex items-center gap-1.5 p-1 bg-[#F7F5F0] dark:bg-[#222925] border border-border rounded-full w-max"
+              className="flex items-center gap-2 w-max"
             >
               {categoriesWithAll.map((cat) => {
                 const active = selectedCategory === cat.id;
@@ -153,10 +153,10 @@ export default function HelpCentreView({
                     role="tab"
                     aria-selected={active}
                     onClick={() => setSelectedCategory(cat.id)}
-                    className={`snap-start px-3.5 py-1.5 rounded-full text-xs whitespace-nowrap transition-colors cursor-pointer ${
+                    className={`px-3.5 py-2 text-xs rounded-xl border whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
                       active
-                        ? 'bg-[#2E5339] text-[#FFFFFF] border border-[#2E5339] dark:bg-[#3A6B49] dark:text-[#FFFFFF] dark:border-[#3A6B49] font-semibold shadow-xs'
-                        : 'bg-card text-foreground border border-border font-medium hover:opacity-90'
+                        ? 'bg-[#2E5339] text-[#FFFFFF] border-[#2E5339] dark:bg-[#3A6B49] dark:text-[#FFFFFF] dark:border-[#3A6B49] font-semibold'
+                        : 'bg-card text-foreground border-border hover:bg-muted font-medium'
                     }`}
                   >
                     {cat.label}
@@ -175,7 +175,7 @@ export default function HelpCentreView({
             </h2>
             <p className="text-xs text-muted-foreground max-w-md mx-auto">
               Try a broader keyword or switch back to All Topics. You can also review full
-              commercial rules under Programme Rules.
+              commercial rules under Program Guide.
             </p>
             <div className="flex flex-wrap justify-center gap-2 pt-1">
               <button
@@ -189,10 +189,10 @@ export default function HelpCentreView({
                 Reset Filters
               </button>
               <Link
-                href="/programme-rules"
+                href="/guide"
                 className="px-4 py-2 text-xs font-semibold rounded-xl border border-border bg-card text-foreground hover:bg-muted"
               >
-                Open Programme Rules
+                Open Program Guide
               </Link>
             </div>
           </div>
@@ -248,7 +248,7 @@ export default function HelpCentreView({
         </section>
       </main>
 
-      {/* Article Detail Drawer / Bottom Sheet */}
+      {/* NS-UI-333: Scrollable Centered Modal Document Reader (replaces bottom sheet panel) */}
       <AnimatePresence>
         {selectedArticle && (
           <motion.div
@@ -260,30 +260,18 @@ export default function HelpCentreView({
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
             transition={{ duration: 0.18 }}
-            className="fixed inset-0 z-50 bg-black/55 backdrop-blur-xs flex items-end md:items-center justify-center md:p-4"
+            className="fixed inset-0 z-50 bg-black/55 backdrop-blur-xs flex items-center justify-center p-4"
             onClick={() => setSelectedArticle(null)}
           >
             <motion.div
-              key="help-article-sheet"
-              initial={{ y: 40, opacity: 0.96 }}
-              animate={{ y: 0, opacity: 1 }}
-              exit={{ y: 40, opacity: 0 }}
-              transition={{ type: 'spring', damping: 30, stiffness: 320 }}
-              drag="y"
-              dragConstraints={{ top: 0, bottom: 0 }}
-              dragElastic={{ top: 0, bottom: 0.6 }}
-              onDragEnd={(_, info: PanInfo) => {
-                if (info.offset.y > 90 || info.velocity.y > 450) {
-                  setSelectedArticle(null);
-                }
-              }}
+              key="help-article-modal"
+              initial={{ scale: 0.96, opacity: 0 }}
+              animate={{ scale: 1, opacity: 1 }}
+              exit={{ scale: 0.96, opacity: 0 }}
+              transition={{ duration: 0.18 }}
               onClick={(e) => e.stopPropagation()}
-              className="w-full max-w-2xl rounded-t-3xl md:rounded-2xl bg-card text-card-foreground border-t md:border border-border p-5 sm:p-6 space-y-5 max-h-[90vh] overflow-y-auto shadow-xl"
+              className="w-full max-w-2xl rounded-2xl bg-card text-card-foreground border border-border p-5 sm:p-6 space-y-5 max-h-[85vh] overflow-y-auto shadow-xl"
             >
-              <div className="touch-none pt-1 pb-2 -mt-2 flex justify-center cursor-grab active:cursor-grabbing">
-                <div className="w-12 h-1.5 rounded-full bg-muted-foreground/30" />
-              </div>
-
               <div className="flex items-start justify-between gap-4 border-b border-border pb-4">
                 <div className="space-y-1">
                   <p className="text-[11px] font-semibold uppercase tracking-wider text-success">
@@ -316,17 +304,17 @@ export default function HelpCentreView({
 
               <div className="pt-4 border-t border-border flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
                 <Link
-                  href="/programme-rules"
+                  href="/guide"
                   className="font-semibold text-foreground hover:underline"
                 >
-                  Read Official Programme Rules →
+                  Read Official Program Guide →
                 </Link>
                 <button
                   type="button"
                   onClick={() => setSelectedArticle(null)}
                   className="px-4 py-2 rounded-xl bg-primary text-primary-foreground border border-primary-border font-semibold cursor-pointer"
                 >
-                  Close Article
+                  Close Document
                 </button>
               </div>
             </motion.div>

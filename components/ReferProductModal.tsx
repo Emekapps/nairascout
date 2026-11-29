@@ -264,7 +264,7 @@ export default function ReferProductModal({
               href="/auth/login"
               className="block w-full text-center py-2.5 px-4 font-semibold text-primary-foreground bg-primary border border-primary-border rounded-xl hover:bg-primary/90"
             >
-              Sign In to Refer Products
+              Sign In to Share Products
             </Link>
           </div>
         ) : createdEvents.length > 0 ? (
@@ -420,18 +420,18 @@ export default function ReferProductModal({
             >
               <Send className="w-3.5 h-3.5" aria-hidden="true" />
               {submitting
-                ? 'Generating Referral Cards...'
-                : `Send Product Referral (${selectedIds.length})`}
+                ? 'Generating Share Cards...'
+                : `Share Product (${selectedIds.length})`}
             </button>
           </form>
         )}
 
         <div className="pt-3 border-t border-border text-[11px] text-muted-foreground leading-relaxed space-y-1">
-          <p className="font-semibold text-foreground">{NAIRASCOUT_TAGLINE}</p>
+          <p className="font-semibold text-foreground">NairaScout… {NAIRASCOUT_TAGLINE}</p>
           <p>
             {NAIRASCOUT_EARNINGS_DISCLAIMER}{' '}
-            <Link href="/programme-rules" onClick={handleClose} className="underline font-medium text-foreground">
-              Programme Rules
+            <Link href="/guide" onClick={handleClose} className="underline font-medium text-foreground">
+              Program Guide
             </Link>
           </p>
         </div>

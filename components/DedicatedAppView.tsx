@@ -16,11 +16,11 @@ import type {
   ProductListing,
   ProductReferralEvent,
   SellerPlanId,
-  SupportCase,
 } from '@/lib/nairascout-store';
 import {
   NAIRASCOUT_EARNINGS_DISCLAIMER,
   NAIRASCOUT_TAGLINE,
+  NAIRASCOUT_VALUE_PROPOSITION,
 } from '@/lib/constants/foundation-content';
 import { NIGERIAN_STATES_SEED } from '@/lib/constants/nigeria-and-categories';
 import { createSupabaseBrowserClient } from '@/lib/supabase/client';
@@ -32,8 +32,7 @@ import SellerHubView from './SellerHubView';
 import PrivacySettingsView from './settings/PrivacySettingsView';
 import CheckoutDrawer from './CheckoutDrawer';
 import ReferProductModal from './ReferProductModal';
-import TrustGuideDrawer from './TrustGuideDrawer';
-import { MobileSearchView } from './search/MobileSearchView';
+import { ScoutSelectionPanel } from './referrals/ScoutSelectionPanel';
 import { LocationPickerSheet } from './location/LocationPickerSheet';
 
 export type DedicatedAppSection =
@@ -65,14 +64,13 @@ export default function DedicatedAppView({
   const [globalSearchQuery, setGlobalSearchQuery] = useState('');
   const [locationFilter, setLocationFilter] = useState<string>('All');
   const [locationSheetOpen, setLocationSheetOpen] = useState(false);
-  const [mobileSearchOpen, setMobileSearchOpen] = useState(false);
   const [networkScoutSearch, setNetworkScoutSearch] = useState('');
   const [checkoutSession, setCheckoutSession] = useState<{
     product: ProductListing;
     referralEvent: ProductReferralEvent | null;
   } | null>(null);
+  const [sharePanelProduct, setSharePanelProduct] = useState<ProductListing | null>(null);
   const [referModalProduct, setReferModalProduct] = useState<ProductListing | null>(null);
-  const [guideOpen, setGuideOpen] = useState(false);
   const [feedback, setFeedback] = useState<{ type: 'ok' | 'err'; message: string } | null>(null);
 
   const availableStates = useMemo(() => {
@@ -243,8 +241,12 @@ export default function DedicatedAppView({
     return true;
   };
 
-  const handleInviteScout = async (targetScoutId: string) => {
-    const data = await callApi({ action: 'invite_scout', targetScoutId });
+  const handleInviteScout = async (targetScoutId: string, interestCategories?: string[]) => {
+    const data = await callApi({
+      action: 'invite_scout',
+      targetScoutId,
+      interestCategories: interestCategories ?? [],
+    });
     if (data) {
       showFeedback('ok', 'Scouts List invitation sent.');
     }
@@ -282,17 +284,6 @@ export default function DedicatedAppView({
     return true;
   };
 
-  const handleSubmitSupport = async (payload: {
-    topic: SupportCase['topic'];
-    subject: string;
-    details: string;
-  }) => {
-    const data = await callApi({ action: 'submit_support', ...payload });
-    if (!data?.supportCase) return false;
-    showFeedback('ok', `Support case ${data.supportCase.id} logged.`);
-    return true;
-  };
-
   const activeInboxCount = snapshot.referralsInbox.filter((r) => r.status === 'active').length;
 
   const banners = (
@@ -327,32 +318,36 @@ export default function DedicatedAppView({
   );
 
   const footer = (
-    <footer className="border-t border-border bg-card/70 pb-20 md:pb-0">
+    <footer className="border-t border-border bg-card/70 pb-24 md:pb-0">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 flex flex-col lg:flex-row items-start lg:items-center justify-between gap-4 text-xs text-muted-foreground">
-        <div className="space-y-1 max-w-2xl">
+        <div className="space-y-1.5 max-w-2xl">
           <p className="font-semibold text-foreground">
-            NairaScout · {NAIRASCOUT_TAGLINE}
+            NairaScout… {NAIRASCOUT_TAGLINE}
           </p>
-          <p>{NAIRASCOUT_EARNINGS_DISCLAIMER}</p>
+          <p className="leading-relaxed">{NAIRASCOUT_VALUE_PROPOSITION}</p>
+          <p className="text-[11px] opacity-90">{NAIRASCOUT_EARNINGS_DISCLAIMER}</p>
         </div>
         <div className="flex flex-wrap items-center gap-x-5 gap-y-2 shrink-0">
           <Link
-            href="/programme-rules?policy=programme-rules"
+            href="/guide?policy=programme-rules"
             className="hover:text-foreground transition-colors"
           >
-            Programme Rules
+            Guide
           </Link>
           <Link href="/network/calculator" className="hover:text-foreground transition-colors">
             Commission Calculator
           </Link>
           <Link
-            href="/programme-rules?policy=payout-policy"
+            href="/guide?policy=payout-policy"
             className="hover:text-foreground transition-colors"
           >
             Payout Policy
           </Link>
           <Link href="/help" className="hover:text-foreground transition-colors">
             Help Centre
+          </Link>
+          <Link href="/support" className="hover:text-foreground transition-colors">
+            Support
           </Link>
         </div>
       </div>
@@ -367,7 +362,6 @@ export default function DedicatedAppView({
   return (
     <>
       <AppShell
-        onOpenGuide={() => setGuideOpen(true)}
         inboxCount={activeInboxCount}
         totalEarningsKobo={
           (snapshot.wallet.availableKobo ?? 0) +
@@ -377,6 +371,8 @@ export default function DedicatedAppView({
         notifications={snapshot.notifications}
         authenticated={snapshot.authenticated}
         activeScout={snapshot.activeScout}
+        categories={snapshot.categories}
+        onSnapshotUpdate={setSnapshot}
         onLogout={handleLogout}
         searchQuery={globalSearchQuery}
         selectedLocation={locationFilter}
@@ -386,7 +382,6 @@ export default function DedicatedAppView({
           router.push(q ? `/?q=${encodeURIComponent(q)}` : '/');
         }}
         onOpenLocationPicker={() => setLocationSheetOpen(true)}
-        onOpenMobileSearch={() => setMobileSearchOpen(true)}
         onSelectSearchProduct={handleSelectSearchProduct}
         onSelectSearchCategory={handleSelectSearchCategory}
         onSelectSearchPerson={handleSelectSearchPerson}
@@ -414,7 +409,7 @@ export default function DedicatedAppView({
               onStartReferralCheckout={(product, referralEvent) =>
                 setCheckoutSession({ product, referralEvent })
               }
-              onOpenReferModal={(product) => setReferModalProduct(product)}
+              onOpenReferModal={(product) => setSharePanelProduct(product)}
             />
           )}
 
@@ -425,7 +420,7 @@ export default function DedicatedAppView({
               onStartReferralCheckout={(product, referralEvent) =>
                 setCheckoutSession({ product, referralEvent })
               }
-              onOpenReferModal={(product) => setReferModalProduct(product)}
+              onOpenReferModal={(product) => setSharePanelProduct(product)}
             />
           )}
 
@@ -447,7 +442,7 @@ export default function DedicatedAppView({
               onRespondInvite={handleRespondInvite}
               onManageContact={handleManageContact}
               onReportAbuse={handleReportAbuse}
-              onOpenReferForProduct={(product) => setReferModalProduct(product)}
+              onOpenReferForProduct={(product) => setSharePanelProduct(product)}
             />
           )}
 
@@ -511,6 +506,21 @@ export default function DedicatedAppView({
         onConfirmOrder={handleConfirmOrder}
       />
 
+      <ScoutSelectionPanel
+        key={sharePanelProduct?.id ?? 'share-panel-closed'}
+        product={sharePanelProduct}
+        snapshot={snapshot}
+        onClose={() => setSharePanelProduct(null)}
+        onShareToScout={(product, recipientScoutId) =>
+          handleSendReferral({
+            productListingId: product.id,
+            recipientScoutIds: [recipientScoutId],
+            note: '',
+          })
+        }
+        onOpenShareModal={(product) => setReferModalProduct(product)}
+      />
+
       <ReferProductModal
         key={referModalProduct?.id ?? 'closed'}
         product={referModalProduct}
@@ -519,33 +529,11 @@ export default function DedicatedAppView({
         onSendReferral={handleSendReferral}
       />
 
-      <TrustGuideDrawer
-        open={guideOpen}
-        snapshot={snapshot}
-        onClose={() => setGuideOpen(false)}
-        onSubmitSupport={handleSubmitSupport}
-      />
-
-      <MobileSearchView
-        open={mobileSearchOpen}
-        searchQuery={globalSearchQuery}
-        selectedLocation={locationFilter}
-        onSearchChange={setGlobalSearchQuery}
-        onSearchSubmit={() => {
-          const q = globalSearchQuery.trim();
-          router.push(q ? `/?q=${encodeURIComponent(q)}` : '/');
-        }}
-        onOpenLocationPicker={() => setLocationSheetOpen(true)}
-        onSelectProduct={handleSelectSearchProduct}
-        onSelectCategory={handleSelectSearchCategory}
-        onSelectPerson={handleSelectSearchPerson}
-        onClose={() => setMobileSearchOpen(false)}
-      />
-
       <LocationPickerSheet
         open={locationSheetOpen}
         selectedLocation={locationFilter}
         states={availableStates}
+        lgas={snapshot.lgas}
         onSelectLocation={(loc) => {
           setLocationFilter(loc);
         }}

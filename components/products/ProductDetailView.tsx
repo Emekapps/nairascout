@@ -33,12 +33,14 @@ import { getVideoEmbedInfo } from '@/lib/media/video-links';
 import {
   NAIRASCOUT_EARNINGS_DISCLAIMER,
   NAIRASCOUT_TAGLINE,
+  NAIRASCOUT_VALUE_PROPOSITION,
 } from '@/lib/constants/foundation-content';
 import ProductImage from '@/components/ProductImage';
 import { UserAvatar } from '@/components/shared/UserAvatar';
 import { ThemeToggle } from '@/components/layout/ThemeToggle';
 import CheckoutDrawer from '@/components/CheckoutDrawer';
 import ReferProductModal from '@/components/ReferProductModal';
+import { ScoutSelectionPanel } from '@/components/referrals/ScoutSelectionPanel';
 import { VerifiedSellerFab } from '@/components/seller/VerifiedSellerFab';
 
 // NS-PDP-002 - NS-PDP-008: Dedicated Product Detail Page with Warm Botanical Earth & Forest Olive Design
@@ -70,6 +72,7 @@ export default function ProductDetailView({
     seller: false,
   });
   const [checkoutOpen, setCheckoutOpen] = useState(false);
+  const [sharePanelOpen, setSharePanelOpen] = useState(false);
   const [referModalOpen, setReferModalOpen] = useState(false);
   const [feedback, setFeedback] = useState<{ type: 'ok' | 'err'; message: string } | null>(null);
 
@@ -364,7 +367,15 @@ export default function ProductDetailView({
                 <div className="flex-1 min-w-0">
                   {activeVideo ? (
                     <div className="relative aspect-square lg:aspect-[4/5] w-full rounded-xl overflow-hidden bg-black">
-                      {activeVideo.embedUrl ? (
+                      {activeVideo.platform === 'Upload' && activeVideo.embedUrl ? (
+                        <video
+                          src={activeVideo.embedUrl}
+                          controls
+                          autoPlay
+                          playsInline
+                          className="w-full h-full object-cover"
+                        />
+                      ) : activeVideo.embedUrl ? (
                         <iframe
                           src={activeVideo.embedUrl}
                           title={`${liveProduct.title} video`}
@@ -802,11 +813,11 @@ export default function ProductDetailView({
 
                 <button
                   type="button"
-                  onClick={() => setReferModalOpen(true)}
+                  onClick={() => setSharePanelOpen(true)}
                   className="w-full h-12 px-5 rounded-xl bg-[#2E5339] hover:bg-[#23412C] dark:bg-[#3A6B49] dark:hover:bg-[#305A3D] text-[#FFFFFF] font-sans text-xs sm:text-sm font-bold uppercase tracking-wider inline-flex items-center justify-center gap-2 transition-colors cursor-pointer"
                 >
                   <Share2 className="w-4 h-4 shrink-0" aria-hidden="true" />
-                  <span>REFER TO SCOUTS LIST / SHARE LINK</span>
+                  <span>SHARE</span>
                 </button>
               </div>
 
@@ -1025,11 +1036,12 @@ export default function ProductDetailView({
                 </div>
               </div>
 
-              <div className="rounded-xl bg-[#F7F5F0] dark:bg-[#222925] border border-border p-3.5 text-[11px] text-[#596059] dark:text-[#B2B8B2] space-y-1 leading-relaxed">
+              <div className="rounded-xl bg-[#F7F5F0] dark:bg-[#222925] border border-border p-3.5 text-[11px] text-[#596059] dark:text-[#B2B8B2] space-y-1.5 leading-relaxed">
                 <p className="font-bold text-[#1E241E] dark:text-[#F4F2ED]">
-                  NairaScout · {NAIRASCOUT_TAGLINE}
+                  NairaScout… {NAIRASCOUT_TAGLINE}
                 </p>
-                <p>{NAIRASCOUT_EARNINGS_DISCLAIMER}</p>
+                <p>{NAIRASCOUT_VALUE_PROPOSITION}</p>
+                <p className="opacity-90">{NAIRASCOUT_EARNINGS_DISCLAIMER}</p>
               </div>
             </div>
           </div>
@@ -1052,11 +1064,11 @@ export default function ProductDetailView({
           </button>
           <button
             type="button"
-            onClick={() => setReferModalOpen(true)}
+            onClick={() => setSharePanelOpen(true)}
             className="inline-flex items-center justify-center gap-1.5 h-11 px-3 rounded-xl bg-[#2E5339] hover:bg-[#23412C] dark:bg-[#3A6B49] dark:hover:bg-[#305A3D] text-[#FFFFFF] font-sans text-xs font-bold uppercase tracking-wider transition-colors cursor-pointer"
           >
             <Share2 className="w-4 h-4 shrink-0" aria-hidden="true" />
-            <span>REFER</span>
+            <span>SHARE</span>
           </button>
         </div>
       </div>
@@ -1082,6 +1094,21 @@ export default function ProductDetailView({
         onConfirmOrder={handleConfirmOrder}
       />
 
+      <ScoutSelectionPanel
+        key={sharePanelOpen ? liveProduct.id : 'pdp-share-closed'}
+        product={sharePanelOpen ? liveProduct : null}
+        snapshot={snapshot}
+        onClose={() => setSharePanelOpen(false)}
+        onShareToScout={(prod, recipientScoutId) =>
+          handleSendReferral({
+            productListingId: prod.id,
+            recipientScoutIds: [recipientScoutId],
+            note: '',
+          })
+        }
+        onOpenShareModal={() => setReferModalOpen(true)}
+      />
+
       <ReferProductModal
         key={referModalOpen ? liveProduct.id : 'closed'}
         product={referModalOpen ? liveProduct : null}
@@ -1093,6 +1120,8 @@ export default function ProductDetailView({
       <VerifiedSellerFab
         authenticated={snapshot.authenticated}
         activeScout={snapshot.activeScout}
+        categories={snapshot.categories}
+        onSnapshotUpdate={setSnapshot}
       />
     </div>
   );

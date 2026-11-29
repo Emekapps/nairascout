@@ -4,6 +4,12 @@ export interface NigerianStateSeed {
   geoZone: string;
 }
 
+export interface NigerianLgaSeed {
+  stateCode: string;
+  stateName: string;
+  lgaName: string;
+}
+
 export interface ListingCategorySeed {
   name: string;
   slug: string;
@@ -50,6 +56,63 @@ export const NIGERIAN_STATES_SEED: NigerianStateSeed[] = [
   { code: 'TA', name: 'Taraba', geoZone: 'North East' },
   { code: 'YO', name: 'Yobe', geoZone: 'North East' },
   { code: 'ZA', name: 'Zamfara', geoZone: 'North West' },
+];
+
+export const NIGERIAN_LGAS_SEED: NigerianLgaSeed[] = [
+  { stateCode: 'RI', stateName: 'Rivers', lgaName: 'Port Harcourt' },
+  { stateCode: 'RI', stateName: 'Rivers', lgaName: 'Obio/Akpor' },
+  { stateCode: 'RI', stateName: 'Rivers', lgaName: 'Eleme' },
+  { stateCode: 'RI', stateName: 'Rivers', lgaName: 'Ikwerre' },
+  { stateCode: 'RI', stateName: 'Rivers', lgaName: 'Oyigbo' },
+  { stateCode: 'RI', stateName: 'Rivers', lgaName: 'Bonny' },
+  { stateCode: 'LA', stateName: 'Lagos', lgaName: 'Ikeja' },
+  { stateCode: 'LA', stateName: 'Lagos', lgaName: 'Eti-Osa' },
+  { stateCode: 'LA', stateName: 'Lagos', lgaName: 'Lagos Island' },
+  { stateCode: 'LA', stateName: 'Lagos', lgaName: 'Lagos Mainland' },
+  { stateCode: 'LA', stateName: 'Lagos', lgaName: 'Surulere' },
+  { stateCode: 'LA', stateName: 'Lagos', lgaName: 'Alimosho' },
+  { stateCode: 'LA', stateName: 'Lagos', lgaName: 'Kosofe' },
+  { stateCode: 'LA', stateName: 'Lagos', lgaName: 'Ikorodu' },
+  { stateCode: 'LA', stateName: 'Lagos', lgaName: 'Lekki / Ibeju-Lekki' },
+  { stateCode: 'FC', stateName: 'FCT - Abuja', lgaName: 'Abuja Municipal (AMAC)' },
+  { stateCode: 'FC', stateName: 'FCT - Abuja', lgaName: 'Bwari' },
+  { stateCode: 'FC', stateName: 'FCT - Abuja', lgaName: 'Gwagwalada' },
+  { stateCode: 'FC', stateName: 'FCT - Abuja', lgaName: 'Kuje' },
+  { stateCode: 'KN', stateName: 'Kano', lgaName: 'Kano Municipal' },
+  { stateCode: 'KN', stateName: 'Kano', lgaName: 'Nassarawa' },
+  { stateCode: 'KN', stateName: 'Kano', lgaName: 'Fagge' },
+  { stateCode: 'KN', stateName: 'Kano', lgaName: 'Tarauni' },
+  { stateCode: 'OY', stateName: 'Oyo', lgaName: 'Ibadan North' },
+  { stateCode: 'OY', stateName: 'Oyo', lgaName: 'Ibadan South-West' },
+  { stateCode: 'OY', stateName: 'Oyo', lgaName: 'Egbeda' },
+  { stateCode: 'OY', stateName: 'Oyo', lgaName: 'Ogbomosho North' },
+  { stateCode: 'EN', stateName: 'Enugu', lgaName: 'Enugu North' },
+  { stateCode: 'EN', stateName: 'Enugu', lgaName: 'Enugu South' },
+  { stateCode: 'EN', stateName: 'Enugu', lgaName: 'Enugu East' },
+  { stateCode: 'EN', stateName: 'Enugu', lgaName: 'Nsukka' },
+  { stateCode: 'IM', stateName: 'Imo', lgaName: 'Owerri Municipal' },
+  { stateCode: 'IM', stateName: 'Imo', lgaName: 'Owerri North' },
+  { stateCode: 'IM', stateName: 'Imo', lgaName: 'Owerri West' },
+  { stateCode: 'IM', stateName: 'Imo', lgaName: 'Orlu' },
+  { stateCode: 'OG', stateName: 'Ogun', lgaName: 'Abeokuta South' },
+  { stateCode: 'OG', stateName: 'Ogun', lgaName: 'Abeokuta North' },
+  { stateCode: 'OG', stateName: 'Ogun', lgaName: 'Ado-Odo/Ota' },
+  { stateCode: 'OG', stateName: 'Ogun', lgaName: 'Sagamu' },
+  { stateCode: 'AN', stateName: 'Anambra', lgaName: 'Awka South' },
+  { stateCode: 'AN', stateName: 'Anambra', lgaName: 'Onitsha North' },
+  { stateCode: 'AN', stateName: 'Anambra', lgaName: 'Nnewi North' },
+  { stateCode: 'DE', stateName: 'Delta', lgaName: 'Oshimili South (Asaba)' },
+  { stateCode: 'DE', stateName: 'Delta', lgaName: 'Warri South' },
+  { stateCode: 'DE', stateName: 'Delta', lgaName: 'Uvwie' },
+  { stateCode: 'ED', stateName: 'Edo', lgaName: 'Oredo (Benin City)' },
+  { stateCode: 'ED', stateName: 'Edo', lgaName: 'Egor' },
+  { stateCode: 'ED', stateName: 'Edo', lgaName: 'Ikpoba-Okha' },
+  { stateCode: 'KD', stateName: 'Kaduna', lgaName: 'Kaduna North' },
+  { stateCode: 'KD', stateName: 'Kaduna', lgaName: 'Kaduna South' },
+  { stateCode: 'KD', stateName: 'Kaduna', lgaName: 'Zaria' },
+  { stateCode: 'AB', stateName: 'Abia', lgaName: 'Aba North' },
+  { stateCode: 'AB', stateName: 'Abia', lgaName: 'Aba South' },
+  { stateCode: 'AB', stateName: 'Abia', lgaName: 'Umuahia North' },
 ];
 
 export const DEFAULT_LISTING_CATEGORIES_SEED: ListingCategorySeed[] = [

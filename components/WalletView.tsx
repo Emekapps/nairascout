@@ -413,7 +413,7 @@ export default function WalletView({
                     Manage Bank &amp; KYC
                   </Link>
                   <Link
-                    href="/programme-rules?policy=payout-policy"
+                    href="/guide?policy=payout-policy"
                     className="text-xs font-semibold text-foreground hover:underline"
                   >
                     Payout Policy →

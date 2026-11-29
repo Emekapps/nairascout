@@ -1,6 +1,6 @@
-// NS-SEL-006: Safe YouTube & TikTok video link validation, plan enforcement, and embed construction
+// NS-SEL-006 & NS-UI-338: Safe YouTube, TikTok & uploaded listing video validation, plan enforcement, and embed construction
 
-export type ListingVideoPlatform = 'YouTube' | 'TikTok';
+export type ListingVideoPlatform = 'YouTube' | 'TikTok' | 'Upload';
 
 export interface ListingVideoLink {
   url: string;
@@ -33,6 +33,14 @@ const TIKTOK_HOSTS = new Set([
 
 const SAFE_YT_ID_RE = /^[A-Za-z0-9_-]{6,20}$/;
 const SAFE_TT_NUM_ID_RE = /^[0-9]{10,25}$/;
+const SAFE_UPLOAD_VIDEO_EXT_RE = /\.(mp4|webm|mov)$/i;
+
+export function isUploadedListingVideoUrl(parsed: URL): boolean {
+  return (
+    parsed.pathname.includes('/storage/v1/object/public/listing-media/') &&
+    SAFE_UPLOAD_VIDEO_EXT_RE.test(parsed.pathname)
+  );
+}
 
 export function extractYouTubeVideoId(parsed: URL): string | null {
   const host = parsed.hostname.toLowerCase();
@@ -63,18 +71,15 @@ export function extractTikTokVideoId(parsed: URL): { videoId: string | null; val
   }
 
   const parts = parsed.pathname.split('/').filter(Boolean);
-  // Standard: https://www.tiktok.com/@handle/video/7123456789012345678
   const videoIdx = parts.indexOf('video');
   if (videoIdx !== -1 && parts[videoIdx + 1] && SAFE_TT_NUM_ID_RE.test(parts[videoIdx + 1])) {
     return { videoId: parts[videoIdx + 1], validTikTokUrl: true };
   }
 
-  // Embed: https://www.tiktok.com/embed/v2/7123456789012345678
   if (parts[0] === 'embed' && parts[1] === 'v2' && parts[2] && SAFE_TT_NUM_ID_RE.test(parts[2])) {
     return { videoId: parts[2], validTikTokUrl: true };
   }
 
-  // Short links (vm.tiktok.com/<code>, tiktok.com/t/<code>)
   if ((host === 'vm.tiktok.com' || host === 'vt.tiktok.com') && parts.length >= 1) {
     return { videoId: null, validTikTokUrl: /^[A-Za-z0-9_-]{4,32}$/.test(parts[0]) };
   }
@@ -100,8 +105,14 @@ export function parseAndNormalizeVideoLink(rawUrl: string): ListingVideoLink | n
     return null;
   }
 
-  // Force canonical HTTPS scheme for safe storage and rendering
   parsed.protocol = 'https:';
+
+  if (isUploadedListingVideoUrl(parsed)) {
+    return {
+      url: parsed.toString(),
+      platform: 'Upload',
+    };
+  }
 
   const ytId = extractYouTubeVideoId(parsed);
   if (ytId) {
@@ -132,6 +143,15 @@ export function getVideoEmbedInfo(
     parsed = new URL(link.url);
   } catch {
     parsed = null;
+  }
+
+  if (link.platform === 'Upload' && parsed && isUploadedListingVideoUrl(parsed)) {
+    return {
+      platform: 'Upload',
+      embedUrl: parsed.toString(),
+      safeHref: parsed.toString(),
+      caption: 'Uploaded product video clip',
+    };
   }
 
   if (link.platform === 'YouTube' && parsed) {

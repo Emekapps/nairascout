@@ -837,7 +837,7 @@ export function RegisterWizard({
                           <span className="text-foreground leading-relaxed">
                             I agree to the NairaScout{' '}
                             <Link
-                              href="/programme-rules?policy=terms-of-service"
+                              href="/guide?policy=terms-of-service"
                               target="_blank"
                               className="font-semibold text-success hover:underline"
                             >
@@ -845,7 +845,7 @@ export function RegisterWizard({
                             </Link>{' '}
                             and acknowledge the{' '}
                             <Link
-                              href="/programme-rules?policy=privacy-notice"
+                              href="/guide?policy=privacy-notice"
                               target="_blank"
                               className="font-semibold text-success hover:underline"
                             >

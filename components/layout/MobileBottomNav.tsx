@@ -6,7 +6,6 @@ import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { AnimatePresence, motion, type PanInfo } from 'motion/react';
 import {
-  BookOpen,
   Calculator,
   ChevronRight,
   CircleEllipsis,
@@ -14,6 +13,7 @@ import {
   HelpCircle,
   Home,
   Inbox,
+  LifeBuoy,
   Lock,
   LogIn,
   LogOut,
@@ -38,7 +38,7 @@ import { ThemeToggle } from './ThemeToggle';
 interface MobileBottomNavProps {
   activeTab?: NavTab;
   onSelectTab?: (tab: NavTab) => void;
-  onOpenGuide: () => void;
+  onOpenGuide?: () => void;
   inboxCount: number;
   unreadWalletCount?: number;
   totalEarningsKobo?: number;
@@ -50,7 +50,6 @@ interface MobileBottomNavProps {
 export function MobileBottomNav({
   activeTab,
   onSelectTab,
-  onOpenGuide,
   inboxCount,
   unreadWalletCount = 0,
   totalEarningsKobo = 0,
@@ -90,22 +89,22 @@ export function MobileBottomNav({
     <>
       <nav
         aria-label="Mobile Bottom Navigation"
-        className="md:hidden fixed bottom-0 inset-x-0 z-40 h-[82px] border-t border-border bg-card/95 backdrop-blur-md pb-safe"
+        className="md:hidden fixed left-3 bottom-3 z-40 h-[68px] w-[calc(100%-88px)] max-w-[360px] rounded-full border border-border bg-card/95 backdrop-blur-md shadow-lg px-2"
       >
-        <div className="grid grid-cols-3 h-full items-center justify-items-center max-w-md mx-auto">
+        <div className="grid grid-cols-3 h-full items-center justify-items-center">
           {/* 1. Left — Home */}
           <button
             type="button"
             onClick={handleGoHome}
             aria-label="Home"
-            className={`h-[74px] w-[58px] inline-flex flex-col items-center justify-center gap-0.5 text-[11px] font-sans transition-colors cursor-pointer rounded-xl ${
+            className={`h-[56px] w-full inline-flex flex-col items-center justify-center gap-0.5 text-[11px] font-sans transition-colors cursor-pointer rounded-full ${
               isHomeActive && !accountSheetOpen && !moreSheetOpen
                 ? 'text-[#2E5339] dark:text-[#FFFFFF] font-bold'
                 : 'text-muted-foreground font-medium'
             }`}
           >
-            <span className="w-[44px] h-[44px] inline-flex items-center justify-center">
-              <Home className="w-7 h-7" aria-hidden="true" />
+            <span className="w-8 h-8 inline-flex items-center justify-center">
+              <Home className="w-6 h-6" aria-hidden="true" />
             </span>
             <span className="tracking-tight leading-none">Home</span>
           </button>
@@ -119,22 +118,24 @@ export function MobileBottomNav({
             }}
             aria-label="Accounts"
             aria-expanded={accountSheetOpen}
-            className={`h-[74px] w-[58px] inline-flex flex-col items-center justify-center gap-0.5 text-[11px] font-sans transition-colors cursor-pointer rounded-xl ${
+            className={`h-[56px] w-full inline-flex flex-col items-center justify-center gap-0.5 text-[11px] font-sans transition-colors cursor-pointer rounded-full ${
               accountSheetOpen ||
               pathname?.startsWith('/seller') ||
-              pathname === '/settings'
+              pathname === '/settings' ||
+              pathname === '/guide' ||
+              pathname === '/support'
                 ? 'text-[#2E5339] dark:text-[#FFFFFF] font-bold'
                 : 'text-muted-foreground font-medium'
             }`}
           >
-            <span className="w-[44px] h-[44px] inline-flex items-center justify-center">
+            <span className="w-8 h-8 inline-flex items-center justify-center">
               {authenticated && activeScout ? (
                 <UserAvatar
                   avatarUrl={activeScout.avatarUrl}
                   displayName={activeScout.displayName}
                   username={activeScout.handle}
-                  size="lg"
-                  className={`!w-[44px] !h-[44px] ${
+                  size="sm"
+                  className={`!w-8 !h-8 ${
                     accountSheetOpen
                       ? 'ring-2 ring-[#2E5339] dark:ring-[#6E9470]'
                       : 'ring-1 ring-border'
@@ -142,20 +143,20 @@ export function MobileBottomNav({
                 />
               ) : (
                 <span
-                  className={`w-[44px] h-[44px] rounded-full bg-muted flex items-center justify-center border ${
+                  className={`w-8 h-8 rounded-full bg-muted flex items-center justify-center border ${
                     accountSheetOpen
                       ? 'border-[#2E5339] ring-2 ring-[#2E5339]'
                       : 'border-border'
                   }`}
                 >
-                  <User className="w-6 h-6 text-muted-foreground" aria-hidden="true" />
+                  <User className="w-4 h-4 text-muted-foreground" aria-hidden="true" />
                 </span>
               )}
             </span>
             <span className="tracking-tight leading-none">Accounts</span>
           </button>
 
-          {/* 3. Right — More Options (Horizontal Ellipsis Circle + Combined Badges) */}
+          {/* 3. Right — More (Horizontal Ellipsis Circle + Combined Badges) */}
           <button
             type="button"
             onClick={() => {
@@ -164,28 +165,28 @@ export function MobileBottomNav({
             }}
             aria-label={
               combinedMoreBadge > 0
-                ? `More Options (${combinedMoreBadge} notifications)`
-                : 'More Options'
+                ? `More (${combinedMoreBadge} notifications)`
+                : 'More'
             }
             aria-expanded={moreSheetOpen}
-            className={`h-[74px] w-[58px] inline-flex flex-col items-center justify-center gap-0.5 text-[10px] font-sans transition-colors cursor-pointer rounded-xl ${
+            className={`h-[56px] w-full inline-flex flex-col items-center justify-center gap-0.5 text-[11px] font-sans transition-colors cursor-pointer rounded-full ${
               moreSheetOpen || isMoreRouteActive
                 ? 'text-[#2E5339] dark:text-[#FFFFFF] font-bold'
                 : 'text-muted-foreground font-medium'
             }`}
           >
-            <span className="relative w-[44px] h-[44px] inline-flex items-center justify-center">
-              <CircleEllipsis className="w-7 h-7" aria-hidden="true" />
+            <span className="relative w-8 h-8 inline-flex items-center justify-center">
+              <CircleEllipsis className="w-6 h-6" aria-hidden="true" />
               {combinedMoreBadge > 0 && (
                 <span
                   aria-hidden="true"
-                  className="absolute top-0.5 right-0 px-1 min-w-[18px] h-[18px] rounded-full bg-[#5C7C5D] dark:bg-[#6E9470] text-[#FFFFFF] font-numeric text-[10px] font-bold tabular-nums flex items-center justify-center shadow-xs border border-card"
+                  className="absolute -top-0.5 -right-1 px-1 min-w-[16px] h-[16px] rounded-full bg-[#5C7C5D] dark:bg-[#6E9470] text-[#FFFFFF] font-numeric text-[10px] font-bold tabular-nums flex items-center justify-center shadow-xs border border-card"
                 >
                   {combinedMoreBadge > 99 ? '99+' : combinedMoreBadge}
                 </span>
               )}
             </span>
-            <span className="tracking-tight leading-none whitespace-nowrap">More Options</span>
+            <span className="tracking-tight leading-none whitespace-nowrap">More</span>
           </button>
         </div>
       </nav>
@@ -350,36 +351,20 @@ export function MobileBottomNav({
                   </>
                 )}
 
-                {/* 7. Trust & 13-Gen Guide */}
-                <button
-                  type="button"
-                  onClick={() => {
-                    setAccountSheetOpen(false);
-                    onOpenGuide();
-                  }}
-                  className="w-full flex items-center justify-between gap-3 px-3.5 py-3 rounded-xl hover:bg-muted text-sm font-medium text-foreground text-left cursor-pointer"
-                >
-                  <span className="flex items-center gap-3">
-                    <BookOpen className="w-4 h-4 text-muted-foreground" aria-hidden="true" />
-                    Trust &amp; 13-Gen Guide
-                  </span>
-                  <ChevronRight className="w-4 h-4 text-muted-foreground" aria-hidden="true" />
-                </button>
-
-                {/* 8. Program Rules */}
+                {/* 7. Guide (formerly Program Rules) */}
                 <Link
-                  href="/programme-rules"
+                  href="/guide"
                   onClick={() => setAccountSheetOpen(false)}
                   className="w-full flex items-center justify-between gap-3 px-3.5 py-3 rounded-xl hover:bg-muted text-sm font-medium text-foreground"
                 >
                   <span className="flex items-center gap-3">
                     <Scale className="w-4 h-4 text-muted-foreground" aria-hidden="true" />
-                    Program Rules
+                    Guide
                   </span>
                   <ChevronRight className="w-4 h-4 text-muted-foreground" aria-hidden="true" />
                 </Link>
 
-                {/* 9. Help Center */}
+                {/* 8. Help Center */}
                 <Link
                   href="/help"
                   onClick={() => setAccountSheetOpen(false)}
@@ -388,6 +373,19 @@ export function MobileBottomNav({
                   <span className="flex items-center gap-3">
                     <HelpCircle className="w-4 h-4 text-muted-foreground" aria-hidden="true" />
                     Help Center
+                  </span>
+                  <ChevronRight className="w-4 h-4 text-muted-foreground" aria-hidden="true" />
+                </Link>
+
+                {/* 9. Support (moved to bottom of Accounts menu, opens dedicated /support page) */}
+                <Link
+                  href="/support"
+                  onClick={() => setAccountSheetOpen(false)}
+                  className="w-full flex items-center justify-between gap-3 px-3.5 py-3 rounded-xl hover:bg-muted text-sm font-medium text-foreground"
+                >
+                  <span className="flex items-center gap-3">
+                    <LifeBuoy className="w-4 h-4 text-muted-foreground" aria-hidden="true" />
+                    Support
                   </span>
                   <ChevronRight className="w-4 h-4 text-muted-foreground" aria-hidden="true" />
                 </Link>
@@ -443,14 +441,14 @@ export function MobileBottomNav({
         )}
       </AnimatePresence>
 
-      {/* NS-UI-315: Slide-up Draggable More Options Bottom Drawer Sheet */}
+      {/* NS-UI-315 & NS-UI-335: Slide-up Draggable More Bottom Drawer Sheet */}
       <AnimatePresence>
         {moreSheetOpen && (
           <motion.div
             key="more-sheet-backdrop"
             role="dialog"
             aria-modal="true"
-            aria-label="More Options Menu"
+            aria-label="More Menu"
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
@@ -481,12 +479,12 @@ export function MobileBottomNav({
 
               <div className="flex items-center justify-between gap-3 px-1">
                 <h2 className="font-sans text-base font-bold text-foreground">
-                  More Options
+                  More
                 </h2>
                 <button
                   type="button"
                   onClick={() => setMoreSheetOpen(false)}
-                  aria-label="Close more options sheet"
+                  aria-label="Close more sheet"
                   className="p-2 text-muted-foreground hover:text-foreground cursor-pointer"
                 >
                   <X className="w-5 h-5" />

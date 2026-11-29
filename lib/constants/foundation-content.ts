@@ -1,9 +1,9 @@
 // NS-FND-001, NS-FND-002, NS-FND-003, NS-FND-004: Approved Product Positioning, Compliance Copy & Seed Content
 
-export const NAIRASCOUT_TAGLINE = 'No earning limits.';
+export const NAIRASCOUT_TAGLINE = 'Share more, earn more.';
 
 export const NAIRASCOUT_VALUE_PROPOSITION =
-  'Earn way more from people in your referral network who find buyers for products you recommend.';
+  "Every product post you share to your contacts is one more product you can earn from when somebody buys the product after seeing it from a contact of your contact. No need to be a vendor. No need to convince anybody to buy. Simply become one among a connected line of persons through whom the product reaches the buyer. That's how you earn a share of the commission on every sale.";
 
 export const NAIRASCOUT_EARNINGS_DISCLAIMER =
   'Commissions are earned strictly from genuine, completed, non-reversed qualifying purchases attributed under NairaScout rules. Sending a referral or building a network does not guarantee purchases or income.';
@@ -67,15 +67,15 @@ export interface HelpArticleSeed {
 export const DEFAULT_PLATFORM_POLICIES_SEED: PlatformPolicySeed[] = [
   {
     slug: 'programme-rules',
-    title: 'Programme Rules & Commercial Model',
+    title: 'Program Guide & Commercial Model',
     summary:
       'Explains the 90% Seller / 10% NairaScout revenue split, 20% of 10% (2%) referral pool across up to 13 generations, 14th-Scout exclusion, and non-last-click event attribution.',
-    version: '1.0.0',
-    effectiveDate: '2026-11-25T00:00:00.000Z',
+    version: '1.1.0',
+    effectiveDate: '2026-11-29T00:00:00.000Z',
     isPublished: true,
-    contentMarkdown: `# Programme Rules & Commercial Model
+    contentMarkdown: `# Program Guide & Commercial Model
 
-**${NAIRASCOUT_TAGLINE}** ${NAIRASCOUT_VALUE_PROPOSITION}
+**NairaScout… ${NAIRASCOUT_TAGLINE}** ${NAIRASCOUT_VALUE_PROPOSITION}
 
 ## 1. One Primary Identity & Scout-First Participation
 Every person on NairaScout holds a single primary user identity. Free Scout participation is included at registration, and Seller capabilities attach to that same identity only after explicit Seller onboarding and verification approval.
@@ -89,9 +89,9 @@ Every person on NairaScout holds a single primary user identity. Free Scout part
 
 ## 3. Event-Based Attribution (Non-Last-Click)
 - **Direct Marketplace BUY:** Initiating checkout from the general marketplace feed is always recorded as a **Direct Purchase** with **₦0.00** referral commission, even if the buyer previously viewed or received a referral card.
-- **Traceable REFER Events:** Commissions are generated only when a buyer initiates checkout from a valid, non-expired \`referral_event_id\`.
+- **Traceable Share Events:** Commissions are generated only when a buyer initiates checkout from a valid, non-expired \`referral_event_id\`.
 - **Referral Validity & Checkout Protection:** Referral events remain valid for **30 calendar days** from creation. Abandoned checkouts opened from a referral card retain attribution protection for **7 calendar days**.
-- **Anti-Hijack Rule:** Forwarding someone else's referral URL never reassigns ownership. A Scout must generate their own \`REFER\` action to receive their own traceable \`referral_event_id\`.
+- **Anti-Hijack Rule:** Forwarding someone else's referral URL never reassigns ownership. A Scout must generate their own **Share** action to receive their own traceable \`referral_event_id\`.
 
 ## 4. Seller Fulfilment SLA & Listing Duration
 - Published listings remain live on the marketplace for **10 calendar days** per publication.
@@ -152,7 +152,7 @@ Every Seller on NairaScout operates as an independent merchant and remains solel
 
 ## 3. Consumer Protection & Dispute Support
 - Nothing in these boundaries waives or restricts a Buyer's statutory consumer rights under Nigerian law.
-- Buyers and Scouts may raise fulfilment, authenticity, or attribution cases directly via **Trust & Guide → Support** or appeal governance decisions from **Account Settings**.
+- Buyers and Scouts may raise fulfilment, authenticity, or attribution cases directly via **Accounts → Support** or appeal governance decisions from **Account Settings**.
 - Pending Seller settlements and Pending Commission ledger entries remain held against release until delivery confirmation and dispute checks clear.`,
   },
 ];
@@ -161,7 +161,7 @@ export const DEFAULT_HELP_ARTICLES_SEED: HelpArticleSeed[] = [
   {
     slug: 'welcome-to-nairascout',
     category: 'GETTING_STARTED',
-    title: 'Welcome to NairaScout: One Identity, No Earning Limits',
+    title: 'Welcome to NairaScout: Share More, Earn More',
     summary:
       'Understand how Scout participation, Seller activation, and Buyer checkout work under one unified NairaScout account.',
     audienceRole: 'ALL',
@@ -169,7 +169,7 @@ export const DEFAULT_HELP_ARTICLES_SEED: HelpArticleSeed[] = [
     isPublished: true,
     bodyMarkdown: `# Welcome to NairaScout
 
-**${NAIRASCOUT_TAGLINE}** ${NAIRASCOUT_VALUE_PROPOSITION}
+**NairaScout… ${NAIRASCOUT_TAGLINE}** ${NAIRASCOUT_VALUE_PROPOSITION}
 
 Every member registers once with a single unified identity:
 - **Scout by Default:** Every registered account can browse the marketplace, build a Scouts List, and share traceable product referrals for free.
@@ -189,7 +189,7 @@ Every member registers once with a single unified identity:
     isPublished: true,
     bodyMarkdown: `# How the 13-Generation Referral Pool Works
 
-When a buyer completes a qualifying purchase initiated from a traceable **Referral Card** (\`REFER\`):
+When a buyer completes a qualifying purchase initiated from a traceable **Referral Card** (**Share**):
 1. The Seller receives **90%** of eligible merchandise revenue (excluding delivery and tax).
 2. NairaScout earns a **10%** marketplace commission.
 3. **20% of that 10% commission** (**2%** of eligible merchandise revenue) enters the referral pool.
@@ -216,7 +216,7 @@ NairaScout uses strict **event-based attribution**, never cookie-based last-clic
 - **Referral Card Checkout:** Clicking **Buy** from a Referral Card (or a valid referral link carrying a traceable \`referral_event_id\`) attributes the order to that referral event.
 - **30-Day Referral Window:** Each referral event remains valid for **30 calendar days** from creation.
 - **7-Day Abandoned Checkout Protection:** If a buyer starts checkout from a referral card and pauses, that attribution remains protected for **7 calendar days**.
-- **Anti-Hijack Guarantee:** Forwarding another Scout's link never transfers credit. Always use **REFER** to generate your own unique \`referral_event_id\`.`,
+- **Anti-Hijack Guarantee:** Forwarding another Scout's link never transfers credit. Always use **Share** to generate your own unique \`referral_event_id\`.`,
   },
   {
     slug: 'scouts-list-invitations-and-privacy',
@@ -249,7 +249,7 @@ Your **Scouts List** is separate from product referral cards:
 1. **Transparent Checkout Totals:** You see the exact merchandise subtotal and Seller delivery fee before confirming payment. Delivery fees are excluded from commission calculations.
 2. **10-Calendar-Day Seller Fulfilment SLA:** Verified Sellers must process and fulfil paid orders within **10 calendar days**.
 3. **Pending Settlement Protection:** Seller proceeds and Pending Commissions are not released until delivery confirmation and review checks pass.
-4. **Need Help With an Order?** Open **Trust & Guide → Support** and submit your Order ID for Trust & Safety review.`,
+4. **Need Help With an Order?** Open **Accounts → Support** and submit your Order ID for Trust & Safety review.`,
   },
   {
     slug: 'seller-onboarding-and-verification-gate',

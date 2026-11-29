@@ -31,20 +31,20 @@ const lexend = localFont({
 });
 
 export const metadata: Metadata = {
-  title: 'NairaScout — Thirteen-Generation Referral Marketing & Social Commerce',
+  title: 'NairaScout — Share more, earn more.',
   description:
-    'Discover trusted products, share traceable product referrals, and earn transparent commissions across up to thirteen generations of genuine commercial sales.',
+    'Discover trusted products, share traceable product posts with your contacts, and earn transparent commissions across up to thirteen generations of genuine commercial sales.',
   openGraph: {
-    title: 'NairaScout — Thirteen-Generation Referral Marketing & Social Commerce',
+    title: 'NairaScout — Share more, earn more.',
     description:
-      'Discover trusted products, share traceable product referrals, and earn transparent commissions across up to thirteen generations of genuine commercial sales.',
+      'Discover trusted products, share traceable product posts with your contacts, and earn transparent commissions across up to thirteen generations of genuine commercial sales.',
     type: 'website',
   },
   twitter: {
     card: 'summary_large_image',
-    title: 'NairaScout — Thirteen-Generation Referral Marketing & Social Commerce',
+    title: 'NairaScout — Share more, earn more.',
     description:
-      'Discover trusted products, share traceable product referrals, and earn transparent commissions across up to thirteen generations of genuine commercial sales.',
+      'Discover trusted products, share traceable product posts with your contacts, and earn transparent commissions across up to thirteen generations of genuine commercial sales.',
   },
 };
 

@@ -1,12 +1,12 @@
 import { NextResponse } from 'next/server';
-import { getNigerianStates } from '@/lib/nairascout-store';
+import { getNigerianLgas, getNigerianStates } from '@/lib/nairascout-store';
 
 export const dynamic = 'force-dynamic';
 
 export async function GET() {
   try {
-    const states = await getNigerianStates();
-    return NextResponse.json({ states });
+    const [states, lgas] = await Promise.all([getNigerianStates(), getNigerianLgas()]);
+    return NextResponse.json({ states, lgas });
   } catch (err) {
     console.error('[GET /api/states] Failed:', err);
     return NextResponse.json(

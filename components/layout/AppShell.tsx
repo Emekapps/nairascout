@@ -8,6 +8,8 @@ import type {
   GlobalSearchCategoryHit,
   GlobalSearchPersonHit,
   GlobalSearchProductHit,
+  ListingCategoryDTO,
+  NairaScoutSnapshot,
   PlatformNotification,
 } from '@/lib/nairascout-store';
 import type { NavTab } from '@/components/HeaderNav';
@@ -19,19 +21,21 @@ import { VerifiedSellerFab } from '@/components/seller/VerifiedSellerFab';
 interface AppShellProps {
   activeTab?: NavTab;
   onSelectTab?: (tab: NavTab) => void;
-  onOpenGuide: () => void;
+  onOpenGuide?: () => void;
   inboxCount: number;
   totalEarningsKobo?: number;
   notifications: PlatformNotification[];
   authenticated: boolean;
   activeScout: ActiveScoutDTO | null;
+  categories?: ListingCategoryDTO[];
+  onSnapshotUpdate?: (snapshot: NairaScoutSnapshot) => void;
   onLogout: () => Promise<void>;
   searchQuery: string;
   selectedLocation: string;
   onSearchChange: (q: string) => void;
   onSearchSubmit: () => void;
   onOpenLocationPicker: () => void;
-  onOpenMobileSearch: () => void;
+  onOpenMobileSearch?: () => void;
   onSelectSearchProduct?: (product: GlobalSearchProductHit) => void;
   onSelectSearchCategory?: (category: GlobalSearchCategoryHit) => void;
   onSelectSearchPerson?: (person: GlobalSearchPersonHit) => void;
@@ -50,6 +54,8 @@ export function AppShell({
   notifications,
   authenticated,
   activeScout,
+  categories,
+  onSnapshotUpdate,
   onLogout,
   searchQuery,
   selectedLocation,
@@ -133,7 +139,12 @@ export function AppShell({
         onLogout={onLogout}
       />
 
-      <VerifiedSellerFab authenticated={authenticated} activeScout={activeScout} />
+      <VerifiedSellerFab
+        authenticated={authenticated}
+        activeScout={activeScout}
+        categories={categories}
+        onSnapshotUpdate={onSnapshotUpdate}
+      />
     </div>
   );
 }

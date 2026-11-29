@@ -14,16 +14,26 @@ import {
 } from '@/lib/supabase/server';
 
 const MAX_IMAGE_BYTES = 5 * 1024 * 1024; // 5 MB per image
-const ALLOWED_MIME_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp']);
+const MAX_VIDEO_BYTES = 25 * 1024 * 1024; // 25 MB per video clip
+const ALLOWED_MIME_TYPES = new Set([
+  'image/jpeg',
+  'image/png',
+  'image/webp',
+  'video/mp4',
+  'video/webm',
+  'video/quicktime',
+]);
 const BUCKET_NAME = 'listing-media';
 
-function detectImageFormat(
-  bytes: Uint8Array
-): { mimeType: 'image/jpeg' | 'image/png' | 'image/webp'; ext: 'jpg' | 'png' | 'webp' } | null {
+type DetectedMediaFormat =
+  | { kind: 'image'; mimeType: 'image/jpeg' | 'image/png' | 'image/webp'; ext: 'jpg' | 'png' | 'webp' }
+  | { kind: 'video'; mimeType: 'video/mp4' | 'video/webm' | 'video/quicktime'; ext: 'mp4' | 'webm' | 'mov' };
+
+function detectMediaFormat(bytes: Uint8Array, declaredMime?: string): DetectedMediaFormat | null {
   if (bytes.length < 12) return null;
 
   if (bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) {
-    return { mimeType: 'image/jpeg', ext: 'jpg' };
+    return { kind: 'image', mimeType: 'image/jpeg', ext: 'jpg' };
   }
 
   if (
@@ -32,7 +42,7 @@ function detectImageFormat(
     bytes[2] === 0x4e &&
     bytes[3] === 0x47
   ) {
-    return { mimeType: 'image/png', ext: 'png' };
+    return { kind: 'image', mimeType: 'image/png', ext: 'png' };
   }
 
   if (
@@ -45,7 +55,22 @@ function detectImageFormat(
     bytes[10] === 0x42 &&
     bytes[11] === 0x50
   ) {
-    return { mimeType: 'image/webp', ext: 'webp' };
+    return { kind: 'image', mimeType: 'image/webp', ext: 'webp' };
+  }
+
+  // WebM EBML header
+  if (bytes[0] === 0x1a && bytes[1] === 0x45 && bytes[2] === 0xdf && bytes[3] === 0xa3) {
+    return { kind: 'video', mimeType: 'video/webm', ext: 'webm' };
+  }
+
+  // ISO BMFF / MP4 / QuickTime MOV (`ftyp` box at offset 4)
+  if (bytes[4] === 0x66 && bytes[5] === 0x74 && bytes[6] === 0x79 && bytes[7] === 0x70) {
+    const isQuickTimeBrand =
+      bytes[8] === 0x71 && bytes[9] === 0x74 && bytes[10] === 0x20 && bytes[11] === 0x20;
+    if (isQuickTimeBrand || declaredMime === 'video/quicktime') {
+      return { kind: 'video', mimeType: 'video/quicktime', ext: 'mov' };
+    }
+    return { kind: 'video', mimeType: 'video/mp4', ext: 'mp4' };
   }
 
   return null;
@@ -67,12 +92,28 @@ async function getStorageClientForActor(req: NextRequest) {
   const adminClient = createSupabaseAdminClient();
   if (adminClient) {
     const { data: bucket } = await adminClient.storage.getBucket(BUCKET_NAME);
+    const allowedMimes = [
+      'image/jpeg',
+      'image/png',
+      'image/webp',
+      'video/mp4',
+      'video/webm',
+      'video/quicktime',
+    ];
     if (!bucket) {
       await adminClient.storage.createBucket(BUCKET_NAME, {
         public: true,
-        fileSizeLimit: MAX_IMAGE_BYTES,
-        allowedMimeTypes: ['image/jpeg', 'image/png', 'image/webp'],
+        fileSizeLimit: MAX_VIDEO_BYTES,
+        allowedMimeTypes: allowedMimes,
       });
+    } else if ((bucket.file_size_limit ?? 0) < MAX_VIDEO_BYTES) {
+      await adminClient.storage
+        .updateBucket(BUCKET_NAME, {
+          public: true,
+          fileSizeLimit: MAX_VIDEO_BYTES,
+          allowedMimeTypes: allowedMimes,
+        })
+        .catch(() => undefined);
     }
     return adminClient;
   }
@@ -96,7 +137,7 @@ async function getStorageClientForActor(req: NextRequest) {
   return await createSupabaseServerClient();
 }
 
-// NS-SEL-002 & NS-SEL-006: Product listing image upload into Supabase Storage `listing-media`
+// NS-SEL-002, NS-SEL-006 & NS-UI-338: Product listing image/video upload into Supabase Storage `listing-media`
 export async function POST(req: NextRequest) {
   if (!verifyMutationOrigin(req)) {
     return NextResponse.json({ error: 'Invalid request origin.' }, { status: 403 });
@@ -116,32 +157,38 @@ export async function POST(req: NextRequest) {
 
     if (!(file instanceof File)) {
       return NextResponse.json(
-        { error: 'Please select a product image to upload.' },
-        { status: 400 }
-      );
-    }
-
-    if (file.size <= 0 || file.size > MAX_IMAGE_BYTES) {
-      return NextResponse.json(
-        { error: 'Product image must be between 1 byte and 5 MB.' },
+        { error: 'Please select a product image or video to upload.' },
         { status: 400 }
       );
     }
 
     if (file.type && !ALLOWED_MIME_TYPES.has(file.type)) {
       return NextResponse.json(
-        { error: 'Only JPG, PNG, and WebP images are supported.' },
+        { error: 'Only JPG, PNG, WebP images or MP4, WebM, MOV videos are supported.' },
         { status: 400 }
       );
     }
 
     const buffer = await file.arrayBuffer();
     const bytes = new Uint8Array(buffer);
-    const detected = detectImageFormat(bytes);
+    const detected = detectMediaFormat(bytes, file.type);
 
     if (!detected) {
       return NextResponse.json(
-        { error: 'Unsupported or corrupted image file. Use JPG, PNG, or WebP.' },
+        { error: 'Unsupported or corrupted media file. Use JPG/PNG/WebP or MP4/WebM/MOV.' },
+        { status: 400 }
+      );
+    }
+
+    const maxBytes = detected.kind === 'video' ? MAX_VIDEO_BYTES : MAX_IMAGE_BYTES;
+    if (file.size <= 0 || file.size > maxBytes) {
+      return NextResponse.json(
+        {
+          error:
+            detected.kind === 'video'
+              ? 'Product video must be 25 MB or smaller.'
+              : 'Product image must be between 1 byte and 5 MB.',
+        },
         { status: 400 }
       );
     }
@@ -168,7 +215,7 @@ export async function POST(req: NextRequest) {
     if (uploadError) {
       return NextResponse.json(
         {
-          error: `Product image upload failed: ${uploadError.message}. Ensure the public "listing-media" Supabase Storage bucket and policies exist.`,
+          error: `Listing media upload failed: ${uploadError.message}. Ensure the public "listing-media" Supabase Storage bucket and policies exist.`,
         },
         { status: 400 }
       );
@@ -181,12 +228,12 @@ export async function POST(req: NextRequest) {
     const publicUrl = urlData?.publicUrl;
     if (!publicUrl || (!publicUrl.startsWith('https://') && !publicUrl.startsWith('http://'))) {
       return NextResponse.json(
-        { error: 'Failed to resolve public product image URL from Supabase Storage.' },
+        { error: 'Failed to resolve public media URL from Supabase Storage.' },
         { status: 500 }
       );
     }
 
-    return NextResponse.json({ ok: true, url: publicUrl });
+    return NextResponse.json({ ok: true, url: publicUrl, mediaKind: detected.kind });
   } catch (err) {
     if (err instanceof AuthorizationError) {
       return NextResponse.json(
