@@ -8,6 +8,7 @@ import type { NairaScoutSnapshot } from '@/lib/nairascout-store';
 import { formatKoboToNaira } from '@/lib/commission-engine';
 import { createSupabaseBrowserClient } from '@/lib/supabase/client';
 import { ThemeToggle } from './layout/ThemeToggle';
+import { SiteFooter } from './layout/SiteFooter';
 import { VerifiedSellerFab } from './seller/VerifiedSellerFab';
 
 interface ClosureViewProps {
@@ -27,31 +28,34 @@ export default function ClosureView({ initialSnapshot }: ClosureViewProps) {
 
   if (!snapshot.authenticated || !scout) {
     return (
-      <div className="min-h-screen bg-background text-foreground flex items-center justify-center p-6">
-        <div className="bg-card border border-border rounded-2xl max-w-md w-full p-8 text-center space-y-4">
-          <Lock className="w-8 h-8 text-foreground mx-auto" aria-hidden="true" />
-          <h1 className="font-sans text-2xl font-bold text-foreground">
-            Sign In to Manage Account Closure
-          </h1>
-          <p className="text-sm text-muted-foreground">
-            Review open order obligations, close Seller capabilities independently, or close your
-            full NairaScout account while preserving immutable ancestry &amp; ledger history.
-          </p>
-          <div className="flex justify-center gap-3 pt-2">
-            <Link
-              href="/auth/login"
-              className="px-4 py-2 text-xs font-semibold text-primary-foreground bg-primary border border-primary-border rounded-xl hover:bg-primary/90"
-            >
-              Sign In
-            </Link>
-            <Link
-              href="/"
-              className="px-4 py-2 text-xs font-semibold text-foreground border border-border rounded-xl"
-            >
-              Back to Marketplace
-            </Link>
+      <div className="min-h-screen flex flex-col bg-background text-foreground">
+        <div className="flex-1 flex items-center justify-center p-6">
+          <div className="bg-card border border-border rounded-2xl max-w-md w-full p-8 text-center space-y-4">
+            <Lock className="w-8 h-8 text-foreground mx-auto" aria-hidden="true" />
+            <h1 className="font-sans text-2xl font-bold text-foreground">
+              Sign In to Manage Account Closure
+            </h1>
+            <p className="text-sm text-muted-foreground">
+              Review open order obligations, close Seller capabilities independently, or close your
+              full NairaScout account while preserving immutable ancestry &amp; ledger history.
+            </p>
+            <div className="flex justify-center gap-3 pt-2">
+              <Link
+                href="/auth/login"
+                className="px-4 py-2 text-xs font-semibold text-primary-foreground bg-primary border border-primary-border rounded-xl hover:bg-primary/90"
+              >
+                Sign In
+              </Link>
+              <Link
+                href="/"
+                className="px-4 py-2 text-xs font-semibold text-foreground border border-border rounded-xl"
+              >
+                Back to Marketplace
+              </Link>
+            </div>
           </div>
         </div>
+        <SiteFooter className="pb-6 md:pb-0" />
       </div>
     );
   }
@@ -121,7 +125,7 @@ export default function ClosureView({ initialSnapshot }: ClosureViewProps) {
   };
 
   return (
-    <div className="min-h-screen bg-background text-foreground">
+    <div className="min-h-screen flex flex-col bg-background text-foreground">
       <header className="bg-card/85 backdrop-blur-md border-b border-border sticky top-0 z-20">
         <div className="max-w-5xl mx-auto px-4 sm:px-8 h-16 flex items-center justify-between">
           <Link
@@ -138,7 +142,7 @@ export default function ClosureView({ initialSnapshot }: ClosureViewProps) {
         </div>
       </header>
 
-      <main className="max-w-5xl mx-auto px-4 sm:px-8 py-8 space-y-8">
+      <main className="flex-1 w-full max-w-5xl mx-auto px-4 sm:px-8 py-8 space-y-8">
         <div className="border-b border-border pb-6">
           <h1 className="font-sans text-2xl md:text-3xl font-bold text-foreground">
             Two-Track Voluntary Closure
@@ -324,6 +328,8 @@ export default function ClosureView({ initialSnapshot }: ClosureViewProps) {
           </section>
         </div>
       </main>
+
+      <SiteFooter className="pb-24 md:pb-0" />
 
       <VerifiedSellerFab
         authenticated={snapshot.authenticated}

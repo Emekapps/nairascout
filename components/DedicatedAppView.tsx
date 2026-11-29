@@ -18,13 +18,13 @@ import type {
   SellerPlanId,
 } from '@/lib/nairascout-store';
 import {
-  NAIRASCOUT_EARNINGS_DISCLAIMER,
-  NAIRASCOUT_TAGLINE,
-  NAIRASCOUT_VALUE_PROPOSITION,
-} from '@/lib/constants/foundation-content';
+  DEFAULT_MARKETPLACE_FILTERS,
+  type MarketplaceFilterState,
+} from '@/lib/search-filters';
 import { NIGERIAN_STATES_SEED } from '@/lib/constants/nigeria-and-categories';
 import { createSupabaseBrowserClient } from '@/lib/supabase/client';
 import { AppShell } from './layout/AppShell';
+import { SiteFooter } from './layout/SiteFooter';
 import ReferralsView from './ReferralsView';
 import NetworkView from './NetworkView';
 import WalletView from './WalletView';
@@ -34,6 +34,7 @@ import CheckoutDrawer from './CheckoutDrawer';
 import ReferProductModal from './ReferProductModal';
 import { ScoutSelectionPanel } from './referrals/ScoutSelectionPanel';
 import { LocationPickerSheet } from './location/LocationPickerSheet';
+import { SearchFiltersSheet } from './marketplace/SearchFiltersSheet';
 
 export type DedicatedAppSection =
   | 'referrals-inbox'
@@ -64,6 +65,7 @@ export default function DedicatedAppView({
   const [globalSearchQuery, setGlobalSearchQuery] = useState('');
   const [locationFilter, setLocationFilter] = useState<string>('All');
   const [locationSheetOpen, setLocationSheetOpen] = useState(false);
+  const [filterSheetOpen, setFilterSheetOpen] = useState(false);
   const [networkScoutSearch, setNetworkScoutSearch] = useState('');
   const [checkoutSession, setCheckoutSession] = useState<{
     product: ProductListing;
@@ -317,42 +319,18 @@ export default function DedicatedAppView({
     </>
   );
 
-  const footer = (
-    <footer className="border-t border-border bg-card/70 pb-24 md:pb-0">
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 flex flex-col lg:flex-row items-start lg:items-center justify-between gap-4 text-xs text-muted-foreground">
-        <div className="space-y-1.5 max-w-2xl">
-          <p className="font-semibold text-foreground">
-            NairaScout… {NAIRASCOUT_TAGLINE}
-          </p>
-          <p className="leading-relaxed">{NAIRASCOUT_VALUE_PROPOSITION}</p>
-          <p className="text-[11px] opacity-90">{NAIRASCOUT_EARNINGS_DISCLAIMER}</p>
-        </div>
-        <div className="flex flex-wrap items-center gap-x-5 gap-y-2 shrink-0">
-          <Link
-            href="/guide?policy=programme-rules"
-            className="hover:text-foreground transition-colors"
-          >
-            Guide
-          </Link>
-          <Link href="/network/calculator" className="hover:text-foreground transition-colors">
-            Commission Calculator
-          </Link>
-          <Link
-            href="/guide?policy=payout-policy"
-            className="hover:text-foreground transition-colors"
-          >
-            Payout Policy
-          </Link>
-          <Link href="/help" className="hover:text-foreground transition-colors">
-            Help Centre
-          </Link>
-          <Link href="/support" className="hover:text-foreground transition-colors">
-            Support
-          </Link>
-        </div>
-      </div>
-    </footer>
-  );
+  const applyFiltersToFeed = (next: MarketplaceFilterState) => {
+    const params = new URLSearchParams();
+    if (globalSearchQuery.trim()) params.set('q', globalSearchQuery.trim());
+    if (next.commissionRange !== 'all') params.set('commission', next.commissionRange);
+    if (next.soldRange !== 'all') params.set('sold', next.soldRange);
+    if (next.forwardedRange !== 'all') params.set('forwarded', next.forwardedRange);
+    if (next.period !== 'all') params.set('period', next.period);
+    if (next.period === 'custom' && next.customFrom) params.set('from', next.customFrom);
+    if (next.period === 'custom' && next.customTo) params.set('to', next.customTo);
+    const qs = params.toString();
+    router.push(qs ? `/?${qs}` : '/');
+  };
 
   const isSellerSubPage =
     section === 'seller-hub' ||
@@ -376,17 +354,19 @@ export default function DedicatedAppView({
         onLogout={handleLogout}
         searchQuery={globalSearchQuery}
         selectedLocation={locationFilter}
+        activeFilterCount={0}
         onSearchChange={setGlobalSearchQuery}
         onSearchSubmit={() => {
           const q = globalSearchQuery.trim();
           router.push(q ? `/?q=${encodeURIComponent(q)}` : '/');
         }}
         onOpenLocationPicker={() => setLocationSheetOpen(true)}
+        onOpenFilters={() => setFilterSheetOpen(true)}
         onSelectSearchProduct={handleSelectSearchProduct}
         onSelectSearchCategory={handleSelectSearchCategory}
         onSelectSearchPerson={handleSelectSearchPerson}
         banners={banners}
-        footer={footer}
+        footer={<SiteFooter />}
         headerMode={isSellerSubPage ? 'seller-subpage' : 'default'}
       >
         <div className="space-y-5">
@@ -538,6 +518,14 @@ export default function DedicatedAppView({
           setLocationFilter(loc);
         }}
         onClose={() => setLocationSheetOpen(false)}
+      />
+
+      <SearchFiltersSheet
+        key={filterSheetOpen ? 'dedicated-filters-open' : 'dedicated-filters-closed'}
+        open={filterSheetOpen}
+        filters={DEFAULT_MARKETPLACE_FILTERS}
+        onApplyFilters={applyFiltersToFeed}
+        onClose={() => setFilterSheetOpen(false)}
       />
     </>
   );

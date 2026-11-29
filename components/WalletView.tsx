@@ -581,7 +581,8 @@ export default function WalletView({
                 </label>
                 <input
                   id="ledger-filter-product"
-                  type="search"
+                  type="text"
+                  inputMode="search"
                   value={productFilter}
                   onChange={(e) => {
                     setProductFilter(e.target.value);

@@ -11,6 +11,7 @@ import {
 } from 'lucide-react';
 import type { NairaScoutSnapshot, PlatformNotification } from '@/lib/nairascout-store';
 import { ThemeToggle } from './layout/ThemeToggle';
+import { SiteFooter } from './layout/SiteFooter';
 import { VerifiedSellerFab } from './seller/VerifiedSellerFab';
 
 interface NotificationsViewProps {
@@ -97,37 +98,40 @@ export default function NotificationsView({ initialSnapshot }: NotificationsView
 
   if (!initialSnapshot.authenticated || !initialSnapshot.activeScout) {
     return (
-      <div className="min-h-screen bg-background text-foreground flex items-center justify-center p-6">
-        <div className="bg-card border border-border rounded-2xl max-w-md w-full p-8 text-center space-y-4">
-          <Lock className="w-8 h-8 text-foreground mx-auto" aria-hidden="true" />
-          <h1 className="font-sans text-2xl font-bold text-foreground">
-            Sign In to View Notifications
-          </h1>
-          <p className="text-sm text-muted-foreground">
-            Account notices, order updates, verification outcomes, and Seller alerts appear here
-            once signed in.
-          </p>
-          <div className="flex justify-center gap-3 pt-2">
-            <Link
-              href="/auth/login"
-              className="px-4 py-2 text-xs font-semibold text-primary-foreground bg-primary border border-primary-border rounded-xl"
-            >
-              Sign In
-            </Link>
-            <Link
-              href="/"
-              className="px-4 py-2 text-xs font-semibold text-foreground border border-border rounded-xl"
-            >
-              Back to Feed
-            </Link>
+      <div className="min-h-screen flex flex-col bg-background text-foreground">
+        <div className="flex-1 flex items-center justify-center p-6">
+          <div className="bg-card border border-border rounded-2xl max-w-md w-full p-8 text-center space-y-4">
+            <Lock className="w-8 h-8 text-foreground mx-auto" aria-hidden="true" />
+            <h1 className="font-sans text-2xl font-bold text-foreground">
+              Sign In to View Notifications
+            </h1>
+            <p className="text-sm text-muted-foreground">
+              Account notices, order updates, verification outcomes, and Seller alerts appear here
+              once signed in.
+            </p>
+            <div className="flex justify-center gap-3 pt-2">
+              <Link
+                href="/auth/login"
+                className="px-4 py-2 text-xs font-semibold text-primary-foreground bg-primary border border-primary-border rounded-xl"
+              >
+                Sign In
+              </Link>
+              <Link
+                href="/"
+                className="px-4 py-2 text-xs font-semibold text-foreground border border-border rounded-xl"
+              >
+                Back to Feed
+              </Link>
+            </div>
           </div>
         </div>
+        <SiteFooter className="pb-6 md:pb-0" />
       </div>
     );
   }
 
   return (
-    <div className="min-h-screen bg-background text-foreground pb-24">
+    <div className="min-h-screen flex flex-col bg-background text-foreground">
       <header className="border-b border-border bg-card/85 backdrop-blur-md sticky top-0 z-30">
         <div className="max-w-3xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-4">
           <Link
@@ -155,7 +159,7 @@ export default function NotificationsView({ initialSnapshot }: NotificationsView
         </div>
       </header>
 
-      <main className="max-w-3xl mx-auto px-4 sm:px-6 py-8 space-y-6">
+      <main className="flex-1 w-full max-w-3xl mx-auto px-4 sm:px-6 py-8 space-y-6">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-border pb-5">
           <div className="space-y-1">
             <div className="flex items-center gap-2.5">
@@ -280,6 +284,8 @@ export default function NotificationsView({ initialSnapshot }: NotificationsView
           </div>
         )}
       </main>
+
+      <SiteFooter className="pb-24 md:pb-0" />
 
       <VerifiedSellerFab
         authenticated={initialSnapshot.authenticated}

@@ -1,9 +1,9 @@
 // NS-FND-001, NS-FND-002, NS-FND-003, NS-FND-004: Approved Product Positioning, Compliance Copy & Seed Content
 
-export const NAIRASCOUT_TAGLINE = 'Share more, earn more.';
+export const NAIRASCOUT_TAGLINE = 'Share the opportunity';
 
 export const NAIRASCOUT_VALUE_PROPOSITION =
-  "Every product post you share to your contacts is one more product you can earn from when somebody buys the product after seeing it from a contact of your contact. No need to be a vendor. No need to convince anybody to buy. Simply become one among a connected line of persons through whom the product reaches the buyer. That's how you earn a share of the commission on every sale.";
+  'You earn a share of the commission on every product sale we can trace from the buyer to you through a straight-line chain of 13 referrals.';
 
 export const NAIRASCOUT_EARNINGS_DISCLAIMER =
   'Commissions are earned strictly from genuine, completed, non-reversed qualifying purchases attributed under NairaScout rules. Sending a referral or building a network does not guarantee purchases or income.';
@@ -152,7 +152,7 @@ Every Seller on NairaScout operates as an independent merchant and remains solel
 
 ## 3. Consumer Protection & Dispute Support
 - Nothing in these boundaries waives or restricts a Buyer's statutory consumer rights under Nigerian law.
-- Buyers and Scouts may raise fulfilment, authenticity, or attribution cases directly via **Accounts → Support** or appeal governance decisions from **Account Settings**.
+- Buyers and Scouts may raise fulfilment, authenticity, or attribution cases directly via **Support** in the footer or appeal governance decisions from **Account Settings**.
 - Pending Seller settlements and Pending Commission ledger entries remain held against release until delivery confirmation and dispute checks clear.`,
   },
 ];
@@ -161,7 +161,7 @@ export const DEFAULT_HELP_ARTICLES_SEED: HelpArticleSeed[] = [
   {
     slug: 'welcome-to-nairascout',
     category: 'GETTING_STARTED',
-    title: 'Welcome to NairaScout: Share More, Earn More',
+    title: 'Welcome to NairaScout: Share the Opportunity',
     summary:
       'Understand how Scout participation, Seller activation, and Buyer checkout work under one unified NairaScout account.',
     audienceRole: 'ALL',

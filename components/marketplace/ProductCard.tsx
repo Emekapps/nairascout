@@ -1,17 +1,17 @@
 'use client';
 
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import {
   ChevronLeft,
   ChevronRight,
   CopyPlus,
+  CreditCard,
   ExternalLink,
+  Forward,
   Play,
-  Share2,
   ShieldCheck,
-  ShoppingBag,
   Store,
   X,
 } from 'lucide-react';
@@ -21,13 +21,26 @@ import { getVideoEmbedInfo } from '@/lib/media/video-links';
 import ProductImage from '@/components/ProductImage';
 import { UserAvatar } from '@/components/shared/UserAvatar';
 
-// NS-UI-337, NS-UI-339, NS-UI-340: Unwrapped canvas card, #10B981 Seller logo dot, Verified on title row, CopyPlus above DLB, SHARE label
+// NS-UI-337, NS-UI-339, NS-UI-344, NS-UI-345: Refined ProductCard typography, 40px circle logo -> Seller Profile,
+// Verified badge top-right on carousel, smooth horizontal swipe track, price+delivery on title row, icon action cluster
 interface ProductCardProps {
   product: ProductListing;
   onInspect?: (product: ProductListing) => void;
   onBuyDirect: (product: ProductListing) => void;
   onRefer: (product: ProductListing) => void;
   onDuplicate?: (product: ProductListing) => void;
+}
+
+function formatListingTimestamp(isoDate: string | null | undefined): string {
+  if (!isoDate) return '';
+  const date = new Date(isoDate);
+  if (Number.isNaN(date.getTime())) return '';
+  return new Intl.DateTimeFormat('en-NG', {
+    day: 'numeric',
+    month: 'short',
+    year: 'numeric',
+    timeZone: 'Africa/Lagos',
+  }).format(date);
 }
 
 export function ProductCard({
@@ -39,6 +52,7 @@ export function ProductCard({
 }: ProductCardProps) {
   const router = useRouter();
   const detailHref = `/products/${encodeURIComponent(product.id)}`;
+  const sellerProfileHref = `/sellers/${encodeURIComponent(product.sellerProfileId)}`;
 
   const images =
     product.imageUrls && product.imageUrls.length > 0
@@ -50,13 +64,24 @@ export function ProductCard({
   const primaryVideo = videos[0] ?? null;
 
   const [activeSlide, setActiveSlide] = useState(0);
+  const [dragOffsetPx, setDragOffsetPx] = useState(0);
+  const [isDragging, setIsDragging] = useState(false);
   const [videoMode, setVideoMode] = useState(false);
-  const [touchStartX, setTouchStartX] = useState<number | null>(null);
+
+  const touchStateRef = useRef<{
+    startX: number;
+    startY: number;
+    lockedAxis: 'x' | 'y' | null;
+  } | null>(null);
+  const suppressClickRef = useRef(false);
 
   const safeSlideIndex = images.length > 0 ? Math.min(activeSlide, images.length - 1) : 0;
-  const currentImageSrc = images[safeSlideIndex] || product.imageUrl;
 
   const navigateToDetail = () => {
+    if (suppressClickRef.current) {
+      suppressClickRef.current = false;
+      return;
+    }
     if (onInspect) {
       onInspect(product);
       return;
@@ -77,54 +102,116 @@ export function ProductCard({
   };
 
   const handleTouchStart = (e: React.TouchEvent) => {
-    setTouchStartX(e.touches[0]?.clientX ?? null);
+    if (images.length <= 1) return;
+    const touch = e.touches[0];
+    if (!touch) return;
+    touchStateRef.current = {
+      startX: touch.clientX,
+      startY: touch.clientY,
+      lockedAxis: null,
+    };
+    suppressClickRef.current = false;
+    setIsDragging(true);
+    setDragOffsetPx(0);
   };
 
-  const handleTouchEnd = (e: React.TouchEvent) => {
-    if (touchStartX === null || images.length <= 1) return;
-    const endX = e.changedTouches[0]?.clientX ?? touchStartX;
-    const delta = endX - touchStartX;
-    if (Math.abs(delta) > 36) {
-      if (delta < 0) {
-        setActiveSlide((prev) => (prev >= images.length - 1 ? 0 : prev + 1));
-      } else {
-        setActiveSlide((prev) => (prev <= 0 ? images.length - 1 : prev - 1));
-      }
+  const handleTouchMove = (e: React.TouchEvent) => {
+    const state = touchStateRef.current;
+    if (!state || images.length <= 1) return;
+    const touch = e.touches[0];
+    if (!touch) return;
+
+    const dx = touch.clientX - state.startX;
+    const dy = touch.clientY - state.startY;
+
+    if (!state.lockedAxis) {
+      if (Math.abs(dx) < 6 && Math.abs(dy) < 6) return;
+      state.lockedAxis = Math.abs(dx) >= Math.abs(dy) ? 'x' : 'y';
     }
-    setTouchStartX(null);
+
+    if (state.lockedAxis === 'x') {
+      if (Math.abs(dx) > 8) {
+        suppressClickRef.current = true;
+      }
+      // Apply gentle edge resistance at first/last slide
+      const atStart = safeSlideIndex === 0 && dx > 0;
+      const atEnd = safeSlideIndex === images.length - 1 && dx < 0;
+      setDragOffsetPx(atStart || atEnd ? dx * 0.35 : dx);
+    }
+  };
+
+  const handleTouchEnd = () => {
+    const state = touchStateRef.current;
+    touchStateRef.current = null;
+    setIsDragging(false);
+
+    if (!state || state.lockedAxis !== 'x' || images.length <= 1) {
+      setDragOffsetPx(0);
+      return;
+    }
+
+    const threshold = 42;
+    if (dragOffsetPx < -threshold && safeSlideIndex < images.length - 1) {
+      setActiveSlide(safeSlideIndex + 1);
+    } else if (dragOffsetPx > threshold && safeSlideIndex > 0) {
+      setActiveSlide(safeSlideIndex - 1);
+    } else if (dragOffsetPx < -threshold && safeSlideIndex === images.length - 1) {
+      setActiveSlide(0);
+    } else if (dragOffsetPx > threshold && safeSlideIndex === 0) {
+      setActiveSlide(images.length - 1);
+    }
+
+    setDragOffsetPx(0);
+    if (suppressClickRef.current) {
+      setTimeout(() => {
+        suppressClickRef.current = false;
+      }, 60);
+    }
   };
 
   const embedInfo = primaryVideo ? getVideoEmbedInfo(primaryVideo, { autoplay: true }) : null;
   const sellerLocationLabel = [product.sellerLga, product.sellerCity].filter(Boolean).join(', ');
+  const timestampLabel = formatListingTimestamp(product.publishedAt || product.createdAt);
 
   return (
     <article className="group border-b border-border/70 pb-6 flex flex-col">
-      {/* Top-Left Seller Header Strip: Business Logo (+ #10B981 Active Dot), Name, Location & Status */}
+      {/* Top-Left Seller Header Strip: 40px Circular Business Logo + Active Dot, Name -> /sellers/[id], Location · Timestamp · Status */}
       <div className="pb-2.5 flex items-center justify-between gap-2">
         <div className="flex items-center gap-2.5 min-w-0">
-          <div className="relative inline-flex shrink-0">
+          <Link
+            href={sellerProfileHref}
+            aria-label={`View ${product.sellerName} Seller Profile`}
+            className="relative inline-flex shrink-0 rounded-full focus-visible:outline-2 focus-visible:outline-ring"
+          >
             <UserAvatar
               avatarUrl={product.sellerLogoUrl}
               displayName={product.sellerName}
-              size="sm"
-              shape="rounded-square"
-              className="bg-secondary text-secondary-foreground border-border"
+              size="md"
+              shape="circle"
+              className="!w-10 !h-10 bg-secondary text-secondary-foreground border-border"
             />
             {product.hasActiveSellerBadge && (
               <span
                 aria-label="Active Seller"
-                className="absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 rounded-full bg-[#10B981] border-2 border-background"
+                className="absolute bottom-0 right-0 w-2.5 h-2.5 rounded-full bg-[#10B981] border-2 border-background"
               />
             )}
-          </div>
+          </Link>
           <div className="min-w-0">
-            <p className="text-xs font-semibold text-foreground truncate">{product.sellerName}</p>
-            <p className="text-[11px] text-muted-foreground flex items-center gap-1.5 truncate">
-              <span className="truncate">{sellerLocationLabel}</span>
+            <Link
+              href={sellerProfileHref}
+              className="block font-sans text-[14px] font-medium leading-[20px] text-foreground hover:underline truncate"
+            >
+              {product.sellerName}
+            </Link>
+            <p className="font-sans text-[12px] font-normal leading-[16px] text-muted-foreground flex items-center gap-1.5 truncate">
+              {sellerLocationLabel && <span className="truncate">{sellerLocationLabel}</span>}
+              {sellerLocationLabel && timestampLabel && <span aria-hidden="true">·</span>}
+              {timestampLabel && <span className="shrink-0">{timestampLabel}</span>}
               {product.hasActiveSellerBadge && (
                 <>
-                  <span aria-hidden="true">·</span>
-                  <span className="inline-flex items-center gap-1 text-foreground font-medium shrink-0">
+                  {(sellerLocationLabel || timestampLabel) && <span aria-hidden="true">·</span>}
+                  <span className="inline-flex items-center gap-1 text-[12px] font-normal leading-[16px] text-foreground shrink-0">
                     <Store className="w-3 h-3 text-muted-foreground" aria-hidden="true" />
                     ACTIVE
                   </span>
@@ -135,7 +222,7 @@ export function ProductCard({
         </div>
       </div>
 
-      {/* Product Media: Standard Slidable Image Mode OR Inline Video Player */}
+      {/* Product Media: Smooth Horizontal Sliding Image Carousel OR Inline Video Player */}
       {videoMode && primaryVideo && embedInfo ? (
         <div className="space-y-2">
           <div className="relative w-full h-[33.33vh] min-h-[220px] rounded-xl bg-black overflow-hidden">
@@ -228,7 +315,9 @@ export function ProductCard({
         <div
           className="text-left"
           onTouchStart={handleTouchStart}
+          onTouchMove={handleTouchMove}
           onTouchEnd={handleTouchEnd}
+          onTouchCancel={handleTouchEnd}
         >
           <div
             role="link"
@@ -241,14 +330,52 @@ export function ProductCard({
               }
             }}
             aria-label={`View ${product.title}`}
-            className="relative aspect-[4/3] w-full rounded-xl overflow-hidden bg-[#EDE4D7] dark:bg-[#262E2A] cursor-pointer focus-visible:outline-2 focus-visible:outline-ring"
+            className="relative aspect-[4/3] w-full rounded-xl overflow-hidden bg-[#EDE4D7] dark:bg-[#262E2A] cursor-pointer focus-visible:outline-2 focus-visible:outline-ring touch-pan-y select-none"
           >
-            <ProductImage
-              src={currentImageSrc}
-              alt={product.title}
-              category={product.category}
-              className="w-full h-full"
-            />
+            {/* Horizontal Sliding Image Track (~500ms ease-in-out) */}
+            <div
+              className="flex h-full w-full will-change-transform"
+              style={{
+                transform: `translate3d(calc(${-safeSlideIndex * 100}% + ${dragOffsetPx}px), 0, 0)`,
+                transition: isDragging ? 'none' : 'transform 500ms ease-in-out',
+              }}
+            >
+              {images.length > 0 ? (
+                images.map((imgSrc, idx) => (
+                  <div
+                    key={`${product.id}-slide-${idx}`}
+                    className="w-full h-full shrink-0"
+                  >
+                    <ProductImage
+                      src={imgSrc}
+                      alt={`${product.title}${images.length > 1 ? ` (${idx + 1}/${images.length})` : ''}`}
+                      category={product.category}
+                      className="w-full h-full"
+                    />
+                  </div>
+                ))
+              ) : (
+                <div className="w-full h-full shrink-0">
+                  <ProductImage
+                    src={product.imageUrl}
+                    alt={product.title}
+                    category={product.category}
+                    className="w-full h-full"
+                  />
+                </div>
+              )}
+            </div>
+
+            {/* Verified Badge on Top-Right of Image Slider */}
+            {product.isSellerVerified && (
+              <span
+                title="KYC Verified Seller"
+                className="absolute top-2.5 right-2.5 inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-[#1E241E]/85 text-white border border-white/20 text-[11px] font-semibold backdrop-blur-xs shadow-sm pointer-events-none"
+              >
+                <ShieldCheck className="w-3.5 h-3.5 text-[#6E9470]" aria-hidden="true" />
+                Verified
+              </span>
+            )}
 
             {images.length > 1 && (
               <>
@@ -291,24 +418,6 @@ export function ProductCard({
               </>
             )}
 
-            {/* NS-UI-337: CopyPlus Duplicate Button directly above Deep Link Button */}
-            {onDuplicate && (
-              <button
-                type="button"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  onDuplicate(product);
-                }}
-                aria-label={`Duplicate ${product.title}`}
-                title="Duplicate listing"
-                className={`absolute right-2.5 inline-flex items-center justify-center w-8 h-8 rounded-lg bg-[#1E241E]/90 text-white border border-white/20 hover:bg-[#1E241E] shadow-md backdrop-blur-xs cursor-pointer ${
-                  primaryVideo ? 'bottom-12' : 'bottom-2.5'
-                }`}
-              >
-                <CopyPlus className="w-4 h-4" aria-hidden="true" />
-              </button>
-            )}
-
             {/* Bottom-right Deep Link Video Button */}
             {primaryVideo && (
               <button
@@ -331,61 +440,70 @@ export function ProductCard({
       {/* Details & Action Buttons directly on Page Canvas */}
       <div className="pt-3.5 flex-1 flex flex-col justify-between gap-3">
         <div>
-          <div className="flex items-center justify-between gap-2">
-            <Link href={detailHref} className="text-left min-w-0 flex-1">
-              <h3 className="font-sans text-sm font-semibold line-clamp-1 text-foreground hover:underline transition-colors">
-                {product.title}
-              </h3>
-            </Link>
-            {product.isSellerVerified && (
-              <span
-                title="KYC Verified Seller"
-                className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#5C7C5D] dark:text-[#6E9470] shrink-0"
-              >
-                <ShieldCheck className="w-3.5 h-3.5" aria-hidden="true" />
-                Verified
-              </span>
-            )}
-          </div>
-          <p className="mt-1 font-sans text-xs text-muted-foreground line-clamp-2 leading-relaxed">
-            {product.description}
-          </p>
-        </div>
-
-        <div className="space-y-2.5 pt-2 border-t border-border/60">
-          <Link href={detailHref} className="flex items-baseline justify-between gap-2">
-            <div>
-              <span className="font-numeric text-base font-bold tabular-nums text-foreground">
-                {formatWholeNaira(product.priceKobo)}
-              </span>
-              <span className="ml-1.5 font-numeric text-[11px] text-muted-foreground tabular-nums">
-                + {formatWholeNaira(product.deliveryFeeKobo)}
-              </span>
-            </div>
-            <span className="font-numeric text-[11px] text-muted-foreground tabular-nums">
-              {product.stock} left · {product.daysRemaining}d
+          {/* Product Name (16px/500/20px) + [Price] + [Delivery Fee] Far Right */}
+          <Link
+            href={detailHref}
+            className="flex items-baseline justify-between gap-2.5 group/title"
+          >
+            <h3 className="font-sans text-[16px] font-medium leading-[20px] line-clamp-1 text-foreground group-hover/title:underline transition-colors min-w-0 flex-1">
+              {product.title}
+            </h3>
+            <span className="font-numeric text-sm font-bold tabular-nums text-foreground shrink-0 whitespace-nowrap">
+              {formatWholeNaira(product.priceKobo)} + {formatWholeNaira(product.deliveryFeeKobo)}
             </span>
           </Link>
 
-          <div className="grid grid-cols-2 gap-2 pt-1">
+          {/* Description Preview (14px/400/20px) */}
+          <Link href={detailHref} className="block mt-1">
+            <p className="font-sans text-[14px] font-normal leading-[20px] text-muted-foreground line-clamp-2">
+              {product.description}
+            </p>
+          </Link>
+        </div>
+
+        {/* Bottom Row: Left = CreditCard (Buy) + Forward (Share) + CopyPlus (Duplicate); Right = Stock left • Sold • Days */}
+        <div className="pt-2 border-t border-border/60 flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2 shrink-0">
             <button
               type="button"
               disabled={product.stock <= 0}
               onClick={() => onBuyDirect(product)}
-              className="inline-flex items-center justify-center gap-1.5 bg-[#6B4214] text-[#FFFFFF] hover:bg-[#56340F] dark:bg-[#8A5820] dark:hover:bg-[#754A1A] disabled:opacity-45 font-sans text-xs font-bold uppercase tracking-wider rounded-lg h-10 transition-colors cursor-pointer"
+              aria-label={`Buy ${product.title}`}
+              title={product.stock <= 0 ? 'Out of stock' : 'Buy product'}
+              className="inline-flex items-center justify-center w-9 h-9 rounded-lg bg-[#6B4214] text-[#FFFFFF] hover:bg-[#56340F] dark:bg-[#8A5820] dark:hover:bg-[#754A1A] disabled:opacity-45 transition-colors cursor-pointer"
             >
-              <ShoppingBag className="w-3.5 h-3.5" aria-hidden="true" />
-              BUY
+              <CreditCard className="w-4 h-4" aria-hidden="true" />
             </button>
+
             <button
               type="button"
               onClick={() => onRefer(product)}
-              className="inline-flex items-center justify-center gap-1.5 bg-[#2E5339] text-[#FFFFFF] border border-transparent hover:bg-[#23412C] dark:bg-[#3A6B49] dark:hover:bg-[#305A3D] font-sans text-xs font-bold uppercase tracking-wider rounded-lg h-10 transition-colors cursor-pointer"
+              aria-label={`Share ${product.title}`}
+              title="Share product referral"
+              className="inline-flex items-center justify-center w-9 h-9 rounded-lg bg-[#2E5339] text-[#FFFFFF] hover:bg-[#23412C] dark:bg-[#3A6B49] dark:hover:bg-[#305A3D] transition-colors cursor-pointer"
             >
-              <Share2 className="w-3.5 h-3.5" aria-hidden="true" />
-              SHARE
+              <Forward className="w-4 h-4" aria-hidden="true" />
             </button>
+
+            {onDuplicate && (
+              <button
+                type="button"
+                onClick={() => onDuplicate(product)}
+                aria-label={`Duplicate ${product.title}`}
+                title="Duplicate listing"
+                className="inline-flex items-center justify-center w-9 h-9 rounded-lg border border-border bg-card text-foreground hover:bg-muted transition-colors cursor-pointer"
+              >
+                <CopyPlus className="w-4 h-4" aria-hidden="true" />
+              </button>
+            )}
           </div>
+
+          <Link
+            href={detailHref}
+            className="font-numeric text-xs font-normal tabular-nums text-muted-foreground hover:text-foreground transition-colors whitespace-nowrap truncate"
+          >
+            {product.stock} left • {product.unitsSold ?? 0} sold • {product.daysRemaining} days
+          </Link>
         </div>
       </div>
     </article>

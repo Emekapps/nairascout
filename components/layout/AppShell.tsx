@@ -16,6 +16,7 @@ import type { NavTab } from '@/components/HeaderNav';
 import { DesktopSidebar } from './DesktopSidebar';
 import { TopUtilityBar } from './TopUtilityBar';
 import { MobileBottomNav } from './MobileBottomNav';
+import { SiteFooter } from './SiteFooter';
 import { VerifiedSellerFab } from '@/components/seller/VerifiedSellerFab';
 
 interface AppShellProps {
@@ -32,9 +33,11 @@ interface AppShellProps {
   onLogout: () => Promise<void>;
   searchQuery: string;
   selectedLocation: string;
+  activeFilterCount?: number;
   onSearchChange: (q: string) => void;
   onSearchSubmit: () => void;
   onOpenLocationPicker: () => void;
+  onOpenFilters?: () => void;
   onOpenMobileSearch?: () => void;
   onSelectSearchProduct?: (product: GlobalSearchProductHit) => void;
   onSelectSearchCategory?: (category: GlobalSearchCategoryHit) => void;
@@ -59,9 +62,11 @@ export function AppShell({
   onLogout,
   searchQuery,
   selectedLocation,
+  activeFilterCount = 0,
   onSearchChange,
   onSearchSubmit,
   onOpenLocationPicker,
+  onOpenFilters,
   onOpenMobileSearch,
   onSelectSearchProduct,
   onSelectSearchCategory,
@@ -99,9 +104,11 @@ export function AppShell({
         <TopUtilityBar
           searchQuery={searchQuery}
           selectedLocation={selectedLocation}
+          activeFilterCount={activeFilterCount}
           onSearchChange={onSearchChange}
           onSearchSubmit={onSearchSubmit}
           onOpenLocationPicker={onOpenLocationPicker}
+          onOpenFilters={onOpenFilters}
           onOpenMobileSearch={onOpenMobileSearch}
           onSelectSearchProduct={onSelectSearchProduct}
           onSelectSearchCategory={onSelectSearchCategory}
@@ -124,7 +131,7 @@ export function AppShell({
           {children}
         </main>
 
-        {footer}
+        {footer ?? <SiteFooter />}
       </div>
 
       <MobileBottomNav

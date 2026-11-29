@@ -13,13 +13,13 @@ import {
 } from '@/lib/constants/foundation-content';
 import type { HelpArticleDTO, NairaScoutSnapshot } from '@/lib/nairascout-store';
 import { ThemeToggle } from '../layout/ThemeToggle';
-import { VerifiedSellerFab } from '../seller/VerifiedSellerFab';
+import { SiteFooter } from '../layout/SiteFooter';
 import { SafeMarkdown } from '../shared/SafeMarkdown';
 
 // NS-FND-005: Help Centre & Knowledge Base UI
 interface HelpCentreViewProps {
   initialArticles: HelpArticleDTO[];
-  initialSnapshot: NairaScoutSnapshot;
+  initialSnapshot?: NairaScoutSnapshot;
   initialQuery?: string;
   initialCategory?: string;
   initialArticleSlug?: string;
@@ -34,7 +34,6 @@ const ROLE_LABEL_MAP = new Map<string, string>(
 
 export default function HelpCentreView({
   initialArticles,
-  initialSnapshot,
   initialQuery = '',
   initialCategory = 'ALL',
   initialArticleSlug = '',
@@ -69,7 +68,7 @@ export default function HelpCentreView({
   ];
 
   return (
-    <div className="min-h-screen bg-background text-foreground pb-24">
+    <div className="min-h-screen flex flex-col bg-background text-foreground">
       <header className="border-b border-border bg-card/85 backdrop-blur-md sticky top-0 z-30">
         <div className="max-w-5xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-4">
           <Link
@@ -94,7 +93,7 @@ export default function HelpCentreView({
         </div>
       </header>
 
-      <main className="max-w-5xl mx-auto px-4 sm:px-6 py-8 space-y-6">
+      <main className="flex-1 w-full max-w-5xl mx-auto px-4 sm:px-6 py-8 space-y-6">
         <section className="space-y-4 border-b border-border pb-6">
           <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
             <div className="space-y-1">
@@ -118,7 +117,8 @@ export default function HelpCentreView({
               aria-hidden="true"
             />
             <input
-              type="search"
+              type="text"
+              inputMode="search"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder="Search Help Centre (e.g. 13 generations, verification, payouts)..."
@@ -322,10 +322,7 @@ export default function HelpCentreView({
         )}
       </AnimatePresence>
 
-      <VerifiedSellerFab
-        authenticated={initialSnapshot.authenticated}
-        activeScout={initialSnapshot.activeScout}
-      />
+      <SiteFooter className="pb-6 md:pb-0" />
     </div>
   );
 }

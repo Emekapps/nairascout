@@ -34,6 +34,7 @@ import {
   parseAndNormalizeVideoLink,
 } from '@/lib/media/video-links';
 import { ThemeToggle } from '@/components/layout/ThemeToggle';
+import { SiteFooter } from '@/components/layout/SiteFooter';
 
 export const PENDING_LISTING_DRAFT_KEY = 'nairascout_pending_listing_draft_v1';
 
@@ -1246,7 +1247,7 @@ export default function CreateListingWizard({
   }
 
   return (
-    <div className="min-h-screen bg-background text-foreground">
+    <div className="min-h-screen flex flex-col bg-background text-foreground">
       <header className="border-b border-border bg-card/85 backdrop-blur-md sticky top-0 z-30">
         <div className="max-w-3xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-4">
           <div className="flex items-center gap-3 min-w-0">
@@ -1267,7 +1268,9 @@ export default function CreateListingWizard({
         </div>
       </header>
 
-      <main className="max-w-2xl mx-auto px-4 sm:px-6 py-8">{wizardBody}</main>
+      <main className="flex-1 w-full max-w-2xl mx-auto px-4 sm:px-6 py-8">{wizardBody}</main>
+
+      <SiteFooter className="pb-6 md:pb-0" />
     </div>
   );
 }

@@ -2,8 +2,17 @@
 
 import { Fragment, useMemo, useState } from 'react';
 import Link from 'next/link';
+import { X } from 'lucide-react';
 import type { NairaScoutSnapshot, ProductListing } from '@/lib/nairascout-store';
 import { DEFAULT_LISTING_CATEGORIES_SEED } from '@/lib/constants/nigeria-and-categories';
+import {
+  countActiveMarketplaceFilters,
+  DEFAULT_MARKETPLACE_FILTERS,
+  matchesCommissionRange,
+  matchesPeriodFilter,
+  matchesVolumeTier,
+  type MarketplaceFilterState,
+} from '@/lib/search-filters';
 import { ProductCard } from './marketplace/ProductCard';
 import { InFeedPromoCarousel } from './marketplace/InFeedPromoCarousel';
 import { DismissibleNoticePanel } from './shared/DismissibleNoticePanel';
@@ -16,6 +25,8 @@ interface MarketplaceViewProps {
   onExternalLocationChange?: (loc: string) => void;
   externalCategoryFilter?: string;
   onExternalCategoryChange?: (cat: string) => void;
+  externalFilters?: MarketplaceFilterState;
+  onExternalFiltersChange?: (filters: MarketplaceFilterState) => void;
   onStartDirectCheckout: (product: ProductListing) => void;
   onOpenReferModal: (product: ProductListing) => void;
   onDuplicateListing?: (product: ProductListing) => void;
@@ -30,6 +41,8 @@ export default function MarketplaceView({
   onExternalLocationChange,
   externalCategoryFilter,
   onExternalCategoryChange,
+  externalFilters,
+  onExternalFiltersChange,
   onStartDirectCheckout,
   onOpenReferModal,
   onDuplicateListing,
@@ -38,6 +51,10 @@ export default function MarketplaceView({
   const [localSelectedCategory, setLocalSelectedCategory] = useState<string>('All');
   const [localSearchQuery, setLocalSearchQuery] = useState('');
   const [localCityFilter, setLocalCityFilter] = useState<string>('All');
+  const [localFilters, setLocalFilters] = useState<MarketplaceFilterState>(
+    DEFAULT_MARKETPLACE_FILTERS
+  );
+  const [referenceNowMs] = useState<number>(() => Date.now());
 
   const searchQuery = externalSearchQuery !== undefined ? externalSearchQuery : localSearchQuery;
   const setSearchQuery = onExternalSearchChange ?? setLocalSearchQuery;
@@ -46,6 +63,9 @@ export default function MarketplaceView({
   const selectedCategory =
     externalCategoryFilter !== undefined ? externalCategoryFilter : localSelectedCategory;
   const setSelectedCategory = onExternalCategoryChange ?? setLocalSelectedCategory;
+  const activeFilters = externalFilters ?? localFilters;
+  const setFilters = onExternalFiltersChange ?? setLocalFilters;
+  const activeFilterCount = countActiveMarketplaceFilters(activeFilters);
 
   const preferredCategories = useMemo(
     () =>
@@ -112,7 +132,24 @@ export default function MarketplaceView({
         p.title.toLowerCase().includes(q) ||
         p.sellerName.toLowerCase().includes(q) ||
         p.category.toLowerCase().includes(q);
-      return catMatch && cityMatch && textMatch;
+      const commissionMatch = matchesCommissionRange(p.priceKobo, activeFilters.commissionRange);
+      const soldMatch = matchesVolumeTier(p.unitsSold ?? 0, activeFilters.soldRange);
+      const forwardedMatch = matchesVolumeTier(p.referralShares ?? 0, activeFilters.forwardedRange);
+      const periodMatch = matchesPeriodFilter(
+        p.publishedAt || p.createdAt,
+        activeFilters,
+        referenceNowMs
+      );
+
+      return (
+        catMatch &&
+        cityMatch &&
+        textMatch &&
+        commissionMatch &&
+        soldMatch &&
+        forwardedMatch &&
+        periodMatch
+      );
     });
   }, [
     snapshot.products,
@@ -121,6 +158,8 @@ export default function MarketplaceView({
     preferredCategories,
     cityFilter,
     searchQuery,
+    activeFilters,
+    referenceNowMs,
   ]);
 
   const activeInboxCount = snapshot.referralsInbox.filter((r) => r.status === 'active').length;
@@ -132,7 +171,7 @@ export default function MarketplaceView({
         <DismissibleNoticePanel
           storageKey="nairascout_feed_discovery_notice_v1"
           title="General Product Discovery"
-          description="Direct BUY initiates a direct marketplace order • SHARE sends a traceable Referral Card"
+          description="Buy initiates a direct marketplace order • Forward shares a traceable Referral Card"
           ariaLabel="General Product Discovery Notice"
         />
 
@@ -159,22 +198,38 @@ export default function MarketplaceView({
           </div>
         </div>
 
+        {activeFilterCount > 0 && (
+          <div className="flex items-center justify-between gap-2 px-3.5 py-2 rounded-xl bg-[#F2F6F2] dark:bg-[#1F2E24] border border-[#5C7C5D]/40 text-xs">
+            <span className="font-medium text-foreground">
+              {activeFilterCount} additional search filter{activeFilterCount > 1 ? 's' : ''} active
+            </span>
+            <button
+              type="button"
+              onClick={() => setFilters(DEFAULT_MARKETPLACE_FILTERS)}
+              className="inline-flex items-center gap-1 font-semibold text-[#2E5339] dark:text-[#6E9470] hover:underline cursor-pointer"
+            >
+              <X className="w-3.5 h-3.5" aria-hidden="true" />
+              Clear filters
+            </button>
+          </div>
+        )}
+
         {filteredProducts.length === 0 ? (
           <div className="space-y-6">
             <div className="bg-card border border-border rounded-2xl p-12 text-center">
               <p className="font-sans text-lg font-semibold text-foreground">
                 {snapshot.products.length === 0
                   ? 'No published listings yet'
-                  : hasPreferredCategories
+                  : hasPreferredCategories && activeFilterCount === 0
                     ? 'No listings in your selected Preferred Categories yet'
                     : 'No matching products found'}
               </p>
               <p className="mt-1 text-sm text-muted-foreground">
                 {snapshot.products.length === 0
                   ? 'Verified Sellers can create product listings, save them as draft, and publish them to the live marketplace from the Seller Hub'
-                  : hasPreferredCategories
+                  : hasPreferredCategories && activeFilterCount === 0
                     ? 'Try clearing filters or adding more categories under Account Settings → Preferred Categories.'
-                    : 'Try clearing your search query or switching back to all categories.'}
+                    : 'Try clearing your search query, additional filters, or switching back to all categories.'}
               </p>
               <div className="mt-4 flex flex-wrap items-center justify-center gap-2.5">
                 {snapshot.products.length > 0 && (
@@ -184,6 +239,7 @@ export default function MarketplaceView({
                       setSelectedCategory('All');
                       setCityFilter('All');
                       setSearchQuery('');
+                      setFilters(DEFAULT_MARKETPLACE_FILTERS);
                     }}
                     className="px-4 py-2 text-xs font-semibold text-primary-foreground bg-primary border border-primary-border rounded-xl cursor-pointer"
                   >

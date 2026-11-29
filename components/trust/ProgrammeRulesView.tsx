@@ -11,19 +11,18 @@ import {
 } from '@/lib/constants/foundation-content';
 import type { NairaScoutSnapshot, PlatformPolicyDTO } from '@/lib/nairascout-store';
 import { ThemeToggle } from '../layout/ThemeToggle';
-import { VerifiedSellerFab } from '../seller/VerifiedSellerFab';
+import { SiteFooter } from '../layout/SiteFooter';
 import { SafeMarkdown } from '../shared/SafeMarkdown';
 
 // NS-FND-001, NS-FND-002, NS-FND-006: Live Programme Rules & Platform Boundaries page
 interface ProgrammeRulesViewProps {
   initialPolicies: PlatformPolicyDTO[];
-  initialSnapshot: NairaScoutSnapshot;
+  initialSnapshot?: NairaScoutSnapshot;
   initialPolicySlug?: string;
 }
 
 export default function ProgrammeRulesView({
   initialPolicies,
-  initialSnapshot,
   initialPolicySlug = 'programme-rules',
 }: ProgrammeRulesViewProps) {
   const [selectedSlug, setSelectedSlug] = useState<string>(() => {
@@ -45,7 +44,7 @@ export default function ProgrammeRulesView({
   };
 
   return (
-    <div className="min-h-screen bg-background text-foreground pb-28">
+    <div className="min-h-screen flex flex-col bg-background text-foreground">
       <header className="border-b border-border bg-card/85 backdrop-blur-md sticky top-0 z-30">
         <div className="max-w-4xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-4">
           <Link
@@ -69,7 +68,7 @@ export default function ProgrammeRulesView({
         </div>
       </header>
 
-      <main className="max-w-4xl mx-auto px-4 sm:px-6 py-8 space-y-6">
+      <main className="flex-1 w-full max-w-4xl mx-auto px-4 sm:px-6 py-8 space-y-6">
         {/* NS-UI-332: Unwrapped Program Guide heading directly on page canvas */}
         <div className="space-y-2.5">
           <div className="inline-flex items-center gap-2 text-xs font-semibold text-[#5C7C5D] dark:text-[#6E9470]">
@@ -177,10 +176,7 @@ export default function ProgrammeRulesView({
         </div>
       </main>
 
-      <VerifiedSellerFab
-        authenticated={initialSnapshot.authenticated}
-        activeScout={initialSnapshot.activeScout}
-      />
+      <SiteFooter className="pb-6 md:pb-0" />
     </div>
   );
 }

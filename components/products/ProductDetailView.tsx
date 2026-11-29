@@ -30,18 +30,13 @@ import type {
 } from '@/lib/nairascout-store';
 import { formatWholeNaira } from '@/lib/commission-engine';
 import { getVideoEmbedInfo } from '@/lib/media/video-links';
-import {
-  NAIRASCOUT_EARNINGS_DISCLAIMER,
-  NAIRASCOUT_TAGLINE,
-  NAIRASCOUT_VALUE_PROPOSITION,
-} from '@/lib/constants/foundation-content';
 import ProductImage from '@/components/ProductImage';
 import { UserAvatar } from '@/components/shared/UserAvatar';
 import { ThemeToggle } from '@/components/layout/ThemeToggle';
+import { SiteFooter } from '@/components/layout/SiteFooter';
 import CheckoutDrawer from '@/components/CheckoutDrawer';
 import ReferProductModal from '@/components/ReferProductModal';
 import { ScoutSelectionPanel } from '@/components/referrals/ScoutSelectionPanel';
-import { VerifiedSellerFab } from '@/components/seller/VerifiedSellerFab';
 
 // NS-PDP-002 - NS-PDP-008: Dedicated Product Detail Page with Warm Botanical Earth & Forest Olive Design
 interface ProductDetailViewProps {
@@ -232,7 +227,7 @@ export default function ProductDetailView({
   const unitsSold = liveProduct.unitsSold ?? 0;
 
   return (
-    <div className="min-h-screen bg-background text-foreground pb-28 md:pb-16">
+    <div className="min-h-screen flex flex-col bg-background text-foreground">
       <header className="sticky top-0 z-30 h-14 sm:h-16 border-b border-border bg-card/90 backdrop-blur-md">
         <div className="max-w-6xl mx-auto px-4 sm:px-6 h-full flex items-center justify-between gap-4">
           <Link
@@ -289,7 +284,7 @@ export default function ProductDetailView({
         </div>
       )}
 
-      <main className="max-w-6xl mx-auto px-3 sm:px-6 py-5 sm:py-8 space-y-5">
+      <main className="flex-1 w-full max-w-6xl mx-auto px-3 sm:px-6 py-5 sm:py-8 space-y-5">
         {/* Referral Attribution Banner when arriving via /r/[referralEventId] or ?ref= */}
         {activeReferralEvent && (
           <div className="rounded-2xl border border-[#5C7C5D]/40 bg-[#F2F6F2] dark:border-[#6E9470]/40 dark:bg-[#1F2E24] p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
@@ -325,9 +320,8 @@ export default function ProductDetailView({
           </div>
         )}
 
-        {/* NS-PDP-002: Centered Rounded Product Detail Container */}
-        <section className="bg-card border border-border rounded-2xl p-4 sm:p-6 lg:p-8 shadow-xs">
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-8 items-start">
+        {/* NS-PDP-002, NS-UI-345: Unwrapped Product Detail Grid directly on Warm Ivory / Deep Charcoal canvas */}
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-8 items-start">
             {/* LEFT COLUMN: Desktop Vertical Strip + Main Showcase; Mobile Main Showcase + Carousel Directly Underneath */}
             <div className="lg:col-span-6 space-y-3 lg:sticky lg:top-24">
               <div className="flex flex-col lg:flex-row gap-3">
@@ -996,16 +990,27 @@ export default function ProductDetailView({
                   </button>
                   {openAccordions.seller && (
                     <div className="pb-4 flex flex-wrap items-center justify-between gap-3">
-                      <div className="flex items-center gap-3 min-w-0">
-                        <UserAvatar
-                          avatarUrl={liveProduct.sellerLogoUrl}
-                          displayName={liveProduct.sellerName}
-                          size="md"
-                          shape="rounded-square"
-                          className="bg-[#EDE4D7] dark:bg-[#262E2A] text-foreground border-border"
-                        />
+                      <Link
+                        href={`/sellers/${encodeURIComponent(liveProduct.sellerProfileId)}`}
+                        className="flex items-center gap-3 min-w-0 group"
+                      >
+                        <div className="relative shrink-0">
+                          <UserAvatar
+                            avatarUrl={liveProduct.sellerLogoUrl}
+                            displayName={liveProduct.sellerName}
+                            size="md"
+                            shape="circle"
+                            className="bg-[#EDE4D7] dark:bg-[#262E2A] text-foreground border-border"
+                          />
+                          {liveProduct.hasActiveSellerBadge && (
+                            <span
+                              aria-label="Active Seller"
+                              className="absolute bottom-0 right-0 w-2.5 h-2.5 rounded-full bg-[#10B981] ring-2 ring-card"
+                            />
+                          )}
+                        </div>
                         <div className="min-w-0">
-                          <p className="font-sans text-sm font-bold text-[#1E241E] dark:text-[#F4F2ED] truncate">
+                          <p className="font-sans text-sm font-bold text-[#1E241E] dark:text-[#F4F2ED] truncate group-hover:underline">
                             {liveProduct.sellerName}
                           </p>
                           <p className="text-xs text-[#596059] dark:text-[#B2B8B2] flex items-center gap-1.5 flex-wrap">
@@ -1023,7 +1028,7 @@ export default function ProductDetailView({
                             )}
                           </p>
                         </div>
-                      </div>
+                      </Link>
 
                       {liveProduct.isSellerVerified && (
                         <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-[#F2F6F2] dark:bg-[#1F2E24] border border-[#5C7C5D]/40 text-[#2E5339] dark:text-[#6E9470] text-[11px] font-bold shrink-0">
@@ -1035,18 +1040,11 @@ export default function ProductDetailView({
                   )}
                 </div>
               </div>
-
-              <div className="rounded-xl bg-[#F7F5F0] dark:bg-[#222925] border border-border p-3.5 text-[11px] text-[#596059] dark:text-[#B2B8B2] space-y-1.5 leading-relaxed">
-                <p className="font-bold text-[#1E241E] dark:text-[#F4F2ED]">
-                  NairaScout… {NAIRASCOUT_TAGLINE}
-                </p>
-                <p>{NAIRASCOUT_VALUE_PROPOSITION}</p>
-                <p className="opacity-90">{NAIRASCOUT_EARNINGS_DISCLAIMER}</p>
-              </div>
             </div>
           </div>
-        </section>
       </main>
+
+      <SiteFooter className="pb-20 md:pb-0" />
 
       {/* Sticky Mobile Action Bar */}
       <div className="md:hidden fixed bottom-0 inset-x-0 z-30 border-t border-border bg-card/95 backdrop-blur-md px-4 py-2.5 pb-safe">
@@ -1115,13 +1113,6 @@ export default function ProductDetailView({
         snapshot={snapshot}
         onClose={() => setReferModalOpen(false)}
         onSendReferral={handleSendReferral}
-      />
-
-      <VerifiedSellerFab
-        authenticated={snapshot.authenticated}
-        activeScout={snapshot.activeScout}
-        categories={snapshot.categories}
-        onSnapshotUpdate={setSnapshot}
       />
     </div>
   );

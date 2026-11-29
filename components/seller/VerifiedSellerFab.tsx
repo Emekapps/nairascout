@@ -92,7 +92,15 @@ export function VerifiedSellerFab({
     };
   }, [cardOpen]);
 
-  if (pathname === '/seller/listings/new') {
+  if (
+    pathname === '/seller/listings/new' ||
+    pathname === '/settings' ||
+    pathname === '/guide' ||
+    pathname === '/programme-rules' ||
+    pathname === '/help' ||
+    pathname === '/support' ||
+    pathname?.startsWith('/products/')
+  ) {
     return null;
   }
 
@@ -626,7 +634,7 @@ export function VerifiedSellerFab({
           aria-label="Create Listing"
           aria-expanded={cardOpen}
           title="Create Listing"
-          className="fixed right-3 bottom-[19px] md:right-6 md:bottom-6 z-40 w-14 h-14 rounded-full bg-[#2E5339] text-white dark:bg-[#3A6B49] dark:text-white shadow-lg flex items-center justify-center hover:opacity-95 active:scale-95 transition-all focus-visible:outline-2 focus-visible:outline-ring cursor-pointer"
+          className="fixed right-3 bottom-[21px] md:right-6 md:bottom-6 z-40 w-14 h-14 rounded-full bg-[#2E5339] text-white dark:bg-[#3A6B49] dark:text-white shadow-lg flex items-center justify-center hover:opacity-95 active:scale-95 transition-all focus-visible:outline-2 focus-visible:outline-ring cursor-pointer"
         >
           {cardOpen ? (
             <X className="w-6 h-6 stroke-[2.25]" aria-hidden="true" />

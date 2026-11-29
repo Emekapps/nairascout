@@ -154,7 +154,8 @@ export function MobileSearchView({
               />
               <input
                 ref={inputRef}
-                type="search"
+                type="text"
+                inputMode="search"
                 value={searchQuery}
                 onChange={(e) => handleInputChange(e.target.value)}
                 placeholder="Search products, categories, or scouts..."

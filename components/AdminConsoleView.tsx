@@ -50,6 +50,7 @@ import { AdminContentManager } from './admin/AdminContentManager';
 import { AdminMfaGate } from './admin/AdminMfaGate';
 import { UserIdentityRow } from './shared/UserIdentityRow';
 import { ThemeToggle } from './layout/ThemeToggle';
+import { SiteFooter } from './layout/SiteFooter';
 
 export interface AdminVerificationRow extends VerificationRecord {
   username: string;
@@ -708,34 +709,37 @@ export default function AdminConsoleView({
 
   if (!adminData) {
     return (
-      <div className="min-h-screen bg-background text-foreground flex items-center justify-center p-6">
-        <div className="bg-card border border-border rounded-2xl max-w-md w-full p-8 text-center space-y-4">
-          <Lock className="w-8 h-8 text-destructive mx-auto" aria-hidden="true" />
-          <h1 className="font-sans text-2xl font-bold text-foreground">
-            403 · Admin Governance Access Required
-          </h1>
-          <p className="text-sm text-muted-foreground">
-            {authenticated
-              ? 'Your current session does not hold a platform administrator role in public.platform_admin_roles.'
-              : 'Sign in with an administrator account granted in public.platform_admin_roles to access NairaScout governance.'}
-          </p>
-          <div className="flex justify-center gap-3 pt-2">
-            {!authenticated && (
+      <div className="min-h-screen flex flex-col bg-background text-foreground">
+        <div className="flex-1 flex items-center justify-center p-6">
+          <div className="bg-card border border-border rounded-2xl max-w-md w-full p-8 text-center space-y-4">
+            <Lock className="w-8 h-8 text-destructive mx-auto" aria-hidden="true" />
+            <h1 className="font-sans text-2xl font-bold text-foreground">
+              403 · Admin Governance Access Required
+            </h1>
+            <p className="text-sm text-muted-foreground">
+              {authenticated
+                ? 'Your current session does not hold a platform administrator role in public.platform_admin_roles.'
+                : 'Sign in with an administrator account granted in public.platform_admin_roles to access NairaScout governance.'}
+            </p>
+            <div className="flex justify-center gap-3 pt-2">
+              {!authenticated && (
+                <Link
+                  href="/auth/login"
+                  className="px-4 py-2 text-xs font-semibold text-primary-foreground bg-primary border border-primary-border rounded-xl hover:bg-primary/90"
+                >
+                  Sign In
+                </Link>
+              )}
               <Link
-                href="/auth/login"
-                className="px-4 py-2 text-xs font-semibold text-primary-foreground bg-primary border border-primary-border rounded-xl hover:bg-primary/90"
+                href="/"
+                className="px-4 py-2 text-xs font-semibold text-foreground border border-border rounded-xl"
               >
-                Sign In
+                Return to Marketplace
               </Link>
-            )}
-            <Link
-              href="/"
-              className="px-4 py-2 text-xs font-semibold text-foreground border border-border rounded-xl"
-            >
-              Return to Marketplace
-            </Link>
+            </div>
           </div>
         </div>
+        <SiteFooter className="pb-6 md:pb-0" />
       </div>
     );
   }
@@ -769,7 +773,7 @@ export default function AdminConsoleView({
   const selectedUser = adminData.users.find((u) => u.userId === selectedUserId) ?? null;
 
   return (
-    <div className="min-h-screen bg-background text-foreground">
+    <div className="min-h-screen flex flex-col bg-background text-foreground">
       <header className="bg-card/85 backdrop-blur-md border-b border-border sticky top-0 z-20">
         <div className="max-w-7xl mx-auto px-4 sm:px-8 h-16 flex items-center justify-between gap-4 overflow-x-auto">
           <div className="flex items-center gap-4 shrink-0">
@@ -846,7 +850,7 @@ export default function AdminConsoleView({
         </div>
       </header>
 
-      <main className="max-w-7xl mx-auto px-4 sm:px-8 py-8 space-y-8">
+      <main className="flex-1 w-full max-w-7xl mx-auto px-4 sm:px-8 py-8 space-y-8">
         {isAnalystViewer && (
           <div className="p-4 rounded-2xl border border-amber-500/30 bg-amber-500/10 text-xs text-amber-800 dark:text-amber-200 flex items-center gap-2.5">
             <Lock className="w-4 h-4 shrink-0" aria-hidden="true" />
@@ -2466,6 +2470,8 @@ export default function AdminConsoleView({
           </section>
         )}
       </main>
+
+      <SiteFooter className="pb-6 md:pb-0" />
     </div>
   );
 }

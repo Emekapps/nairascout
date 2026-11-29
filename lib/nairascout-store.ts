@@ -316,7 +316,26 @@ export interface ProductListing {
   impressions: number;
   referralShares: number;
   unitsSold?: number;
+  createdAt: string;
+  publishedAt?: string | null;
   variants?: ProductVariantOption[];
+}
+
+export interface PublicSellerProfileDTO {
+  id: string;
+  userId: string;
+  sellerType: 'INDIVIDUAL' | 'BUSINESS';
+  sellerName: string;
+  logoUrl: string | null;
+  description: string;
+  businessCategory: string;
+  sellerCity: string;
+  sellerLga: string | null;
+  sellerStatus: SellerStatus;
+  isVerified: boolean;
+  hasActiveSellerBadge: boolean;
+  createdAt: string;
+  totalUnitsSold: number;
 }
 
 export interface ScoutsListContact {
@@ -681,7 +700,7 @@ async function ensureTablesReady(db: NairaScoutDb) {
             })
             .onConflictDoNothing({ target: helpArticles.slug });
         }
-        // NS-UI-320, NS-UI-321, NS-UI-334, NS-UI-339: Idempotently update existing DB copy
+        // NS-UI-320, NS-UI-321, NS-UI-334, NS-UI-339, NS-UI-342: Idempotently update existing DB copy
         await db.execute(sql`
           UPDATE public.platform_policies
           SET
@@ -690,29 +709,43 @@ async function ensureTablesReady(db: NairaScoutDb) {
               REPLACE(
                 REPLACE(
                   REPLACE(
-                    content_markdown,
-                    '**No earning limits.** Earn way more from people in your referral network who find buyers for products you recommend.',
-                    '**NairaScout… Share more, earn more.** Every product post you share to your contacts is one more product you can earn from when somebody buys the product after seeing it from a contact of your contact. No need to be a vendor. No need to convince anybody to buy. Simply become one among a connected line of persons through whom the product reaches the buyer. That''s how you earn a share of the commission on every sale.'
+                    REPLACE(
+                      REPLACE(
+                        REPLACE(
+                          content_markdown,
+                          '**No earning limits.** Earn way more from people in your referral network who find buyers for products you recommend.',
+                          '**NairaScout… Share the opportunity** You earn a share of the commission on every product sale we can trace from the buyer to you through a straight-line chain of 13 referrals.'
+                        ),
+                        'Every product post you share to your contacts is one more product you can earn from when somebody buys the product after seeing it from a contact of your contact. No need to be a vendor. No need to convince anybody to buy. Simply become one among a connected line of persons through whom the product reaches the buyer. That''s how you earn a share of the commission on every sale.',
+                        'You earn a share of the commission on every product sale we can trace from the buyer to you through a straight-line chain of 13 referrals.'
+                      ),
+                      'No earning limits.',
+                      'Share the opportunity'
+                    ),
+                    'Share more, earn more.',
+                    'Share the opportunity'
                   ),
-                  'No earning limits.',
-                  'Share more, earn more.'
+                  'Share more, earn more',
+                  'Share the opportunity'
                 ),
                 'Traceable REFER Events:',
                 'Traceable Share Events:'
               ),
-              'Trust & Guide',
-              'Accounts'
+              'Accounts → Support',
+              'Support in the footer'
             ),
             updated_at = NOW()
           WHERE title LIKE '%Programme Rules%'
              OR content_markdown LIKE '%No earning limits%'
+             OR content_markdown LIKE '%Share more, earn more%'
+             OR content_markdown LIKE '%Every product post you share%'
              OR content_markdown LIKE '%Traceable REFER%'
-             OR content_markdown LIKE '%Trust & Guide%';
+             OR content_markdown LIKE '%Accounts → Support%';
         `);
         await db.execute(sql`
           UPDATE public.help_articles
           SET
-            title = REPLACE(title, 'One Identity, No Earning Limits', 'Share More, Earn More'),
+            title = REPLACE(REPLACE(REPLACE(title, 'One Identity, No Earning Limits', 'Share the Opportunity'), 'Share More, Earn More', 'Share the Opportunity'), 'Share more, earn more', 'Share the opportunity'),
             summary = REPLACE(REPLACE(summary, 'Sprawl', 'Growth Plus'), 'REFER', 'Share'),
             body_markdown = REPLACE(
               REPLACE(
@@ -720,15 +753,27 @@ async function ensureTablesReady(db: NairaScoutDb) {
                   REPLACE(
                     REPLACE(
                       REPLACE(
-                        body_markdown,
-                        'Sprawl',
-                        'Growth Plus'
+                        REPLACE(
+                          REPLACE(
+                            REPLACE(
+                              body_markdown,
+                              'Sprawl',
+                              'Growth Plus'
+                            ),
+                            '**No earning limits.** Earn way more from people in your referral network who find buyers for products you recommend.',
+                            '**NairaScout… Share the opportunity** You earn a share of the commission on every product sale we can trace from the buyer to you through a straight-line chain of 13 referrals.'
+                          ),
+                          'Every product post you share to your contacts is one more product you can earn from when somebody buys the product after seeing it from a contact of your contact. No need to be a vendor. No need to convince anybody to buy. Simply become one among a connected line of persons through whom the product reaches the buyer. That''s how you earn a share of the commission on every sale.',
+                          'You earn a share of the commission on every product sale we can trace from the buyer to you through a straight-line chain of 13 referrals.'
+                        ),
+                        'No earning limits.',
+                        'Share the opportunity'
                       ),
-                      '**No earning limits.** Earn way more from people in your referral network who find buyers for products you recommend.',
-                      '**NairaScout… Share more, earn more.** Every product post you share to your contacts is one more product you can earn from when somebody buys the product after seeing it from a contact of your contact. No need to be a vendor. No need to convince anybody to buy. Simply become one among a connected line of persons through whom the product reaches the buyer. That''s how you earn a share of the commission on every sale.'
+                      'Share more, earn more.',
+                      'Share the opportunity'
                     ),
-                    'No earning limits.',
-                    'Share more, earn more.'
+                    'Share more, earn more',
+                    'Share the opportunity'
                   ),
                   '**Referral Card** (\`REFER\`)',
                   '**Referral Card** (**Share**)'
@@ -736,15 +781,18 @@ async function ensureTablesReady(db: NairaScoutDb) {
                 'Always use **REFER**',
                 'Always use **Share**'
               ),
-              'Trust & Guide',
-              'Accounts'
+              'Accounts → Support',
+              'Support in the footer'
             ),
             updated_at = NOW()
           WHERE summary LIKE '%Sprawl%'
+             OR title LIKE '%Share More, Earn More%'
              OR body_markdown LIKE '%Sprawl%'
              OR body_markdown LIKE '%No earning limits%'
+             OR body_markdown LIKE '%Share more, earn more%'
+             OR body_markdown LIKE '%Every product post you share%'
              OR body_markdown LIKE '%REFER%'
-             OR body_markdown LIKE '%Trust & Guide%';
+             OR body_markdown LIKE '%Accounts → Support%';
         `);
       })().catch((seedErr) => {
         globalForFoundationSeed.__nsFoundationSeeded = undefined;
@@ -1670,6 +1718,8 @@ export async function getNairaScoutSnapshot(
       impressions: p.impressions,
       referralShares: p.referralShares,
       unitsSold: unitsSoldByListingId.get(p.id) ?? 0,
+      createdAt: p.createdAt.toISOString(),
+      publishedAt: p.publishedAt?.toISOString() ?? null,
       variants: extractProductVariants(p.specifications, resolvedImages),
     };
   });
@@ -1840,6 +1890,8 @@ export async function getNairaScoutSnapshot(
       impressions: p.impressions,
       referralShares: p.referralShares,
       unitsSold: unitsSoldByListingId.get(p.id) ?? 0,
+      createdAt: p.createdAt.toISOString(),
+      publishedAt: p.publishedAt?.toISOString() ?? null,
       variants: extractProductVariants(p.specifications, resolvedImages),
     };
   });
@@ -3436,6 +3488,8 @@ export async function createSellerDraftListing(
     warranty: inserted.warranty,
     impressions: inserted.impressions,
     referralShares: inserted.referralShares,
+    createdAt: inserted.createdAt.toISOString(),
+    publishedAt: inserted.publishedAt ? inserted.publishedAt.toISOString() : null,
   };
 }
 
@@ -3527,6 +3581,10 @@ export async function publishSellerListingById(
     warranty: listing.warranty,
     impressions: listing.impressions,
     referralShares: listing.referralShares,
+    createdAt: listing.createdAt.toISOString(),
+    publishedAt: listing.publishedAt
+      ? listing.publishedAt.toISOString()
+      : new Date().toISOString(),
   };
 }
 
@@ -7530,4 +7588,143 @@ export async function getCursorPaginatedLedgerForActor(
     totalCount,
   };
 }
+
+// NS-UI-344: Public Seller Business Profile Loader (/sellers/[id])
+export async function getPublicSellerProfile(sellerProfileId: string): Promise<{
+  seller: PublicSellerProfileDTO;
+  listings: ProductListing[];
+} | null> {
+  if (!isPostgresConfigured()) return null;
+  const db = requireDb();
+  await ensureTablesReady(db);
+
+  const [sellerRow] = await db
+    .select()
+    .from(sellerProfiles)
+    .where(eq(sellerProfiles.id, sellerProfileId))
+    .limit(1);
+
+  if (!sellerRow) return null;
+  const sellerStatus = normalizeSellerStatus(sellerRow.sellerStatus);
+  if (sellerStatus === 'CLOSED' || sellerStatus === 'CLOSURE_PENDING') {
+    return null;
+  }
+
+  const [scoutRow, verifRows, listingRows, orderRows] = await Promise.all([
+    db
+      .select()
+      .from(scoutProfiles)
+      .where(eq(scoutProfiles.userId, sellerRow.ownerUserId))
+      .limit(1),
+    db
+      .select()
+      .from(verificationRecords)
+      .where(
+        and(
+          eq(verificationRecords.sellerProfileId, sellerRow.id),
+          eq(verificationRecords.category, 'SELLER')
+        )
+      )
+      .limit(1),
+    db
+      .select()
+      .from(productListings)
+      .where(
+        and(
+          eq(productListings.sellerProfileId, sellerRow.id),
+          eq(productListings.status, 'PUBLISHED')
+        )
+      )
+      .orderBy(desc(productListings.createdAt)),
+    db
+      .select({
+        productListingId: marketplaceOrders.productListingId,
+        quantity: marketplaceOrders.quantity,
+        fulfilmentStatus: marketplaceOrders.fulfilmentStatus,
+      })
+      .from(marketplaceOrders)
+      .where(eq(marketplaceOrders.sellerScoutId, sellerRow.ownerUserId)),
+  ]);
+
+  const sellerScout = scoutRow[0];
+  const sellerVerif = verifRows[0];
+  const isVerified = normalizeVerificationStatus(sellerVerif?.status) === 'VERIFIED';
+  const hasActiveSellerBadge = sellerStatus === 'ACTIVE';
+
+  const unitsSoldByListingId = new Map<string, number>();
+  let totalUnitsSold = 0;
+  for (const row of orderRows) {
+    if (row.fulfilmentStatus !== 'Refunded') {
+      const qty = Number(row.quantity || 0);
+      totalUnitsSold += qty;
+      unitsSoldByListingId.set(
+        row.productListingId,
+        (unitsSoldByListingId.get(row.productListingId) ?? 0) + qty
+      );
+    }
+  }
+
+  const cleanImages = (urls: string[] | null | undefined, fallback: string) => {
+    const valid = (urls ?? []).filter((u) => typeof u === 'string' && u.trim().length > 0);
+    return valid.length > 0 ? valid : fallback ? [fallback] : [];
+  };
+
+  const listings: ProductListing[] = listingRows.map((p) => {
+    const resolvedImages = cleanImages(p.imageUrls, p.imageUrl);
+    return {
+      id: p.id,
+      productId: p.productId,
+      title: p.title,
+      description: p.description,
+      category: p.category,
+      priceKobo: Number(p.priceKobo),
+      deliveryFeeKobo: Number(p.deliveryFeeKobo),
+      stock: p.stock,
+      sellerScoutId: p.sellerScoutId,
+      sellerProfileId: p.sellerProfileId,
+      sellerName: p.sellerName,
+      sellerLogoUrl: sellerRow.logoUrl ?? null,
+      sellerCity: p.sellerCity,
+      sellerLga: p.sellerLga ?? sellerRow.sellerLga ?? sellerScout?.locationLga ?? null,
+      hasActiveSellerBadge,
+      isSellerVerified: isVerified,
+      status: p.status as ProductListing['status'],
+      imageSeed: p.imageSeed,
+      imageUrl: resolvedImages[0] || p.imageUrl,
+      imageUrls: resolvedImages,
+      videoLinks: Array.isArray(p.videoLinks) ? (p.videoLinks as ListingVideoLink[]) : [],
+      daysRemaining: p.daysRemaining,
+      specifications: p.specifications,
+      returnPolicy: p.returnPolicy,
+      warranty: p.warranty,
+      impressions: p.impressions,
+      referralShares: p.referralShares,
+      unitsSold: unitsSoldByListingId.get(p.id) ?? 0,
+      createdAt: p.createdAt.toISOString(),
+      publishedAt: p.publishedAt?.toISOString() ?? null,
+      variants: [],
+    };
+  });
+
+  return {
+    seller: {
+      id: sellerRow.id,
+      userId: sellerRow.ownerUserId,
+      sellerType: sellerRow.sellerType === 'BUSINESS' ? 'BUSINESS' : 'INDIVIDUAL',
+      sellerName: sellerRow.sellerName,
+      logoUrl: sellerRow.logoUrl ?? null,
+      description: sellerRow.description ?? '',
+      businessCategory: sellerRow.businessCategory ?? 'General Merchandise',
+      sellerCity: sellerScout?.locationState || listings[0]?.sellerCity || 'Lagos',
+      sellerLga: sellerRow.sellerLga ?? sellerScout?.locationLga ?? null,
+      sellerStatus,
+      isVerified,
+      hasActiveSellerBadge,
+      createdAt: sellerRow.createdAt.toISOString(),
+      totalUnitsSold,
+    },
+    listings,
+  };
+}
+
 

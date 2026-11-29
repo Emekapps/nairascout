@@ -12,6 +12,7 @@ import {
   MapPin,
   Package,
   Search,
+  SlidersHorizontal,
   Store,
   Tag,
   User,
@@ -31,9 +32,11 @@ import { UserAvatar } from '@/components/shared/UserAvatar';
 interface TopUtilityBarProps {
   searchQuery: string;
   selectedLocation: string;
+  activeFilterCount?: number;
   onSearchChange: (q: string) => void;
   onSearchSubmit: () => void;
   onOpenLocationPicker: () => void;
+  onOpenFilters?: () => void;
   onOpenMobileSearch?: () => void;
   onSelectSearchProduct?: (product: GlobalSearchProductHit) => void;
   onSelectSearchCategory?: (category: GlobalSearchCategoryHit) => void;
@@ -52,9 +55,11 @@ type FlatSearchItem =
 export function TopUtilityBar({
   searchQuery,
   selectedLocation,
+  activeFilterCount = 0,
   onSearchChange,
   onSearchSubmit,
   onOpenLocationPicker,
+  onOpenFilters,
   onSelectSearchProduct,
   onSelectSearchCategory,
   onSelectSearchPerson,
@@ -472,7 +477,9 @@ export function TopUtilityBar({
                   aria-hidden="true"
                 />
                 <input
-                  type="search"
+                  type="text"
+                  inputMode="search"
+                  enterKeyHint="search"
                   role="combobox"
                   aria-autocomplete="list"
                   aria-expanded={showDropdown}
@@ -517,6 +524,34 @@ export function TopUtilityBar({
                 {selectedLocation === 'All' ? 'All Locations' : selectedLocation}
               </span>
             </button>
+
+            {onOpenFilters && (
+              <button
+                type="button"
+                onClick={onOpenFilters}
+                aria-label={
+                  activeFilterCount > 0
+                    ? `Additional search filters (${activeFilterCount} active)`
+                    : 'Additional search filters'
+                }
+                title="Search Filters"
+                className={`relative inline-flex items-center justify-center h-10 w-10 rounded-xl border text-xs font-semibold shrink-0 transition-colors cursor-pointer ${
+                  activeFilterCount > 0
+                    ? 'border-[#2E5339] bg-[#2E5339] text-white dark:bg-[#3A6B49] dark:border-[#3A6B49]'
+                    : 'border-border bg-card text-foreground hover:bg-muted'
+                }`}
+              >
+                <SlidersHorizontal className="w-4 h-4 shrink-0" aria-hidden="true" />
+                {activeFilterCount > 0 && (
+                  <span
+                    aria-hidden="true"
+                    className="absolute -top-1 -right-1 min-w-[16px] h-[16px] px-1 rounded-full bg-[#5C7C5D] dark:bg-[#6E9470] text-white font-numeric text-[10px] font-bold tabular-nums flex items-center justify-center border border-card"
+                  >
+                    {activeFilterCount}
+                  </span>
+                )}
+              </button>
+            )}
           </div>
         )}
 
@@ -602,7 +637,9 @@ export function TopUtilityBar({
                   />
                   <input
                     ref={mobileInputRef}
-                    type="search"
+                    type="text"
+                    inputMode="search"
+                    enterKeyHint="search"
                     role="combobox"
                     aria-autocomplete="list"
                     aria-expanded={showDropdown}
@@ -647,6 +684,33 @@ export function TopUtilityBar({
                   <span className="max-w-[72px] truncate text-[11px]">{selectedLocation}</span>
                 )}
               </button>
+
+              {onOpenFilters && (
+                <button
+                  type="button"
+                  onClick={onOpenFilters}
+                  aria-label={
+                    activeFilterCount > 0
+                      ? `Additional search filters (${activeFilterCount} active)`
+                      : 'Additional search filters'
+                  }
+                  className={`relative inline-flex items-center justify-center w-10 h-10 rounded-xl border text-xs font-semibold shrink-0 transition-colors cursor-pointer ${
+                    activeFilterCount > 0
+                      ? 'border-[#2E5339] bg-[#2E5339] text-white dark:bg-[#3A6B49] dark:border-[#3A6B49]'
+                      : 'border-border bg-card text-foreground hover:bg-muted'
+                  }`}
+                >
+                  <SlidersHorizontal className="w-4 h-4 shrink-0" aria-hidden="true" />
+                  {activeFilterCount > 0 && (
+                    <span
+                      aria-hidden="true"
+                      className="absolute -top-1 -right-1 min-w-[16px] h-[16px] px-1 rounded-full bg-[#5C7C5D] dark:bg-[#6E9470] text-white font-numeric text-[10px] font-bold tabular-nums flex items-center justify-center border border-card"
+                    >
+                      {activeFilterCount}
+                    </span>
+                  )}
+                </button>
+              )}
 
               <button
                 type="button"

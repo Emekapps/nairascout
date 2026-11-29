@@ -31,18 +31,18 @@ const lexend = localFont({
 });
 
 export const metadata: Metadata = {
-  title: 'NairaScout — Share more, earn more.',
+  title: 'NairaScout — Share the opportunity',
   description:
     'Discover trusted products, share traceable product posts with your contacts, and earn transparent commissions across up to thirteen generations of genuine commercial sales.',
   openGraph: {
-    title: 'NairaScout — Share more, earn more.',
+    title: 'NairaScout — Share the opportunity',
     description:
       'Discover trusted products, share traceable product posts with your contacts, and earn transparent commissions across up to thirteen generations of genuine commercial sales.',
     type: 'website',
   },
   twitter: {
     card: 'summary_large_image',
-    title: 'NairaScout — Share more, earn more.',
+    title: 'NairaScout — Share the opportunity',
     description:
       'Discover trusted products, share traceable product posts with your contacts, and earn transparent commissions across up to thirteen generations of genuine commercial sales.',
   },

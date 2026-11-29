@@ -205,7 +205,8 @@ export function LocationPickerSheet({
                 aria-hidden="true"
               />
               <input
-                type="search"
+                type="text"
+                inputMode="search"
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
                 placeholder="Search States or LGAs (e.g., Port Harcourt, Ikeja, Rivers)..."

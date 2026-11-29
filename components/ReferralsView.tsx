@@ -130,7 +130,8 @@ export default function ReferralsView({
             aria-hidden="true"
           />
           <input
-            type="search"
+            type="text"
+            inputMode="search"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
             placeholder="Search referral cards by product, scout, or event ID..."

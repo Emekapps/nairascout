@@ -11,7 +11,7 @@ import {
 } from '@/lib/constants/foundation-content';
 import type { NairaScoutSnapshot, SupportCase } from '@/lib/nairascout-store';
 import { ThemeToggle } from '../layout/ThemeToggle';
-import { VerifiedSellerFab } from '../seller/VerifiedSellerFab';
+import { SiteFooter } from '../layout/SiteFooter';
 
 interface SupportViewProps {
   initialSnapshot: NairaScoutSnapshot;
@@ -65,7 +65,7 @@ export default function SupportView({ initialSnapshot }: SupportViewProps) {
   };
 
   return (
-    <div className="min-h-screen bg-background text-foreground pb-28">
+    <div className="min-h-screen flex flex-col bg-background text-foreground">
       <header className="border-b border-border bg-card/85 backdrop-blur-md sticky top-0 z-30">
         <div className="max-w-4xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-4">
           <Link
@@ -94,7 +94,7 @@ export default function SupportView({ initialSnapshot }: SupportViewProps) {
         </div>
       </header>
 
-      <main className="max-w-4xl mx-auto px-4 sm:px-6 py-8 space-y-6">
+      <main className="flex-1 w-full max-w-4xl mx-auto px-4 sm:px-6 py-8 space-y-6">
         <div className="space-y-2">
           <div className="inline-flex items-center gap-2 text-xs font-semibold text-[#5C7C5D] dark:text-[#6E9470]">
             <LifeBuoy className="w-4 h-4" aria-hidden="true" />
@@ -240,10 +240,7 @@ export default function SupportView({ initialSnapshot }: SupportViewProps) {
         </div>
       </main>
 
-      <VerifiedSellerFab
-        authenticated={snapshot.authenticated}
-        activeScout={snapshot.activeScout}
-      />
+      <SiteFooter className="pb-6 md:pb-0" />
     </div>
   );
 }

@@ -17,14 +17,15 @@ import type {
   SellerPlanId,
 } from '@/lib/nairascout-store';
 import {
-  NAIRASCOUT_EARNINGS_DISCLAIMER,
-  NAIRASCOUT_TAGLINE,
-  NAIRASCOUT_VALUE_PROPOSITION,
-} from '@/lib/constants/foundation-content';
+  DEFAULT_MARKETPLACE_FILTERS,
+  countActiveMarketplaceFilters,
+  type MarketplaceFilterState,
+} from '@/lib/search-filters';
 import { NIGERIAN_STATES_SEED } from '@/lib/constants/nigeria-and-categories';
 import { createSupabaseBrowserClient } from '@/lib/supabase/client';
 import type { NavTab } from './HeaderNav';
 import { AppShell } from './layout/AppShell';
+import { SiteFooter } from './layout/SiteFooter';
 import MarketplaceView from './MarketplaceView';
 import ReferralsView from './ReferralsView';
 import NetworkView, { type NetworkSubTab } from './NetworkView';
@@ -35,14 +36,16 @@ import ReferProductModal from './ReferProductModal';
 import { ScoutSelectionPanel } from './referrals/ScoutSelectionPanel';
 import CreateListingWizard from './seller/CreateListingWizard';
 import { LocationPickerSheet } from './location/LocationPickerSheet';
+import { SearchFiltersSheet } from './marketplace/SearchFiltersSheet';
 
-// NS-UI-310: Support initialSearchQuery and initialCategory from URL params
+// NS-UI-310, NS-UI-343: Support initialSearchQuery, initialCategory, and initialFilters from URL params
 interface NairaScoutAppProps {
   initialSnapshot: NairaScoutSnapshot;
   initialRefEvent?: string | null;
   initialTab?: NavTab;
   initialSearchQuery?: string;
   initialCategory?: string;
+  initialFilters?: Partial<MarketplaceFilterState>;
 }
 
 export default function NairaScoutApp({
@@ -51,6 +54,7 @@ export default function NairaScoutApp({
   initialTab,
   initialSearchQuery = '',
   initialCategory = 'All',
+  initialFilters,
 }: NairaScoutAppProps) {
   const router = useRouter();
   const queryClient = useQueryClient();
@@ -61,6 +65,11 @@ export default function NairaScoutApp({
   const [globalSearchQuery, setGlobalSearchQuery] = useState(initialSearchQuery);
   const [locationFilter, setLocationFilter] = useState<string>('All');
   const [locationSheetOpen, setLocationSheetOpen] = useState(false);
+  const [filterSheetOpen, setFilterSheetOpen] = useState(false);
+  const [marketplaceFilters, setMarketplaceFilters] = useState<MarketplaceFilterState>({
+    ...DEFAULT_MARKETPLACE_FILTERS,
+    ...initialFilters,
+  });
   const [marketplaceCategoryFilter, setMarketplaceCategoryFilter] = useState<string>(initialCategory);
   const [networkSubTab, setNetworkSubTab] = useState<NetworkSubTab>('explorer');
   const [networkScoutSearch, setNetworkScoutSearch] = useState('');
@@ -376,55 +385,7 @@ export default function NairaScoutApp({
     </>
   );
 
-  const footer = (
-    <footer className="border-t border-border bg-card/70 pb-24 md:pb-0">
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 flex flex-col lg:flex-row items-start lg:items-center justify-between gap-4 text-xs text-muted-foreground">
-        <div className="space-y-1.5 max-w-2xl">
-          <p className="font-semibold text-foreground">
-            NairaScout… {NAIRASCOUT_TAGLINE}
-          </p>
-          <p className="leading-relaxed">{NAIRASCOUT_VALUE_PROPOSITION}</p>
-          <p className="text-[11px] opacity-90">{NAIRASCOUT_EARNINGS_DISCLAIMER}</p>
-        </div>
-        <div className="flex flex-wrap items-center gap-x-5 gap-y-2 shrink-0">
-          <Link
-            href="/guide?policy=programme-rules"
-            className="hover:text-foreground transition-colors"
-          >
-            Guide
-          </Link>
-          <button
-            type="button"
-            onClick={() => {
-              setNetworkSubTab('simulator');
-              setActiveTab('network');
-            }}
-            className="hover:text-foreground transition-colors cursor-pointer"
-          >
-            Commission Calculator
-          </button>
-          <Link
-            href="/guide?policy=payout-policy"
-            className="hover:text-foreground transition-colors"
-          >
-            Payout Policy
-          </Link>
-          <Link
-            href="/guide?policy=platform-boundaries"
-            className="hover:text-foreground transition-colors"
-          >
-            Platform Boundaries
-          </Link>
-          <Link href="/help" className="hover:text-foreground transition-colors">
-            Help Centre
-          </Link>
-          <Link href="/support" className="hover:text-foreground transition-colors">
-            Support
-          </Link>
-        </div>
-      </div>
-    </footer>
-  );
+  const activeFilterCount = countActiveMarketplaceFilters(marketplaceFilters);
 
   return (
     <>
@@ -445,16 +406,25 @@ export default function NairaScoutApp({
         onLogout={handleLogout}
         searchQuery={globalSearchQuery}
         selectedLocation={locationFilter}
+        activeFilterCount={activeFilterCount}
         onSearchChange={(q) => setGlobalSearchQuery(q)}
         onSearchSubmit={() => {
           setActiveTab('marketplace');
         }}
         onOpenLocationPicker={() => setLocationSheetOpen(true)}
+        onOpenFilters={() => setFilterSheetOpen(true)}
         onSelectSearchProduct={handleSelectSearchProduct}
         onSelectSearchCategory={handleSelectSearchCategory}
         onSelectSearchPerson={handleSelectSearchPerson}
         banners={banners}
-        footer={footer}
+        footer={
+          <SiteFooter
+            onOpenCalculator={() => {
+              setNetworkSubTab('simulator');
+              setActiveTab('network');
+            }}
+          />
+        }
       >
         <motion.div
           key={activeTab}
@@ -471,6 +441,8 @@ export default function NairaScoutApp({
               onExternalLocationChange={setLocationFilter}
               externalCategoryFilter={marketplaceCategoryFilter}
               onExternalCategoryChange={setMarketplaceCategoryFilter}
+              externalFilters={marketplaceFilters}
+              onExternalFiltersChange={setMarketplaceFilters}
               onStartDirectCheckout={(product) =>
                 setCheckoutSession({ product, referralEvent: null })
               }
@@ -604,6 +576,17 @@ export default function NairaScoutApp({
           setActiveTab('marketplace');
         }}
         onClose={() => setLocationSheetOpen(false)}
+      />
+
+      <SearchFiltersSheet
+        key={filterSheetOpen ? 'filters-open' : 'filters-closed'}
+        open={filterSheetOpen}
+        filters={marketplaceFilters}
+        onApplyFilters={(next) => {
+          setMarketplaceFilters(next);
+          setActiveTab('marketplace');
+        }}
+        onClose={() => setFilterSheetOpen(false)}
       />
     </>
   );

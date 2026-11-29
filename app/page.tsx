@@ -6,7 +6,7 @@ import NairaScoutApp from '@/components/NairaScoutApp';
 
 export const dynamic = 'force-dynamic';
 
-// NS-UI-310: Forward q and category searchParams into NairaScoutApp
+// NS-UI-310, NS-UI-343: Forward q, category, and Additional Search Filter params into NairaScoutApp
 interface HomePageProps {
   searchParams: Promise<{
     refEvent?: string;
@@ -14,6 +14,12 @@ interface HomePageProps {
     tab?: string;
     q?: string;
     category?: string;
+    commission?: string;
+    sold?: string;
+    forwarded?: string;
+    period?: string;
+    from?: string;
+    to?: string;
   }>;
 }
 
@@ -49,6 +55,14 @@ export default async function HomePage({ searchParams }: HomePageProps) {
       }
       initialSearchQuery={params.q ?? ''}
       initialCategory={params.category ?? 'All'}
+      initialFilters={{
+        commissionRange: (params.commission as never) || 'all',
+        soldRange: (params.sold as never) || 'all',
+        forwardedRange: (params.forwarded as never) || 'all',
+        period: (params.period as never) || 'all',
+        customFrom: params.from ?? '',
+        customTo: params.to ?? '',
+      }}
     />
   );
 }
