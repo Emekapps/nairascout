@@ -1,7 +1,7 @@
 'use client';
 
 import { useMemo, useState } from 'react';
-import { Eye, EyeOff, ShieldAlert, ShieldCheck } from 'lucide-react';
+import { MaterialIcon } from '@/components/ui/MaterialIcon';
 import {
   MAX_PASSWORD_LENGTH,
   MIN_PASSWORD_LENGTH,
@@ -91,9 +91,9 @@ export function PasswordStrengthInput({
           className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground cursor-pointer"
         >
           {showPassword ? (
-            <EyeOff className="w-4 h-4" aria-hidden="true" />
+            <MaterialIcon name="visibility_off" size={16} />
           ) : (
-            <Eye className="w-4 h-4" aria-hidden="true" />
+            <MaterialIcon name="visibility" size={16} />
           )}
         </button>
       </div>
@@ -110,9 +110,9 @@ export function PasswordStrengthInput({
           <div className="flex items-center justify-between gap-2 text-[11px]">
             <span className={`inline-flex items-center gap-1 font-semibold ${labelTone}`}>
               {assessment.valid ? (
-                <ShieldCheck className="w-3.5 h-3.5" aria-hidden="true" />
+                <MaterialIcon name="verified_user" size={14} />
               ) : (
-                <ShieldAlert className="w-3.5 h-3.5" aria-hidden="true" />
+                <MaterialIcon name="gpp_maybe" size={14} />
               )}
               {assessment.strengthLabel}
             </span>

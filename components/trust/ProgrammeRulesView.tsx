@@ -2,7 +2,7 @@
 
 import { useMemo, useState } from 'react';
 import Link from 'next/link';
-import { ArrowLeft, BookOpen, HelpCircle, Scale, ShieldCheck } from 'lucide-react';
+import { MaterialIcon } from '@/components/ui/MaterialIcon';
 import {
   NAIRASCOUT_ACCOUNTING_BOUNDARY,
   NAIRASCOUT_EARNINGS_DISCLAIMER,
@@ -51,7 +51,7 @@ export default function ProgrammeRulesView({
             href="/"
             className="inline-flex items-center gap-1.5 text-xs font-semibold text-muted-foreground hover:text-foreground transition-colors"
           >
-            <ArrowLeft className="w-4 h-4" aria-hidden="true" />
+            <MaterialIcon name="arrow_back" size="xs" />
             Back to Home
           </Link>
 
@@ -60,7 +60,7 @@ export default function ProgrammeRulesView({
               href="/help"
               className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-border bg-card text-xs font-semibold text-foreground hover:bg-muted transition-colors"
             >
-              <HelpCircle className="w-3.5 h-3.5 text-foreground" aria-hidden="true" />
+              <MaterialIcon name="help" size="xs" className="text-foreground" />
               Help Centre
             </Link>
             <ThemeToggle />
@@ -72,7 +72,7 @@ export default function ProgrammeRulesView({
         {/* NS-UI-332: Unwrapped Program Guide heading directly on page canvas */}
         <div className="space-y-2.5">
           <div className="inline-flex items-center gap-2 text-xs font-semibold text-[#5C7C5D] dark:text-[#6E9470]">
-            <Scale className="w-4 h-4" aria-hidden="true" />
+            <MaterialIcon name="balance" size="xs" />
             <span>Official Governance &amp; Commercial Standards</span>
           </div>
           <h1 className="font-sans text-2xl sm:text-3xl font-bold tracking-tight text-foreground">
@@ -119,7 +119,7 @@ export default function ProgrammeRulesView({
           <article className="bg-card border border-border rounded-2xl p-6 sm:p-8 space-y-5">
             <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border pb-4 text-xs text-muted-foreground">
               <div className="flex items-center gap-2">
-                <BookOpen className="w-4 h-4 text-foreground" aria-hidden="true" />
+                <MaterialIcon name="menu_book" size="xs" className="text-foreground" />
                 <span className="font-sans font-semibold text-foreground">
                   {activePolicy.title}
                 </span>
@@ -147,7 +147,7 @@ export default function ProgrammeRulesView({
         <section className="grid grid-cols-1 md:grid-cols-2 gap-4">
           <div className="bg-card border border-border rounded-2xl p-5 space-y-2">
             <div className="flex items-center gap-2 text-xs font-semibold text-foreground">
-              <ShieldCheck className="w-4 h-4 text-success" aria-hidden="true" />
+              <MaterialIcon name="verified_user" size="xs" className="text-success" />
               <span>Platform Accounting Boundary</span>
             </div>
             <p className="text-xs text-muted-foreground leading-relaxed">
@@ -157,7 +157,7 @@ export default function ProgrammeRulesView({
 
           <div className="bg-card border border-border rounded-2xl p-5 space-y-2">
             <div className="flex items-center gap-2 text-xs font-semibold text-foreground">
-              <Scale className="w-4 h-4 text-foreground" aria-hidden="true" />
+              <MaterialIcon name="balance" size="xs" className="text-foreground" />
               <span>Earnings Non-Guarantee Disclosure</span>
             </div>
             <p className="text-xs text-muted-foreground leading-relaxed">

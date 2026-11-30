@@ -3,7 +3,7 @@
 // NS-UI-341: Draggable Bottom Sheet for Browsing & Filtering Nigerian States AND Local Government Areas (LGAs)
 import { useMemo, useState } from 'react';
 import { AnimatePresence, motion, useDragControls, type PanInfo } from 'motion/react';
-import { Check, ChevronDown, Clock, MapPin, Search, X } from 'lucide-react';
+import { MaterialIcon } from '@/components/ui/MaterialIcon';
 import type { NigerianLgaDTO } from '@/lib/nairascout-store';
 import { NIGERIAN_LGAS_SEED, NIGERIAN_STATES_SEED } from '@/lib/constants/nigeria-and-categories';
 
@@ -183,7 +183,7 @@ export function LocationPickerSheet({
             {/* Header */}
             <div className="flex items-center justify-between gap-3 pb-3 border-b border-border shrink-0">
               <div className="flex items-center gap-2">
-                <MapPin className="w-4 h-4 text-foreground" aria-hidden="true" />
+                <MaterialIcon name="location_on" size="sm" className="text-foreground" />
                 <h2 className="font-sans text-base font-bold text-foreground">
                   Select State or LGA
                 </h2>
@@ -194,15 +194,16 @@ export function LocationPickerSheet({
                 aria-label="Close location picker"
                 className="p-2 -mr-1 rounded-lg text-muted-foreground hover:text-foreground hover:bg-muted cursor-pointer"
               >
-                <X className="w-5 h-5" />
+                <MaterialIcon name="close" size="sm" />
               </button>
             </div>
 
             {/* Smart State + LGA Search Input */}
             <div className="relative mt-3.5 shrink-0">
-              <Search
-                className="w-4 h-4 text-muted-foreground absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none"
-                aria-hidden="true"
+              <MaterialIcon
+                name="search"
+                size="xs"
+                className="text-muted-foreground absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none"
               />
               <input
                 type="text"
@@ -220,7 +221,7 @@ export function LocationPickerSheet({
                   aria-label="Clear location search"
                   className="absolute right-2.5 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground cursor-pointer"
                 >
-                  <X className="w-3.5 h-3.5" />
+                  <MaterialIcon name="close" size="xs" />
                 </button>
               )}
             </div>
@@ -230,7 +231,7 @@ export function LocationPickerSheet({
               {filteredRecent.length > 0 && (
                 <div className="space-y-2">
                   <div className="flex items-center gap-1.5 text-[11px] font-sans font-semibold uppercase tracking-wider text-muted-foreground px-1">
-                    <Clock className="w-3 h-3" aria-hidden="true" />
+                    <MaterialIcon name="schedule" size="xs" />
                     <span>Recent Locations</span>
                   </div>
                   <div className="flex flex-wrap gap-2">
@@ -247,7 +248,7 @@ export function LocationPickerSheet({
                               : 'bg-secondary text-secondary-foreground border-border hover:bg-muted'
                           }`}
                         >
-                          <MapPin className="w-3 h-3 shrink-0" aria-hidden="true" />
+                          <MaterialIcon name="location_on" size="xs" className="shrink-0" />
                           <span>{locName}</span>
                         </button>
                       );
@@ -278,7 +279,7 @@ export function LocationPickerSheet({
                           <strong>{item.lgaName}</strong>, {item.stateName}
                         </span>
                         {active && (
-                          <Check className="w-4 h-4 text-success shrink-0" aria-hidden="true" />
+                          <MaterialIcon name="check" size="xs" className="text-success shrink-0" />
                         )}
                       </button>
                     );
@@ -303,7 +304,7 @@ export function LocationPickerSheet({
                   >
                     <span>All Locations</span>
                     {selectedLocation === 'All' && (
-                      <Check className="w-4 h-4 text-success shrink-0" aria-hidden="true" />
+                      <MaterialIcon name="check" size="xs" className="text-success shrink-0" />
                     )}
                   </button>
                 )}
@@ -331,7 +332,7 @@ export function LocationPickerSheet({
                           >
                             <span>{stateName}</span>
                             {active && (
-                              <Check className="w-4 h-4 text-success shrink-0" aria-hidden="true" />
+                              <MaterialIcon name="check" size="xs" className="text-success shrink-0" />
                             )}
                           </button>
 
@@ -346,11 +347,12 @@ export function LocationPickerSheet({
                               className="inline-flex items-center gap-1 px-2.5 py-2 rounded-xl border border-border bg-background hover:bg-muted text-[11px] font-semibold text-muted-foreground hover:text-foreground shrink-0 cursor-pointer"
                             >
                               <span>{stateLgas.length} LGAs</span>
-                              <ChevronDown
-                                className={`w-3.5 h-3.5 transition-transform ${
+                              <MaterialIcon
+                                name="keyboard_arrow_down"
+                                size="xs"
+                                className={`transition-transform ${
                                   isExpanded ? 'rotate-180' : ''
                                 }`}
-                                aria-hidden="true"
                               />
                             </button>
                           )}

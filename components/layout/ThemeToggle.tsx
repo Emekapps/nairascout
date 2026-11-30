@@ -3,7 +3,7 @@
 // NS-UI-310 & NS-UI-314: Light Mode (Yellow Sun #EAB308) / Dark Mode (Silver Moon #CBD5E1) Theme Toggle
 import { useSyncExternalStore } from 'react';
 import { useTheme } from 'next-themes';
-import { Moon, Sun } from 'lucide-react';
+import { MaterialIcon } from '@/components/ui/MaterialIcon';
 
 const subscribe = () => () => {};
 
@@ -27,12 +27,12 @@ export function ThemeToggle({ showLabel = false }: { showLabel?: boolean }) {
     >
       {mounted ? (
         isDark ? (
-          <Sun className="w-4 h-4 text-[#EAB308] fill-[#EAB308]/20" aria-hidden="true" />
+          <MaterialIcon name="light_mode" size="xs" className="text-[#EAB308]" />
         ) : (
-          <Moon className="w-4 h-4 text-[#CBD5E1] fill-[#CBD5E1]/25" aria-hidden="true" />
+          <MaterialIcon name="dark_mode" size="xs" className="text-[#CBD5E1]" />
         )
       ) : (
-        <Sun className="w-4 h-4 text-[#EAB308] fill-[#EAB308]/20" aria-hidden="true" />
+        <MaterialIcon name="light_mode" size="xs" className="text-[#EAB308]" />
       )}
       {showLabel && (
         <span className="text-xs font-semibold whitespace-nowrap">

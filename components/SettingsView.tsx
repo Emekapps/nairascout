@@ -4,23 +4,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import {
-  AlertTriangle,
-  ArrowLeft,
-  Bell,
-  Camera,
-  CheckCircle2,
-  Clock,
-  KeyRound,
-  Loader2,
-  Lock,
-  LogOut,
-  Mail,
-  QrCode,
-  ShieldCheck,
-  Smartphone,
-  Trash2,
-} from 'lucide-react';
+import { MaterialIcon } from '@/components/ui/MaterialIcon';
 import {
   formatRemainingCooldown,
   REAUTH_WINDOW_MS,
@@ -323,7 +307,7 @@ export default function SettingsView({ initialSnapshot, initialTab }: SettingsVi
       <div className="min-h-screen flex flex-col bg-background text-foreground">
         <div className="flex-1 flex items-center justify-center p-6">
           <div className="bg-card border border-border rounded-2xl max-w-md w-full p-8 text-center space-y-4">
-            <Lock className="w-8 h-8 text-foreground mx-auto" aria-hidden="true" />
+            <MaterialIcon name="lock" size="xl" className="text-foreground mx-auto" />
             <h1 className="font-sans text-2xl font-bold text-foreground">
               Sign In to Access Account Settings
             </h1>
@@ -646,7 +630,7 @@ export default function SettingsView({ initialSnapshot, initialTab }: SettingsVi
             href="/"
             className="inline-flex items-center gap-1.5 text-xs font-semibold text-foreground hover:text-muted-foreground"
           >
-            <ArrowLeft className="w-4 h-4" aria-hidden="true" />
+            <MaterialIcon name="arrow_back" size={16} />
             Back to Home
           </Link>
           <div className="flex items-center gap-2">
@@ -659,7 +643,7 @@ export default function SettingsView({ initialSnapshot, initialTab }: SettingsVi
               }
               className="relative inline-flex items-center justify-center w-10 h-10 rounded-lg border border-border bg-card text-foreground hover:bg-muted/70 transition-colors"
             >
-              <Bell className="w-4 h-4" aria-hidden="true" />
+              <MaterialIcon name="notifications" size={16} />
               {unreadNotificationsCount > 0 && (
                 <span
                   aria-hidden="true"
@@ -686,9 +670,10 @@ export default function SettingsView({ initialSnapshot, initialTab }: SettingsVi
                 <span>Account Status:</span>
                 <span className="inline-flex items-center gap-1.5 font-sans font-semibold text-foreground">
                   {scout.accountStatus === 'ACTIVE' && (
-                    <CheckCircle2
-                      className="h-4 w-4 text-[#5C7C5D] dark:text-[#6E9470] shrink-0"
-                      aria-hidden="true"
+                    <MaterialIcon
+                      name="check_circle"
+                      size={16}
+                      className="text-[#5C7C5D] dark:text-[#6E9470] shrink-0"
                     />
                   )}
                   <span>{scout.accountStatus}</span>
@@ -818,9 +803,9 @@ export default function SettingsView({ initialSnapshot, initialTab }: SettingsVi
                       className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-primary-foreground bg-primary border border-primary-border rounded-xl hover:bg-primary/90 disabled:opacity-50 cursor-pointer"
                     >
                       {avatarBusy ? (
-                        <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
+                        <MaterialIcon name="progress_activity" size={14} className="animate-spin" />
                       ) : (
-                        <Camera className="w-3.5 h-3.5" aria-hidden="true" />
+                        <MaterialIcon name="photo_camera" size={14} />
                       )}
                       {avatarBusy
                         ? 'Uploading...'
@@ -964,9 +949,10 @@ export default function SettingsView({ initialSnapshot, initialTab }: SettingsVi
                       }`}
                     >
                       {active && (
-                        <CheckCircle2
-                          className="w-4 h-4 text-[#5C7C5D] dark:text-[#6E9470] mb-1 shrink-0"
-                          aria-hidden="true"
+                        <MaterialIcon
+                          name="check_circle"
+                          size={16}
+                          className="text-[#5C7C5D] dark:text-[#6E9470] mb-1 shrink-0"
                         />
                       )}
                       <span className="font-sans text-[11px] leading-tight line-clamp-2">
@@ -1092,9 +1078,10 @@ export default function SettingsView({ initialSnapshot, initialTab }: SettingsVi
                           </p>
                         </div>
                         {selected && (
-                          <CheckCircle2
-                            className="w-4 h-4 text-[#5C7C5D] dark:text-[#6E9470] shrink-0 mt-0.5"
-                            aria-hidden="true"
+                          <MaterialIcon
+                            name="check_circle"
+                            size={16}
+                            className="text-[#5C7C5D] dark:text-[#6E9470] shrink-0 mt-0.5"
                           />
                         )}
                       </button>
@@ -1156,9 +1143,10 @@ export default function SettingsView({ initialSnapshot, initialTab }: SettingsVi
                           </p>
                         </div>
                         {selected && (
-                          <CheckCircle2
-                            className="w-4 h-4 text-[#5C7C5D] dark:text-[#6E9470] shrink-0 mt-0.5"
-                            aria-hidden="true"
+                          <MaterialIcon
+                            name="check_circle"
+                            size={16}
+                            className="text-[#5C7C5D] dark:text-[#6E9470] shrink-0 mt-0.5"
                           />
                         )}
                       </button>
@@ -1243,7 +1231,7 @@ export default function SettingsView({ initialSnapshot, initialTab }: SettingsVi
                 className="bg-card border border-border rounded-2xl p-6 space-y-4"
               >
                 <div className="flex items-center gap-2">
-                  <Mail className="w-4 h-4 text-foreground" aria-hidden="true" />
+                  <MaterialIcon name="mail" size={16} className="text-foreground" />
                   <h2 className="font-sans text-lg font-bold text-foreground">
                     Email Address &amp; Verification
                   </h2>
@@ -1361,7 +1349,7 @@ export default function SettingsView({ initialSnapshot, initialTab }: SettingsVi
                 className="bg-card border border-border rounded-2xl p-6 space-y-4"
               >
                 <div className="flex items-center gap-2">
-                  <KeyRound className="w-4 h-4 text-foreground" aria-hidden="true" />
+                  <MaterialIcon name="key" size={16} className="text-foreground" />
                   <h2 className="font-sans text-lg font-bold text-foreground">Change Password</h2>
                 </div>
 
@@ -1408,7 +1396,7 @@ export default function SettingsView({ initialSnapshot, initialTab }: SettingsVi
               <div className="bg-card border border-border rounded-2xl p-6 space-y-4">
                 <div className="flex items-center justify-between gap-2">
                   <div className="flex items-center gap-2">
-                    <Smartphone className="w-4 h-4 text-success" aria-hidden="true" />
+                    <MaterialIcon name="smartphone" size={16} className="text-success" />
                     <h3 className="font-sans text-lg font-bold text-foreground">
                       Two-Factor Authentication (TOTP)
                     </h3>
@@ -1591,7 +1579,7 @@ export default function SettingsView({ initialSnapshot, initialTab }: SettingsVi
                     }}
                     className="inline-flex items-center gap-1.5 px-4 py-2.5 text-xs font-semibold text-primary-foreground bg-primary border border-primary-border rounded-xl hover:bg-primary/90 cursor-pointer"
                   >
-                    <QrCode className="w-3.5 h-3.5" aria-hidden="true" />
+                    <MaterialIcon name="qr_code_2" size={14} />
                     Enable Authenticator App (TOTP)
                   </button>
                 )}
@@ -1600,7 +1588,7 @@ export default function SettingsView({ initialSnapshot, initialTab }: SettingsVi
               {/* Active Sessions & Devices (NS-AUT-004) */}
               <div className="bg-card border border-border rounded-2xl p-6 space-y-4">
                 <div className="flex items-center gap-2">
-                  <LogOut className="w-4 h-4 text-foreground" aria-hidden="true" />
+                  <MaterialIcon name="logout" size={16} className="text-foreground" />
                   <h3 className="font-sans text-lg font-bold text-foreground">
                     Sessions &amp; Active Devices
                   </h3>
@@ -1636,7 +1624,7 @@ export default function SettingsView({ initialSnapshot, initialTab }: SettingsVi
                   }}
                   className="inline-flex items-center gap-1.5 px-4 py-2.5 text-xs font-semibold border border-border rounded-xl bg-background text-foreground hover:bg-muted cursor-pointer"
                 >
-                  <LogOut className="w-3.5 h-3.5" aria-hidden="true" />
+                  <MaterialIcon name="logout" size={14} />
                   Sign out of all other devices
                 </button>
               </div>
@@ -1701,7 +1689,7 @@ export default function SettingsView({ initialSnapshot, initialTab }: SettingsVi
               {verifCat === 'PAYOUT_BANK' &&
                 formatRemainingCooldown(scout.withdrawalCooldownUntil) && (
                   <div className="p-3 rounded-xl bg-amber-500/10 border border-amber-500/30 text-xs text-amber-800 dark:text-amber-200 flex items-start gap-2">
-                    <Clock className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" />
+                    <MaterialIcon name="schedule" size={16} className="shrink-0 mt-0.5" />
                     <span>
                       24-hour cooling-off lock active after account recovery. Payout bank edits
                       resume in {formatRemainingCooldown(scout.withdrawalCooldownUntil)}.
@@ -1758,9 +1746,10 @@ export default function SettingsView({ initialSnapshot, initialTab }: SettingsVi
                           </p>
                         </div>
                         {selected && (
-                          <CheckCircle2
-                            className="w-4 h-4 text-[#5C7C5D] dark:text-[#6E9470] shrink-0 mt-0.5"
-                            aria-hidden="true"
+                          <MaterialIcon
+                            name="check_circle"
+                            size={16}
+                            className="text-[#5C7C5D] dark:text-[#6E9470] shrink-0 mt-0.5"
                           />
                         )}
                       </button>
@@ -1822,7 +1811,7 @@ export default function SettingsView({ initialSnapshot, initialTab }: SettingsVi
 
             <div className="bg-card border border-border rounded-2xl p-6 space-y-4">
               <div className="flex items-center gap-2">
-                <ShieldCheck className="w-4 h-4 text-success" aria-hidden="true" />
+                <MaterialIcon name="verified_user" size={16} className="text-success" />
                 <h2 className="font-sans text-lg font-bold text-foreground">
                   Verification Records
                 </h2>
@@ -1987,7 +1976,7 @@ export default function SettingsView({ initialSnapshot, initialTab }: SettingsVi
             <div className="flex flex-col items-start gap-4">
               <div className="space-y-1.5">
                 <div className="flex items-center gap-2">
-                  <AlertTriangle className="w-5 h-5 text-destructive shrink-0" aria-hidden="true" />
+                  <MaterialIcon name="warning" size="sm" className="text-destructive shrink-0" />
                   <h2 className="font-sans text-base sm:text-xl font-bold text-foreground">
                     Account &amp; Seller Closure
                   </h2>
@@ -2083,13 +2072,13 @@ export default function SettingsView({ initialSnapshot, initialTab }: SettingsVi
                 disabled={busy || confirmText.trim().toUpperCase() !== 'CLOSE MY ACCOUNT'}
                 className="inline-flex items-center gap-2 px-5 py-2.5 text-xs font-semibold text-destructive-foreground bg-destructive rounded-xl hover:bg-destructive/90 disabled:opacity-45 cursor-pointer"
               >
-                <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                <MaterialIcon name="delete" size={14} />
                 {busy ? 'Closing Account...' : 'Close Full Account & Preserve Ledger'}
               </button>
             </form>
 
             <div className="flex items-center gap-2 text-xs text-muted-foreground pt-2 border-t border-border">
-              <CheckCircle2 className="w-4 h-4 text-success shrink-0" aria-hidden="true" />
+              <MaterialIcon name="check_circle" size={16} className="text-success shrink-0" />
               <span>
                 Ineligible/closed accounts keep their fixed ancestry slot while earning ₦0.00 on
                 subsequent transactions.

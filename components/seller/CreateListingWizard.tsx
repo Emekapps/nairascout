@@ -4,22 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { AnimatePresence, motion } from 'motion/react';
-import {
-  ArrowLeft,
-  ArrowRight,
-  CheckCircle2,
-  ChevronDown,
-  ImagePlus,
-  Loader2,
-  Lock,
-  Plus,
-  Send,
-  ShieldAlert,
-  Trash2,
-  Upload,
-  Video,
-  X,
-} from 'lucide-react';
+import { MaterialIcon } from '@/components/ui/MaterialIcon';
 import type {
   ActiveScoutDTO,
   ListingCategoryDTO,
@@ -264,7 +249,7 @@ export default function CreateListingWizard({
     return (
       <div className="min-h-screen bg-background text-foreground flex items-center justify-center p-6">
         <div className="bg-card border border-border rounded-2xl max-w-md w-full p-8 text-center space-y-4">
-          <Lock className="w-8 h-8 text-foreground mx-auto" aria-hidden="true" />
+          <MaterialIcon name="lock" size="xl" className="text-foreground mx-auto" />
           <h1 className="font-sans text-2xl font-bold text-foreground">
             Sign In to Create a Product Listing
           </h1>
@@ -300,7 +285,7 @@ export default function CreateListingWizard({
     return (
       <div className="min-h-screen bg-background text-foreground flex items-center justify-center p-6">
         <div className="bg-card border border-border rounded-2xl max-w-md w-full p-8 text-center space-y-4">
-          <Lock className="w-8 h-8 text-foreground mx-auto" aria-hidden="true" />
+          <MaterialIcon name="lock" size="xl" className="text-foreground mx-auto" />
           <h1 className="font-sans text-2xl font-bold text-foreground">
             Seller Capabilities Required
           </h1>
@@ -311,7 +296,7 @@ export default function CreateListingWizard({
             href="/seller/setup"
             className="inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold text-primary-foreground bg-primary border border-primary-border rounded-xl"
           >
-            <ArrowLeft className="w-3.5 h-3.5" aria-hidden="true" />
+            <MaterialIcon name="arrow_back" size={14} />
             Open Seller Setup
           </Link>
         </div>
@@ -728,9 +713,10 @@ export default function CreateListingWizard({
                       </option>
                     ))}
                   </select>
-                  <ChevronDown
-                    className="w-4 h-4 text-muted-foreground pointer-events-none absolute right-3.5 top-1/2 -translate-y-1/2"
-                    aria-hidden="true"
+                  <MaterialIcon
+                    name="keyboard_arrow_down"
+                    size={16}
+                    className="text-muted-foreground pointer-events-none absolute right-3.5 top-1/2 -translate-y-1/2"
                   />
                 </div>
                 <p className="mt-1.5 text-[11px] text-muted-foreground">
@@ -896,9 +882,9 @@ export default function CreateListingWizard({
                   className="w-full py-5 px-4 border-2 border-dashed border-border rounded-2xl bg-muted/30 hover:bg-muted/60 transition-colors flex flex-col items-center justify-center gap-2 text-center disabled:opacity-50 cursor-pointer"
                 >
                   {uploadingImages ? (
-                    <Loader2 className="w-6 h-6 animate-spin text-foreground" aria-hidden="true" />
+                    <MaterialIcon name="progress_activity" size="md" className="animate-spin text-foreground" />
                   ) : (
-                    <ImagePlus className="w-6 h-6 text-foreground" aria-hidden="true" />
+                    <MaterialIcon name="add_photo_alternate" size="md" className="text-foreground" />
                   )}
                   <span className="text-xs font-semibold text-foreground">
                     {uploadingImages
@@ -944,7 +930,7 @@ export default function CreateListingWizard({
                           aria-label={`Remove image ${idx + 1}`}
                           className="absolute top-1.5 right-1.5 w-6 h-6 rounded-full bg-black/75 text-white hover:bg-destructive flex items-center justify-center cursor-pointer"
                         >
-                          <X className="w-3.5 h-3.5" aria-hidden="true" />
+                          <MaterialIcon name="close" size={14} />
                         </button>
                       </div>
                     ))}
@@ -968,7 +954,7 @@ export default function CreateListingWizard({
                           aria-label={`Remove queued image ${idx + 1}`}
                           className="absolute top-1.5 right-1.5 w-6 h-6 rounded-full bg-black/75 text-white hover:bg-destructive flex items-center justify-center cursor-pointer"
                         >
-                          <X className="w-3.5 h-3.5" aria-hidden="true" />
+                          <MaterialIcon name="close" size={14} />
                         </button>
                       </div>
                     ))}
@@ -980,7 +966,7 @@ export default function CreateListingWizard({
               <div className="pt-5 border-t border-border space-y-3">
                 <div className="flex items-center justify-between gap-2">
                   <div className="flex items-center gap-2">
-                    <Video className="w-4 h-4 text-foreground" aria-hidden="true" />
+                    <MaterialIcon name="videocam" size={16} className="text-foreground" />
                     <h2 className="font-sans text-base font-bold text-foreground">
                       Product Videos (Links or Clip Upload)
                     </h2>
@@ -1040,7 +1026,7 @@ export default function CreateListingWizard({
                               aria-label={`Remove video ${idx + 1}`}
                               className="p-2 text-muted-foreground hover:text-destructive border border-border rounded-xl cursor-pointer"
                             >
-                              <Trash2 className="w-4 h-4" aria-hidden="true" />
+                              <MaterialIcon name="delete" size={16} />
                             </button>
                           </div>
                           {val.trim() && (
@@ -1051,7 +1037,7 @@ export default function CreateListingWizard({
                             >
                               {parsed ? (
                                 <>
-                                  <CheckCircle2 className="w-3 h-3" aria-hidden="true" />
+                                  <MaterialIcon name="check_circle" size={12} />
                                   {isUploadUrl
                                     ? 'Uploaded product video clip ready'
                                     : `Valid ${parsed.platform} video link`}
@@ -1072,7 +1058,7 @@ export default function CreateListingWizard({
                           onClick={handleAddVideoField}
                           className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold border border-border bg-background hover:bg-muted rounded-xl text-foreground cursor-pointer"
                         >
-                          <Plus className="w-3.5 h-3.5" aria-hidden="true" />
+                          <MaterialIcon name="add" size={14} />
                           Add Video Link ({videoInputs.length}/{maxVideosAllowed})
                         </button>
                         {isActiveSellerProfile && (
@@ -1083,9 +1069,9 @@ export default function CreateListingWizard({
                             className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold border border-border bg-background hover:bg-muted rounded-xl text-foreground cursor-pointer disabled:opacity-50"
                           >
                             {uploadingVideo ? (
-                              <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
+                              <MaterialIcon name="progress_activity" size={14} className="animate-spin" />
                             ) : (
-                              <Upload className="w-3.5 h-3.5" aria-hidden="true" />
+                              <MaterialIcon name="upload" size={14} />
                             )}
                             Upload Clip
                           </button>
@@ -1098,7 +1084,7 @@ export default function CreateListingWizard({
 
               {isActiveSellerProfile && !isVerifiedActiveSeller && (
                 <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 px-4 py-3 text-xs text-amber-900 dark:text-amber-200 flex items-start gap-2">
-                  <ShieldAlert className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" />
+                  <MaterialIcon name="gpp_maybe" size={16} className="shrink-0 mt-0.5" />
                   <span>
                     <strong>Verification Required to Publish:</strong> You can save drafts now, and{' '}
                     <strong>Publish</strong> activates as soon as Seller KYC verification is{' '}
@@ -1119,7 +1105,7 @@ export default function CreateListingWizard({
               onClick={() => goToStep((step - 1) as 1 | 2 | 3 | 4)}
               className="inline-flex items-center gap-1.5 px-4 py-2.5 text-xs font-semibold border border-border bg-background hover:bg-muted text-foreground rounded-xl cursor-pointer"
             >
-              <ArrowLeft className="w-3.5 h-3.5" aria-hidden="true" />
+              <MaterialIcon name="arrow_back" size={14} />
               Back
             </button>
           ) : mode === 'modal' && onClose ? (
@@ -1146,7 +1132,7 @@ export default function CreateListingWizard({
               className="inline-flex items-center gap-1.5 px-5 py-2.5 text-xs font-semibold text-white bg-[#2E5339] hover:bg-[#23412C] dark:bg-[#3A6B49] dark:hover:bg-[#305A3D] rounded-xl cursor-pointer"
             >
               Next
-              <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
+              <MaterialIcon name="arrow_forward" size={14} />
             </button>
           ) : !isActiveSellerProfile ? (
             <button
@@ -1155,7 +1141,7 @@ export default function CreateListingWizard({
               className="inline-flex items-center gap-1.5 px-5 py-2.5 text-xs font-semibold text-white bg-[#2E5339] hover:bg-[#23412C] dark:bg-[#3A6B49] dark:hover:bg-[#305A3D] rounded-xl cursor-pointer"
             >
               {authenticated ? 'Continue to Seller Setup' : 'Sign In to Save & Publish'}
-              <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
+              <MaterialIcon name="arrow_forward" size={14} />
             </button>
           ) : (
             <div className="flex flex-wrap items-center gap-2.5">
@@ -1167,7 +1153,7 @@ export default function CreateListingWizard({
               >
                 {submittingAction === 'draft' ? (
                   <>
-                    <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
+                    <MaterialIcon name="progress_activity" size={14} className="animate-spin" />
                     Saving Draft...
                   </>
                 ) : (
@@ -1193,12 +1179,12 @@ export default function CreateListingWizard({
               >
                 {submittingAction === 'publish' ? (
                   <>
-                    <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
+                    <MaterialIcon name="progress_activity" size={14} className="animate-spin" />
                     Publishing...
                   </>
                 ) : (
                   <>
-                    <Send className="w-3.5 h-3.5" aria-hidden="true" />
+                    <MaterialIcon name="send" size={14} />
                     Publish
                   </>
                 )}
@@ -1237,7 +1223,7 @@ export default function CreateListingWizard({
               aria-label="Close listing modal"
               className="p-1.5 rounded-lg text-muted-foreground hover:text-foreground hover:bg-muted cursor-pointer"
             >
-              <X className="w-5 h-5" aria-hidden="true" />
+              <MaterialIcon name="close" size="sm" />
             </button>
           </div>
           <div className="flex-1 overflow-y-auto p-4 sm:p-6">{wizardBody}</div>
@@ -1255,7 +1241,7 @@ export default function CreateListingWizard({
               href="/seller/hub"
               className="inline-flex items-center gap-1.5 text-xs font-semibold text-muted-foreground hover:text-foreground transition-colors"
             >
-              <ArrowLeft className="w-4 h-4" aria-hidden="true" />
+              <MaterialIcon name="arrow_back" size={16} />
               Back to Seller Hub
             </Link>
           </div>

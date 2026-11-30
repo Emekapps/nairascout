@@ -5,25 +5,7 @@ import { useState } from 'react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { AnimatePresence, motion, useDragControls, type PanInfo } from 'motion/react';
-import {
-  Calculator,
-  ChevronRight,
-  GitBranch,
-  Home,
-  Inbox,
-  LogIn,
-  LogOut,
-  Package,
-  ReceiptText,
-  Send,
-  Settings,
-  Shield,
-  Store,
-  User,
-  Users,
-  Wallet,
-  X,
-} from 'lucide-react';
+import { MaterialIcon } from '@/components/ui/MaterialIcon';
 import type { ActiveScoutDTO } from '@/lib/nairascout-store';
 import { formatWholeNaira } from '@/lib/commission-engine';
 import type { NavTab } from '@/components/HeaderNav';
@@ -91,7 +73,7 @@ export function MobileBottomNav({
         className="md:hidden fixed left-3 bottom-3 z-40 h-[74px] w-[calc(100%-84px)] max-w-[360px] rounded-full border border-border bg-card/95 backdrop-blur-md shadow-lg px-2"
       >
         <div className="grid grid-cols-4 h-full items-center justify-items-center">
-          {/* 1. Home (44x44 icon, 74x58 tappable area, no label) */}
+          {/* 1. Home (28px icon inside 44x44 wrapper, 74x58 tappable area, no label) */}
           <button
             type="button"
             onClick={handleGoHome}
@@ -102,10 +84,12 @@ export function MobileBottomNav({
                 : 'text-muted-foreground hover:text-foreground'
             }`}
           >
-            <Home className="w-[44px] h-[44px] p-2" aria-hidden="true" />
+            <span className="w-[44px] h-[44px] inline-flex items-center justify-center">
+              <MaterialIcon name="home" size="lg" />
+            </span>
           </button>
 
-          {/* 2. Inbox (between Home & Accounts, 44x44 icon, 74x58 tappable area, no label) */}
+          {/* 2. Inbox (between Home & Accounts, 28px icon inside 44x44 wrapper, 74x58 tappable area, no label) */}
           <Link
             href="/referrals/inbox"
             onClick={() => setAccountSheetOpen(false)}
@@ -117,7 +101,7 @@ export function MobileBottomNav({
             }`}
           >
             <span className="relative inline-flex items-center justify-center w-[44px] h-[44px]">
-              <Inbox className="w-[44px] h-[44px] p-2" aria-hidden="true" />
+              <MaterialIcon name="inbox" size="lg" />
               {inboxCount > 0 && (
                 <span
                   aria-hidden="true"
@@ -129,7 +113,7 @@ export function MobileBottomNav({
             </span>
           </Link>
 
-          {/* 3. Wallet (between Inbox & Accounts, 44x44 icon, 74x58 tappable area, no label) */}
+          {/* 3. Wallet (between Inbox & Accounts, 28px icon inside 44x44 wrapper, 74x58 tappable area, no label) */}
           <Link
             href="/wallet"
             onClick={() => setAccountSheetOpen(false)}
@@ -143,7 +127,7 @@ export function MobileBottomNav({
             }`}
           >
             <span className="relative inline-flex items-center justify-center w-[44px] h-[44px]">
-              <Wallet className="w-[44px] h-[44px] p-2" aria-hidden="true" />
+              <MaterialIcon name="account_balance_wallet" size="lg" />
               {unreadWalletCount > 0 && (
                 <span
                   aria-hidden="true"
@@ -188,7 +172,7 @@ export function MobileBottomNav({
                       : 'border-border'
                   }`}
                 >
-                  <User className="w-5 h-5 text-muted-foreground" aria-hidden="true" />
+                  <MaterialIcon name="person" size="md" className="text-muted-foreground" />
                 </span>
               )}
             </span>
@@ -286,7 +270,7 @@ export function MobileBottomNav({
                   aria-label="Close account sheet"
                   className="p-2 -mr-1 -mt-1 text-muted-foreground hover:text-foreground cursor-pointer shrink-0"
                 >
-                  <X className="w-5 h-5" />
+                  <MaterialIcon name="close" size="sm" />
                 </button>
               </div>
 
@@ -299,10 +283,10 @@ export function MobileBottomNav({
                   className="w-full flex items-center justify-between gap-3 px-3.5 py-3 rounded-xl hover:bg-muted text-sm font-medium text-foreground"
                 >
                   <span className="flex items-center gap-3">
-                    <Settings className="w-4 h-4 text-muted-foreground" aria-hidden="true" />
+                    <MaterialIcon name="settings" size="sm" className="text-muted-foreground" />
                     Settings
                   </span>
-                  <ChevronRight className="w-4 h-4 text-muted-foreground" aria-hidden="true" />
+                  <MaterialIcon name="chevron_right" size="xs" className="text-muted-foreground" />
                 </Link>
 
                 {/* Seller Setup (when NOT yet Verified Seller) */}
@@ -313,10 +297,14 @@ export function MobileBottomNav({
                     className="w-full flex items-center justify-between gap-3 px-3.5 py-3 rounded-xl bg-[#F2F6F2] dark:bg-[#1F2E24] border border-[#5C7C5D]/30 text-sm font-semibold text-foreground"
                   >
                     <span className="flex items-center gap-3">
-                      <Store className="w-4 h-4 text-[#2E5339] dark:text-[#6E9470]" aria-hidden="true" />
+                      <MaterialIcon
+                        name="storefront"
+                        size="sm"
+                        className="text-[#2E5339] dark:text-[#6E9470]"
+                      />
                       Seller Setup
                     </span>
-                    <ChevronRight className="w-4 h-4 text-muted-foreground" aria-hidden="true" />
+                    <MaterialIcon name="chevron_right" size="xs" className="text-muted-foreground" />
                   </Link>
                 )}
 
@@ -329,10 +317,14 @@ export function MobileBottomNav({
                       className="w-full flex items-center justify-between gap-3 px-3.5 py-3 rounded-xl bg-muted/60 text-sm font-semibold text-foreground"
                     >
                       <span className="flex items-center gap-3">
-                        <Store className="w-4 h-4 text-[#2E5339] dark:text-[#6E9470]" aria-hidden="true" />
+                        <MaterialIcon
+                          name="storefront"
+                          size="sm"
+                          className="text-[#2E5339] dark:text-[#6E9470]"
+                        />
                         Seller Hub
                       </span>
-                      <ChevronRight className="w-4 h-4 text-muted-foreground" aria-hidden="true" />
+                      <MaterialIcon name="chevron_right" size="xs" className="text-muted-foreground" />
                     </Link>
 
                     <Link
@@ -341,10 +333,10 @@ export function MobileBottomNav({
                       className="w-full flex items-center justify-between gap-3 px-3.5 py-3 rounded-xl hover:bg-muted text-sm font-medium text-foreground"
                     >
                       <span className="flex items-center gap-3">
-                        <Package className="w-4 h-4 text-muted-foreground" aria-hidden="true" />
+                        <MaterialIcon name="inventory_2" size="sm" className="text-muted-foreground" />
                         Listings
                       </span>
-                      <ChevronRight className="w-4 h-4 text-muted-foreground" aria-hidden="true" />
+                      <MaterialIcon name="chevron_right" size="xs" className="text-muted-foreground" />
                     </Link>
 
                     <Link
@@ -353,25 +345,25 @@ export function MobileBottomNav({
                       className="w-full flex items-center justify-between gap-3 px-3.5 py-3 rounded-xl hover:bg-muted text-sm font-medium text-foreground"
                     >
                       <span className="flex items-center gap-3">
-                        <ReceiptText className="w-4 h-4 text-muted-foreground" aria-hidden="true" />
+                        <MaterialIcon name="receipt_long" size="sm" className="text-muted-foreground" />
                         Order Fulfilment
                       </span>
-                      <ChevronRight className="w-4 h-4 text-muted-foreground" aria-hidden="true" />
+                      <MaterialIcon name="chevron_right" size="xs" className="text-muted-foreground" />
                     </Link>
                   </>
                 )}
 
-                {/* Sent, Scouts List, Ancestry, Financial Ledger, Commission Calculator (moved from More sheet) */}
+                {/* Sent, Scouts List, Ancestry, Financial Ledger, Commission Calculator */}
                 <Link
                   href="/referrals/sent"
                   onClick={() => setAccountSheetOpen(false)}
                   className="w-full flex items-center justify-between gap-3 px-3.5 py-3 rounded-xl hover:bg-muted text-sm font-medium text-foreground"
                 >
                   <span className="flex items-center gap-3">
-                    <Send className="w-4 h-4 text-muted-foreground" aria-hidden="true" />
+                    <MaterialIcon name="send" size="sm" className="text-muted-foreground" />
                     Sent
                   </span>
-                  <ChevronRight className="w-4 h-4 text-muted-foreground" aria-hidden="true" />
+                  <MaterialIcon name="chevron_right" size="xs" className="text-muted-foreground" />
                 </Link>
 
                 <Link
@@ -380,10 +372,10 @@ export function MobileBottomNav({
                   className="w-full flex items-center justify-between gap-3 px-3.5 py-3 rounded-xl hover:bg-muted text-sm font-medium text-foreground"
                 >
                   <span className="flex items-center gap-3">
-                    <Users className="w-4 h-4 text-muted-foreground" aria-hidden="true" />
+                    <MaterialIcon name="group" size="sm" className="text-muted-foreground" />
                     Scouts List
                   </span>
-                  <ChevronRight className="w-4 h-4 text-muted-foreground" aria-hidden="true" />
+                  <MaterialIcon name="chevron_right" size="xs" className="text-muted-foreground" />
                 </Link>
 
                 <Link
@@ -392,10 +384,10 @@ export function MobileBottomNav({
                   className="w-full flex items-center justify-between gap-3 px-3.5 py-3 rounded-xl hover:bg-muted text-sm font-medium text-foreground"
                 >
                   <span className="flex items-center gap-3">
-                    <GitBranch className="w-4 h-4 text-muted-foreground" aria-hidden="true" />
+                    <MaterialIcon name="account_tree" size="sm" className="text-muted-foreground" />
                     Ancestry
                   </span>
-                  <ChevronRight className="w-4 h-4 text-muted-foreground" aria-hidden="true" />
+                  <MaterialIcon name="chevron_right" size="xs" className="text-muted-foreground" />
                 </Link>
 
                 <Link
@@ -404,10 +396,10 @@ export function MobileBottomNav({
                   className="w-full flex items-center justify-between gap-3 px-3.5 py-3 rounded-xl hover:bg-muted text-sm font-medium text-foreground"
                 >
                   <span className="flex items-center gap-3">
-                    <ReceiptText className="w-4 h-4 text-muted-foreground" aria-hidden="true" />
+                    <MaterialIcon name="receipt_long" size="sm" className="text-muted-foreground" />
                     Financial Ledger
                   </span>
-                  <ChevronRight className="w-4 h-4 text-muted-foreground" aria-hidden="true" />
+                  <MaterialIcon name="chevron_right" size="xs" className="text-muted-foreground" />
                 </Link>
 
                 <Link
@@ -416,10 +408,10 @@ export function MobileBottomNav({
                   className="w-full flex items-center justify-between gap-3 px-3.5 py-3 rounded-xl hover:bg-muted text-sm font-medium text-foreground"
                 >
                   <span className="flex items-center gap-3">
-                    <Calculator className="w-4 h-4 text-muted-foreground" aria-hidden="true" />
+                    <MaterialIcon name="calculate" size="sm" className="text-muted-foreground" />
                     Commission Calculator
                   </span>
-                  <ChevronRight className="w-4 h-4 text-muted-foreground" aria-hidden="true" />
+                  <MaterialIcon name="chevron_right" size="xs" className="text-muted-foreground" />
                 </Link>
 
                 {activeScout?.adminRole && (
@@ -429,10 +421,10 @@ export function MobileBottomNav({
                     className="w-full flex items-center justify-between gap-3 px-3.5 py-3 rounded-xl bg-accent text-sm font-semibold text-accent-foreground"
                   >
                     <span className="flex items-center gap-3">
-                      <Shield className="w-4 h-4 text-success" aria-hidden="true" />
+                      <MaterialIcon name="shield" size="sm" className="text-success" />
                       Admin Governance Console
                     </span>
-                    <ChevronRight className="w-4 h-4 text-muted-foreground" aria-hidden="true" />
+                    <MaterialIcon name="chevron_right" size="xs" className="text-muted-foreground" />
                   </Link>
                 )}
 
@@ -453,7 +445,7 @@ export function MobileBottomNav({
                       }}
                       className="w-full flex items-center justify-center gap-2 py-3 rounded-xl text-xs font-semibold bg-destructive text-destructive-foreground hover:bg-destructive/90 transition-colors cursor-pointer"
                     >
-                      <LogOut className="w-4 h-4" aria-hidden="true" />
+                      <MaterialIcon name="logout" size="xs" />
                       Sign out
                     </button>
                   ) : (
@@ -462,7 +454,7 @@ export function MobileBottomNav({
                       onClick={() => setAccountSheetOpen(false)}
                       className="w-full flex items-center justify-center gap-2 py-3 rounded-xl text-xs font-semibold bg-primary text-primary-foreground border border-primary-border"
                     >
-                      <LogIn className="w-4 h-4" aria-hidden="true" />
+                      <MaterialIcon name="login" size="xs" />
                       Sign In / Join Free
                     </Link>
                   )}

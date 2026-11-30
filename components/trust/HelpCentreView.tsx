@@ -3,7 +3,7 @@
 import { useMemo, useState } from 'react';
 import Link from 'next/link';
 import { AnimatePresence, motion } from 'motion/react';
-import { ArrowLeft, BookOpen, ChevronRight, HelpCircle, Search, ShieldCheck, X } from 'lucide-react';
+import { MaterialIcon } from '@/components/ui/MaterialIcon';
 import {
   HELP_ARTICLE_CATEGORIES,
   HELP_AUDIENCE_ROLES,
@@ -75,7 +75,7 @@ export default function HelpCentreView({
             href="/"
             className="inline-flex items-center gap-1.5 text-xs font-semibold text-muted-foreground hover:text-foreground transition-colors"
           >
-            <ArrowLeft className="w-4 h-4" aria-hidden="true" />
+            <MaterialIcon name="arrow_back" size="xs" />
             Back to Home
           </Link>
 
@@ -84,7 +84,7 @@ export default function HelpCentreView({
               href="/guide"
               className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-border bg-card text-xs font-semibold text-foreground hover:bg-muted transition-colors"
             >
-              <ShieldCheck className="w-3.5 h-3.5 text-success" aria-hidden="true" />
+              <MaterialIcon name="verified_user" size="xs" className="text-success" />
               <span className="hidden sm:inline">Program Guide</span>
               <span className="sm:hidden">Guide</span>
             </Link>
@@ -98,7 +98,7 @@ export default function HelpCentreView({
           <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
             <div className="space-y-1">
               <div className="inline-flex items-center gap-2 text-xs font-semibold text-success">
-                <HelpCircle className="w-4 h-4" aria-hidden="true" />
+                <MaterialIcon name="help" size="xs" />
                 <span>NairaScout Knowledge Base · {NAIRASCOUT_TAGLINE}</span>
               </div>
               <h1 className="font-sans text-2xl sm:text-3xl font-bold tracking-tight text-foreground">
@@ -112,9 +112,10 @@ export default function HelpCentreView({
           </div>
 
           <div className="relative max-w-xl">
-            <Search
-              className="w-4 h-4 text-muted-foreground absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none"
-              aria-hidden="true"
+            <MaterialIcon
+              name="search"
+              size="xs"
+              className="text-muted-foreground absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none"
             />
             <input
               type="text"
@@ -132,7 +133,7 @@ export default function HelpCentreView({
                 aria-label="Clear Help Centre search"
                 className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground cursor-pointer"
               >
-                <X className="w-4 h-4" />
+                <MaterialIcon name="close" size="xs" />
               </button>
             )}
           </div>
@@ -169,7 +170,7 @@ export default function HelpCentreView({
 
         {filteredArticles.length === 0 ? (
           <div className="bg-card border border-border rounded-2xl p-10 text-center space-y-3">
-            <BookOpen className="w-7 h-7 text-muted-foreground mx-auto" aria-hidden="true" />
+            <MaterialIcon name="menu_book" size="lg" className="text-muted-foreground mx-auto" />
             <h2 className="font-sans text-base font-bold text-foreground">
               No Help Articles Match Your Search
             </h2>
@@ -233,7 +234,7 @@ export default function HelpCentreView({
                       className="inline-flex items-center gap-1 text-xs font-semibold text-foreground hover:underline cursor-pointer"
                     >
                       Read article
-                      <ChevronRight className="w-3.5 h-3.5" aria-hidden="true" />
+                      <MaterialIcon name="chevron_right" size="xs" />
                     </button>
                   </div>
                 </article>
@@ -296,7 +297,7 @@ export default function HelpCentreView({
                   aria-label="Close article"
                   className="p-1.5 rounded-lg text-muted-foreground hover:text-foreground hover:bg-muted cursor-pointer shrink-0"
                 >
-                  <X className="w-5 h-5" />
+                  <MaterialIcon name="close" size="sm" />
                 </button>
               </div>
 

@@ -1,6 +1,6 @@
 'use client';
 
-import { Wallet } from 'lucide-react';
+import { MaterialIcon } from '@/components/ui/MaterialIcon';
 import { formatKoboToNaira } from '@/lib/commission-engine';
 
 interface WalletHeroCardProps {
@@ -29,7 +29,7 @@ export function WalletHeroCard({
           </p>
         </div>
         <div className="w-10 h-10 rounded-xl bg-white/15 flex items-center justify-center shrink-0">
-          <Wallet className="w-5 h-5 text-white" aria-hidden="true" />
+          <MaterialIcon name="account_balance_wallet" size="sm" className="text-white" />
         </div>
       </div>
 

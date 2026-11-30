@@ -2,7 +2,7 @@
 
 import { Fragment, useMemo, useState } from 'react';
 import Link from 'next/link';
-import { X } from 'lucide-react';
+import { MaterialIcon } from '@/components/ui/MaterialIcon';
 import type { NairaScoutSnapshot, ProductListing } from '@/lib/nairascout-store';
 import { DEFAULT_LISTING_CATEGORIES_SEED } from '@/lib/constants/nigeria-and-categories';
 import {
@@ -208,7 +208,7 @@ export default function MarketplaceView({
               onClick={() => setFilters(DEFAULT_MARKETPLACE_FILTERS)}
               className="inline-flex items-center gap-1 font-semibold text-[#2E5339] dark:text-[#6E9470] hover:underline cursor-pointer"
             >
-              <X className="w-3.5 h-3.5" aria-hidden="true" />
+              <MaterialIcon name="close" size="xs" />
               Clear filters
             </button>
           </div>

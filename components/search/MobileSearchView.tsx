@@ -2,17 +2,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
-import {
-  ArrowLeft,
-  Loader2,
-  MapPin,
-  Package,
-  Search,
-  Store,
-  Tag,
-  User,
-  X,
-} from 'lucide-react';
+import { MaterialIcon } from '@/components/ui/MaterialIcon';
 import type {
   GlobalSearchCategoryHit,
   GlobalSearchPersonHit,
@@ -137,7 +127,7 @@ export function MobileSearchView({
               aria-label="Close search"
               className="inline-flex items-center justify-center w-10 h-10 rounded-xl text-foreground hover:bg-muted shrink-0 cursor-pointer"
             >
-              <ArrowLeft className="w-5 h-5" aria-hidden="true" />
+              <MaterialIcon name="arrow_back" size="sm" />
             </button>
 
             <form
@@ -148,9 +138,10 @@ export function MobileSearchView({
               }}
               className="relative flex-1 min-w-0"
             >
-              <Search
-                className="w-4 h-4 text-muted-foreground absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
-                aria-hidden="true"
+              <MaterialIcon
+                name="search"
+                size="xs"
+                className="text-muted-foreground absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
               />
               <input
                 ref={inputRef}
@@ -169,7 +160,7 @@ export function MobileSearchView({
                   aria-label="Clear search"
                   className="absolute right-2.5 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground cursor-pointer"
                 >
-                  <X className="w-3.5 h-3.5" />
+                  <MaterialIcon name="close" size="xs" />
                 </button>
               )}
             </form>
@@ -186,7 +177,7 @@ export function MobileSearchView({
                   : 'border-border bg-card text-foreground hover:bg-muted'
               }`}
             >
-              <MapPin className="w-4 h-4" aria-hidden="true" />
+              <MaterialIcon name="location_on" size="sm" />
             </button>
           </div>
 
@@ -211,7 +202,7 @@ export function MobileSearchView({
           <div className="flex-1 overflow-y-auto p-4 space-y-5">
             {trimmedQuery.length === 0 ? (
               <div className="py-12 text-center space-y-2">
-                <Search className="w-7 h-7 text-muted-foreground mx-auto" aria-hidden="true" />
+                <MaterialIcon name="search" size="lg" className="text-muted-foreground mx-auto" />
                 <p className="font-sans text-sm font-semibold text-foreground">
                   Search NairaScout
                 </p>
@@ -226,7 +217,7 @@ export function MobileSearchView({
               </p>
             ) : searching && !searchResults ? (
               <div className="py-8 flex items-center justify-center gap-2 text-xs text-muted-foreground">
-                <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
+                <MaterialIcon name="progress_activity" size="xs" className="animate-spin" />
                 Searching NairaScout...
               </div>
             ) : !hasAnyResults ? (
@@ -254,9 +245,10 @@ export function MobileSearchView({
                         Products
                       </h3>
                       {searching && (
-                        <Loader2
-                          className="w-3.5 h-3.5 animate-spin text-muted-foreground"
-                          aria-hidden="true"
+                        <MaterialIcon
+                          name="progress_activity"
+                          size="xs"
+                          className="animate-spin text-muted-foreground"
                         />
                       )}
                     </div>
@@ -280,9 +272,10 @@ export function MobileSearchView({
                                 className="w-full h-full object-cover"
                               />
                             ) : (
-                              <Package
-                                className="w-4 h-4 text-muted-foreground"
-                                aria-hidden="true"
+                              <MaterialIcon
+                                name="inventory_2"
+                                size="xs"
+                                className="text-muted-foreground"
                               />
                             )}
                           </div>
@@ -321,9 +314,10 @@ export function MobileSearchView({
                         >
                           <div className="flex items-center gap-2.5 min-w-0">
                             <span className="w-8 h-8 rounded-lg bg-secondary flex items-center justify-center shrink-0">
-                              <Tag
-                                className="w-4 h-4 text-secondary-foreground"
-                                aria-hidden="true"
+                              <MaterialIcon
+                                name="sell"
+                                size="xs"
+                                className="text-secondary-foreground"
                               />
                             </span>
                             <span className="font-sans text-sm font-semibold text-foreground truncate">
@@ -367,7 +361,7 @@ export function MobileSearchView({
                                 </span>
                                 {person.isSeller && (
                                   <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-md bg-accent text-accent-foreground text-[10px] font-semibold shrink-0">
-                                    <Store className="w-2.5 h-2.5" aria-hidden="true" />
+                                    <MaterialIcon name="storefront" size={12} />
                                     Seller
                                   </span>
                                 )}
@@ -378,9 +372,10 @@ export function MobileSearchView({
                               </p>
                             </div>
                           </div>
-                          <User
-                            className="w-4 h-4 text-muted-foreground shrink-0"
-                            aria-hidden="true"
+                          <MaterialIcon
+                            name="person"
+                            size="xs"
+                            className="text-muted-foreground shrink-0"
                           />
                         </button>
                       ))}

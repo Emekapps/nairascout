@@ -3,7 +3,7 @@
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { ArrowLeft, CheckCircle2, ShieldCheck } from 'lucide-react';
+import { MaterialIcon } from '@/components/ui/MaterialIcon';
 import { validatePasswordLocally } from '@/lib/auth/password-policy';
 import { createSupabaseBrowserClient } from '@/lib/supabase/client';
 import { ThemeToggle } from '@/components/layout/ThemeToggle';
@@ -122,7 +122,7 @@ export default function ResetPasswordPage() {
             href="/auth/login"
             className="inline-flex items-center gap-1.5 text-xs font-medium text-muted-foreground hover:text-foreground"
           >
-            <ArrowLeft className="w-3.5 h-3.5" aria-hidden="true" />
+            <MaterialIcon name="arrow_back" size={14} />
             Back to Sign In
           </Link>
           <div className="flex items-center gap-3">
@@ -136,7 +136,7 @@ export default function ResetPasswordPage() {
         <div className="bg-card text-card-foreground border border-border rounded-2xl p-7 space-y-5">
           <div>
             <div className="inline-flex items-center gap-1.5 text-xs font-semibold text-success">
-              <ShieldCheck className="w-4 h-4" aria-hidden="true" />
+              <MaterialIcon name="verified_user" size={16} />
               Choose New Passphrase
             </div>
             <h1 className="mt-1 font-sans text-2xl font-bold text-foreground">
@@ -159,7 +159,7 @@ export default function ResetPasswordPage() {
           {completed ? (
             <div className="p-4 bg-accent border border-border rounded-xl space-y-2 text-xs">
               <div className="flex items-center gap-2 font-semibold text-success">
-                <CheckCircle2 className="w-4 h-4" aria-hidden="true" />
+                <MaterialIcon name="check_circle" size={16} />
                 Password Reset Completed
               </div>
               <p className="text-foreground">

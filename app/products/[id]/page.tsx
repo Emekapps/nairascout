@@ -1,6 +1,6 @@
 import Link from 'next/link';
 import { cookies } from 'next/headers';
-import { ArrowLeft, Package } from 'lucide-react';
+import { MaterialIcon } from '@/components/ui/MaterialIcon';
 import { extractSessionIdentityFromRequest } from '@/lib/auth/session';
 import { formatPostgresError, isPostgresConfigured } from '@/lib/db';
 import { ensureUserProvisionedInDb, getNairaScoutSnapshot } from '@/lib/nairascout-store';
@@ -46,7 +46,7 @@ export default async function ProductDetailPage({ params, searchParams }: Produc
     return (
       <div className="min-h-screen bg-background text-foreground flex items-center justify-center p-6">
         <div className="bg-card border border-border rounded-2xl max-w-md w-full p-8 text-center space-y-4">
-          <Package className="w-8 h-8 text-muted-foreground mx-auto" aria-hidden="true" />
+          <MaterialIcon name="inventory_2" size="xl" className="text-muted-foreground mx-auto" />
           <h1 className="font-sans text-xl font-bold text-foreground">
             Product Listing Unavailable
           </h1>
@@ -57,7 +57,7 @@ export default async function ProductDetailPage({ params, searchParams }: Produc
             href="/"
             className="inline-flex items-center gap-1.5 px-4 py-2.5 text-xs font-semibold rounded-xl bg-[#2E5339] text-[#FFFFFF] dark:bg-[#3A6B49] dark:text-[#FFFFFF]"
           >
-            <ArrowLeft className="w-3.5 h-3.5" aria-hidden="true" />
+            <MaterialIcon name="arrow_back" size="xs" />
             Back to Feed
           </Link>
         </div>

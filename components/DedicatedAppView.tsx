@@ -5,7 +5,7 @@ import { useMemo, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useQueryClient } from '@tanstack/react-query';
-import { ArrowLeft } from 'lucide-react';
+import { MaterialIcon } from '@/components/ui/MaterialIcon';
 import type {
   GlobalSearchCategoryHit,
   GlobalSearchPersonHit,
@@ -376,7 +376,7 @@ export default function DedicatedAppView({
                 href="/"
                 className="inline-flex items-center gap-1.5 text-xs font-semibold text-muted-foreground hover:text-foreground transition-colors"
               >
-                <ArrowLeft className="w-4 h-4" aria-hidden="true" />
+                <MaterialIcon name="arrow_back" size="xs" />
                 Back
               </Link>
             </div>

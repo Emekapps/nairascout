@@ -4,7 +4,7 @@
 import { useMemo, useState } from 'react';
 import Link from 'next/link';
 import { AnimatePresence, motion, type PanInfo } from 'motion/react';
-import { Check, Loader2, Share2, Users, X } from 'lucide-react';
+import { MaterialIcon } from '@/components/ui/MaterialIcon';
 import type {
   NairaScoutSnapshot,
   ProductListing,
@@ -115,7 +115,7 @@ export function ScoutSelectionPanel({
               aria-label="Close Scout selection panel"
               className="p-1 rounded-lg text-muted-foreground hover:text-foreground hover:bg-muted cursor-pointer shrink-0"
             >
-              <X className="w-4 h-4" aria-hidden="true" />
+              <MaterialIcon name="close" size="xs" />
             </button>
           </div>
           <p className="text-[10px] text-muted-foreground leading-snug">
@@ -159,7 +159,7 @@ export function ScoutSelectionPanel({
               className="pointer-events-auto rounded-2xl border border-border bg-card/95 backdrop-blur-md shadow-xl p-3 space-y-2"
             >
               <div className="flex items-center gap-1.5 text-xs font-semibold text-foreground">
-                <Users className="w-3.5 h-3.5 text-muted-foreground shrink-0" aria-hidden="true" />
+                <MaterialIcon name="group" size="xs" className="text-muted-foreground shrink-0" />
                 <span>
                   {eligibleContacts.length === 0
                     ? 'No active Scouts yet'
@@ -250,11 +250,11 @@ export function ScoutSelectionPanel({
                         }`}
                       >
                         {isBusy ? (
-                          <Loader2 className="w-3 h-3 animate-spin" aria-hidden="true" />
+                          <MaterialIcon name="progress_activity" size={14} className="animate-spin" />
                         ) : isShared ? (
-                          <Check className="w-3 h-3 stroke-[3]" aria-hidden="true" />
+                          <MaterialIcon name="check" size={14} weight={600} />
                         ) : (
-                          <Share2 className="w-3 h-3" aria-hidden="true" />
+                          <MaterialIcon name="share" size={14} />
                         )}
                       </span>
                     </div>
@@ -314,7 +314,7 @@ export function ScoutSelectionPanel({
             }}
             className="w-full h-9 px-3 rounded-xl bg-[#2E5339] hover:bg-[#23412C] dark:bg-[#3A6B49] dark:hover:bg-[#305A3D] text-white text-[11px] font-bold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
           >
-            <Share2 className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+            <MaterialIcon name="share" size="xs" className="shrink-0" />
             <span>Share Link / Social</span>
           </button>
         </motion.div>

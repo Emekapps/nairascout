@@ -3,19 +3,7 @@
 // NS-UI-310 & NS-UI-317: Dedicated Seller Setup, Seller Hub, Listings & Order Fulfilment Views
 import { useRef, useState } from 'react';
 import Link from 'next/link';
-import {
-  AlertTriangle,
-  Camera,
-  CheckCircle2,
-  ChevronDown,
-  Loader2,
-  Lock,
-  PackagePlus,
-  ShieldCheck,
-  Store,
-  Users,
-  XCircle,
-} from 'lucide-react';
+import { MaterialIcon } from '@/components/ui/MaterialIcon';
 import type {
   NairaScoutSnapshot,
   OrderFulfilmentStatus,
@@ -191,7 +179,7 @@ export default function SellerHubView({
   if (!snapshot.authenticated || !snapshot.activeScout) {
     return (
       <div className="bg-card border border-border rounded-2xl p-10 text-center space-y-3">
-        <Store className="w-8 h-8 text-foreground mx-auto" aria-hidden="true" />
+        <MaterialIcon name="storefront" size="xl" className="text-foreground mx-auto" />
         <h1 className="font-sans text-xl md:text-2xl font-bold text-foreground">
           Seller Capabilities Attach to Your Scout Identity
         </h1>
@@ -377,9 +365,9 @@ export default function SellerHubView({
                       className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-primary-foreground bg-primary border border-primary-border rounded-xl hover:bg-primary/90 disabled:opacity-50 cursor-pointer"
                     >
                       {logoBusy ? (
-                        <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
+                        <MaterialIcon name="progress_activity" size={14} className="animate-spin" />
                       ) : (
-                        <Camera className="w-3.5 h-3.5" aria-hidden="true" />
+                        <MaterialIcon name="photo_camera" size={14} />
                       )}
                       {logoBusy
                         ? 'Uploading...'
@@ -704,7 +692,7 @@ export default function SellerHubView({
             href="/seller/listings/new"
             className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-xl bg-[#2E5339] text-white dark:bg-[#3A6B49] hover:opacity-90 transition-opacity"
           >
-            <PackagePlus className="w-3.5 h-3.5" aria-hidden="true" />
+            <MaterialIcon name="add_box" size={14} />
             + Create Listing
           </Link>
         </div>
@@ -758,9 +746,9 @@ export default function SellerHubView({
                   className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-primary-foreground bg-primary border border-primary-border rounded-xl hover:bg-primary/90 disabled:opacity-45 shrink-0 cursor-pointer"
                 >
                   {canPublishNow ? (
-                    <ShieldCheck className="w-3.5 h-3.5" aria-hidden="true" />
+                    <MaterialIcon name="verified_user" size={14} />
                   ) : (
-                    <Lock className="w-3.5 h-3.5" aria-hidden="true" />
+                    <MaterialIcon name="lock" size={14} />
                   )}
                   Publish Listing
                 </button>
@@ -916,9 +904,10 @@ export default function SellerHubView({
       {/* Mandatory Verification & Lifecycle Gate Banner */}
       {!canPublishNow && (
         <div className="bg-amber-500/10 border border-amber-500/30 rounded-2xl p-4 flex items-start gap-3">
-          <AlertTriangle
-            className="w-5 h-5 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5"
-            aria-hidden="true"
+          <MaterialIcon
+            name="warning"
+            size="sm"
+            className="text-amber-600 dark:text-amber-400 shrink-0 mt-0.5"
           />
           <div className="text-xs text-amber-900 dark:text-amber-200 space-y-1">
             <p className="font-semibold">
@@ -973,9 +962,9 @@ export default function SellerHubView({
                 className="inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-semibold border border-border bg-card text-foreground hover:bg-muted cursor-pointer disabled:opacity-50"
               >
                 {logoBusy ? (
-                  <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
+                  <MaterialIcon name="progress_activity" size={14} className="animate-spin" />
                 ) : (
-                  <Camera className="w-3.5 h-3.5" aria-hidden="true" />
+                  <MaterialIcon name="photo_camera" size={14} />
                 )}
                 Change Logo
               </button>
@@ -1064,7 +1053,7 @@ export default function SellerHubView({
                         : 'bg-card text-foreground border-border font-medium hover:opacity-90'
                     }`}
                   >
-                    <Users className="w-3.5 h-3.5" aria-hidden="true" />
+                    <MaterialIcon name="group" size={14} />
                     Team
                   </button>
                 )}
@@ -1149,7 +1138,7 @@ export default function SellerHubView({
           {subTab === 'plans' && (
             <div className="space-y-6">
               <div className="bg-card border border-border rounded-2xl p-5 flex items-start gap-3">
-                <Store className="w-5 h-5 text-foreground shrink-0 mt-0.5" aria-hidden="true" />
+                <MaterialIcon name="storefront" size="sm" className="text-foreground shrink-0 mt-0.5" />
                 <p className="text-sm text-muted-foreground">
                   Seller subscriptions purchase Seller listing, video, and operational capacity.
                   Subscriptions are strictly separate from the referral commission programme.
@@ -1188,23 +1177,26 @@ export default function SellerHubView({
 
                         <ul className="mt-5 pt-4 border-t border-border space-y-2.5 text-xs">
                           <li className="flex items-center gap-2 text-foreground">
-                            <CheckCircle2
-                              className="h-4 w-4 text-[#5C7C5D] dark:text-[#6E9470] shrink-0"
-                              aria-hidden="true"
+                            <MaterialIcon
+                              name="check_circle"
+                              size={16}
+                              className="text-[#5C7C5D] dark:text-[#6E9470] shrink-0"
                             />
                             <span>{plan.maxActiveListings} active product listings</span>
                           </li>
                           <li className="flex items-center gap-2 text-foreground">
-                            <CheckCircle2
-                              className="h-4 w-4 text-[#5C7C5D] dark:text-[#6E9470] shrink-0"
-                              aria-hidden="true"
+                            <MaterialIcon
+                              name="check_circle"
+                              size={16}
+                              className="text-[#5C7C5D] dark:text-[#6E9470] shrink-0"
                             />
                             <span>{plan.monthlyPublications} monthly publications</span>
                           </li>
                           <li className="flex items-center gap-2 text-foreground">
-                            <CheckCircle2
-                              className="h-4 w-4 text-[#5C7C5D] dark:text-[#6E9470] shrink-0"
-                              aria-hidden="true"
+                            <MaterialIcon
+                              name="check_circle"
+                              size={16}
+                              className="text-[#5C7C5D] dark:text-[#6E9470] shrink-0"
                             />
                             <span>{plan.maxCategories} product categories</span>
                           </li>
@@ -1214,11 +1206,12 @@ export default function SellerHubView({
                             }`}
                           >
                             {plan.videoQuota === 'None' ? (
-                              <XCircle className="h-4 w-4 text-destructive shrink-0" aria-hidden="true" />
+                              <MaterialIcon name="cancel" size={16} className="text-destructive shrink-0" />
                             ) : (
-                              <CheckCircle2
-                                className="h-4 w-4 text-[#5C7C5D] dark:text-[#6E9470] shrink-0"
-                                aria-hidden="true"
+                              <MaterialIcon
+                                name="check_circle"
+                                size={16}
+                                className="text-[#5C7C5D] dark:text-[#6E9470] shrink-0"
                               />
                             )}
                             <span>Video: {plan.videoQuota}</span>
@@ -1229,12 +1222,13 @@ export default function SellerHubView({
                             }`}
                           >
                             {plan.promotionalPlacements ? (
-                              <CheckCircle2
-                                className="h-4 w-4 text-[#5C7C5D] dark:text-[#6E9470] shrink-0"
-                                aria-hidden="true"
+                              <MaterialIcon
+                                name="check_circle"
+                                size={16}
+                                className="text-[#5C7C5D] dark:text-[#6E9470] shrink-0"
                               />
                             ) : (
-                              <XCircle className="h-4 w-4 text-destructive shrink-0" aria-hidden="true" />
+                              <MaterialIcon name="cancel" size={16} className="text-destructive shrink-0" />
                             )}
                             <span>Promotions</span>
                           </li>
@@ -1244,12 +1238,13 @@ export default function SellerHubView({
                             }`}
                           >
                             {plan.sellerTeamAccounts ? (
-                              <CheckCircle2
-                                className="h-4 w-4 text-[#5C7C5D] dark:text-[#6E9470] shrink-0"
-                                aria-hidden="true"
+                              <MaterialIcon
+                                name="check_circle"
+                                size={16}
+                                className="text-[#5C7C5D] dark:text-[#6E9470] shrink-0"
                               />
                             ) : (
-                              <XCircle className="h-4 w-4 text-destructive shrink-0" aria-hidden="true" />
+                              <MaterialIcon name="cancel" size={16} className="text-destructive shrink-0" />
                             )}
                             <span>
                               {plan.sellerTeamAccounts
@@ -1294,7 +1289,7 @@ export default function SellerHubView({
               {!currentPlan.sellerTeamAccounts ? (
                 <div className="bg-card border border-border rounded-2xl p-8 space-y-3">
                   <div className="flex items-center gap-2 text-amber-600 dark:text-amber-400">
-                    <Lock className="w-5 h-5" aria-hidden="true" />
+                    <MaterialIcon name="lock" size="sm" />
                     <h2 className="font-sans text-lg font-bold text-foreground">
                       Seller Team Accounts Require the Growth Plus Plan
                     </h2>
@@ -1385,9 +1380,10 @@ export default function SellerHubView({
                             </option>
                           ))}
                         </select>
-                        <ChevronDown
-                          className="w-4 h-4 text-muted-foreground absolute right-3.5 top-1/2 -translate-y-1/2 pointer-events-none"
-                          aria-hidden="true"
+                        <MaterialIcon
+                          name="keyboard_arrow_down"
+                          size={16}
+                          className="text-muted-foreground absolute right-3.5 top-1/2 -translate-y-1/2 pointer-events-none"
                         />
                       </div>
                       <p className="text-[11px] text-muted-foreground">

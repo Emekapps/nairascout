@@ -30,6 +30,18 @@ const lexend = localFont({
   display: 'swap',
 });
 
+const materialSymbols = localFont({
+  src: [
+    {
+      path: './fonts/material-symbols-rounded.woff2',
+      weight: '100 700',
+      style: 'normal',
+    },
+  ],
+  variable: '--font-material-symbols',
+  display: 'swap',
+});
+
 export const metadata: Metadata = {
   title: 'NairaScout — Share the opportunity',
   description:
@@ -52,7 +64,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
   return (
     <html
       lang="en"
-      className={`${lato.variable} ${inter.variable} ${lexend.variable}`}
+      className={`${lato.variable} ${inter.variable} ${lexend.variable} ${materialSymbols.variable}`}
       suppressHydrationWarning
     >
       <body

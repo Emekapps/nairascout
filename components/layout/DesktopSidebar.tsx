@@ -3,25 +3,7 @@
 // NS-UI-310, NS-UI-314, NS-UI-315: Desktop Navigation Parity for all dedicated pages
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import {
-  Calculator,
-  Compass,
-  GitBranch,
-  HelpCircle,
-  Inbox,
-  LifeBuoy,
-  Lock,
-  LogIn,
-  Package,
-  ReceiptText,
-  Scale,
-  Send,
-  Settings,
-  Shield,
-  Store,
-  Users,
-  Wallet,
-} from 'lucide-react';
+import { MaterialIcon } from '@/components/ui/MaterialIcon';
 import type { ActiveScoutDTO } from '@/lib/nairascout-store';
 import type { NavTab } from '@/components/HeaderNav';
 import { UserAvatar } from '@/components/shared/UserAvatar';
@@ -104,14 +86,14 @@ export function DesktopSidebar({
               className={`${linkClass(isRouteActive('/', 'marketplace'))} cursor-pointer`}
             >
               <span className="flex items-center gap-3 min-w-0">
-                <Compass className="w-4 h-4 shrink-0" aria-hidden="true" />
+                <MaterialIcon name="explore" size="sm" />
                 <span className="truncate">Home / Marketplace</span>
               </span>
             </button>
           ) : (
             <Link href="/" className={linkClass(isRouteActive('/'))}>
               <span className="flex items-center gap-3 min-w-0">
-                <Compass className="w-4 h-4 shrink-0" aria-hidden="true" />
+                <MaterialIcon name="explore" size="sm" />
                 <span className="truncate">Home / Marketplace</span>
               </span>
             </Link>
@@ -124,7 +106,7 @@ export function DesktopSidebar({
           </p>
           <Link href="/referrals/inbox" className={linkClass(isRouteActive('/referrals/inbox'))}>
             <span className="flex items-center gap-3 min-w-0">
-              <Inbox className="w-4 h-4 shrink-0" aria-hidden="true" />
+              <MaterialIcon name="inbox" size="sm" />
               <span className="truncate">Inbox</span>
             </span>
             {inboxCount > 0 && (
@@ -135,19 +117,19 @@ export function DesktopSidebar({
           </Link>
           <Link href="/referrals/sent" className={linkClass(isRouteActive('/referrals/sent'))}>
             <span className="flex items-center gap-3 min-w-0">
-              <Send className="w-4 h-4 shrink-0" aria-hidden="true" />
+              <MaterialIcon name="send" size="sm" />
               <span className="truncate">Sent</span>
             </span>
           </Link>
           <Link href="/network/scouts" className={linkClass(isRouteActive('/network/scouts'))}>
             <span className="flex items-center gap-3 min-w-0">
-              <Users className="w-4 h-4 shrink-0" aria-hidden="true" />
+              <MaterialIcon name="group" size="sm" />
               <span className="truncate">Scouts List</span>
             </span>
           </Link>
           <Link href="/network/ancestry" className={linkClass(isRouteActive('/network/ancestry'))}>
             <span className="flex items-center gap-3 min-w-0">
-              <GitBranch className="w-4 h-4 shrink-0" aria-hidden="true" />
+              <MaterialIcon name="account_tree" size="sm" />
               <span className="truncate">Ancestry</span>
             </span>
           </Link>
@@ -156,7 +138,7 @@ export function DesktopSidebar({
             className={linkClass(isRouteActive('/network/calculator'))}
           >
             <span className="flex items-center gap-3 min-w-0">
-              <Calculator className="w-4 h-4 shrink-0" aria-hidden="true" />
+              <MaterialIcon name="calculate" size="sm" />
               <span className="truncate">Commission Calculator</span>
             </span>
           </Link>
@@ -168,7 +150,7 @@ export function DesktopSidebar({
           </p>
           <Link href="/wallet" className={linkClass(pathname === '/wallet')}>
             <span className="flex items-center gap-3 min-w-0">
-              <Wallet className="w-4 h-4 shrink-0" aria-hidden="true" />
+              <MaterialIcon name="account_balance_wallet" size="sm" />
               <span className="truncate">Wallet</span>
             </span>
             {unreadWalletCount > 0 && (
@@ -179,7 +161,7 @@ export function DesktopSidebar({
           </Link>
           <Link href="/wallet/ledger" className={linkClass(isRouteActive('/wallet/ledger'))}>
             <span className="flex items-center gap-3 min-w-0">
-              <ReceiptText className="w-4 h-4 shrink-0" aria-hidden="true" />
+              <MaterialIcon name="receipt_long" size="sm" />
               <span className="truncate">Financial Ledger</span>
             </span>
           </Link>
@@ -193,7 +175,7 @@ export function DesktopSidebar({
             <>
               <Link href="/seller/hub" className={linkClass(isRouteActive('/seller/hub'))}>
                 <span className="flex items-center gap-3 min-w-0">
-                  <Store className="w-4 h-4 shrink-0" aria-hidden="true" />
+                  <MaterialIcon name="storefront" size="sm" />
                   <span className="truncate">Seller Hub</span>
                 </span>
               </Link>
@@ -202,13 +184,13 @@ export function DesktopSidebar({
                 className={linkClass(isRouteActive('/seller/listings'))}
               >
                 <span className="flex items-center gap-3 min-w-0">
-                  <Package className="w-4 h-4 shrink-0" aria-hidden="true" />
+                  <MaterialIcon name="inventory_2" size="sm" />
                   <span className="truncate">Listings</span>
                 </span>
               </Link>
               <Link href="/seller/orders" className={linkClass(isRouteActive('/seller/orders'))}>
                 <span className="flex items-center gap-3 min-w-0">
-                  <ReceiptText className="w-4 h-4 shrink-0" aria-hidden="true" />
+                  <MaterialIcon name="receipt_long" size="sm" />
                   <span className="truncate">Order Fulfilment</span>
                 </span>
               </Link>
@@ -216,7 +198,7 @@ export function DesktopSidebar({
           ) : (
             <Link href="/seller/setup" className={linkClass(isRouteActive('/seller/setup'))}>
               <span className="flex items-center gap-3 min-w-0">
-                <Store className="w-4 h-4 shrink-0" aria-hidden="true" />
+                <MaterialIcon name="storefront" size="sm" />
                 <span className="truncate">Seller Setup</span>
               </span>
             </Link>
@@ -230,14 +212,14 @@ export function DesktopSidebar({
 
           <Link href="/settings" className={linkClass(pathname === '/settings')}>
             <span className="flex items-center gap-3 min-w-0">
-              <Settings className="w-4 h-4 shrink-0" aria-hidden="true" />
+              <MaterialIcon name="settings" size="sm" />
               <span className="truncate">Settings</span>
             </span>
           </Link>
 
           <Link href="/settings/privacy" className={linkClass(isRouteActive('/settings/privacy'))}>
             <span className="flex items-center gap-3 min-w-0">
-              <Lock className="w-4 h-4 shrink-0" aria-hidden="true" />
+              <MaterialIcon name="lock" size="sm" />
               <span className="truncate">Privacy Settings</span>
             </span>
           </Link>
@@ -247,28 +229,28 @@ export function DesktopSidebar({
               href="/admin"
               className="w-full flex items-center gap-3 px-3 py-2 rounded-xl text-sm font-semibold text-foreground hover:bg-accent hover:text-accent-foreground transition-colors"
             >
-              <Shield className="w-4 h-4 shrink-0 text-success" aria-hidden="true" />
+              <MaterialIcon name="shield" size="sm" className="text-success" />
               <span>Admin</span>
             </Link>
           )}
 
           <Link href="/guide" className={linkClass(isRouteActive('/guide'))}>
             <span className="flex items-center gap-3 min-w-0">
-              <Scale className="w-4 h-4 shrink-0" aria-hidden="true" />
+              <MaterialIcon name="balance" size="sm" />
               <span className="truncate">Guide</span>
             </span>
           </Link>
 
           <Link href="/help" className={linkClass(isRouteActive('/help'))}>
             <span className="flex items-center gap-3 min-w-0">
-              <HelpCircle className="w-4 h-4 shrink-0" aria-hidden="true" />
+              <MaterialIcon name="help" size="sm" />
               <span className="truncate">Help Center</span>
             </span>
           </Link>
 
           <Link href="/support" className={linkClass(isRouteActive('/support'))}>
             <span className="flex items-center gap-3 min-w-0">
-              <LifeBuoy className="w-4 h-4 shrink-0" aria-hidden="true" />
+              <MaterialIcon name="support" size="sm" />
               <span className="truncate">Support</span>
             </span>
           </Link>
@@ -307,7 +289,7 @@ export function DesktopSidebar({
             href="/auth/login"
             className="w-full inline-flex items-center justify-center gap-2 py-2.5 px-3 rounded-xl text-xs font-semibold bg-primary text-primary-foreground border border-primary-border hover:bg-primary/90 transition-colors"
           >
-            <LogIn className="w-3.5 h-3.5" aria-hidden="true" />
+            <MaterialIcon name="login" size="xs" />
             Sign In / Join Free
           </Link>
         )}

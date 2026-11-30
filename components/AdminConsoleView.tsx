@@ -2,26 +2,7 @@
 
 import { useMemo, useState } from 'react';
 import Link from 'next/link';
-import {
-  AlertTriangle,
-  ArrowLeft,
-  CheckCircle2,
-  ChevronDown,
-  ExternalLink,
-  FileCheck,
-  FileText,
-  Gavel,
-  LifeBuoy,
-  Lock,
-  Pencil,
-  Plus,
-  RotateCcw,
-  Scale,
-  Search,
-  ShieldAlert,
-  Tags,
-  Users,
-} from 'lucide-react';
+import { MaterialIcon } from './ui/MaterialIcon';
 import {
   ALL_PLATFORM_ADMIN_ROLES,
   type AccountStatus,
@@ -712,7 +693,7 @@ export default function AdminConsoleView({
       <div className="min-h-screen flex flex-col bg-background text-foreground">
         <div className="flex-1 flex items-center justify-center p-6">
           <div className="bg-card border border-border rounded-2xl max-w-md w-full p-8 text-center space-y-4">
-            <Lock className="w-8 h-8 text-destructive mx-auto" aria-hidden="true" />
+            <MaterialIcon name="lock" size="xl" className="text-destructive mx-auto" />
             <h1 className="font-sans text-2xl font-bold text-foreground">
               403 · Admin Governance Access Required
             </h1>
@@ -781,7 +762,7 @@ export default function AdminConsoleView({
               href="/"
               className="inline-flex items-center gap-1.5 text-xs font-medium text-muted-foreground hover:text-foreground"
             >
-              <ArrowLeft className="w-3.5 h-3.5" aria-hidden="true" />
+              <MaterialIcon name="arrow_back" size={14} />
               Workspace
             </Link>
             <span className="font-sans text-base sm:text-lg font-bold text-foreground">
@@ -853,7 +834,7 @@ export default function AdminConsoleView({
       <main className="flex-1 w-full max-w-7xl mx-auto px-4 sm:px-8 py-8 space-y-8">
         {isAnalystViewer && (
           <div className="p-4 rounded-2xl border border-amber-500/30 bg-amber-500/10 text-xs text-amber-800 dark:text-amber-200 flex items-center gap-2.5">
-            <Lock className="w-4 h-4 shrink-0" aria-hidden="true" />
+            <MaterialIcon name="lock" size={16} className="shrink-0" />
             <span>
               <strong>Read-Only Audit &amp; Metrics Mode (ANALYST_VIEWER):</strong> You can inspect
               aggregate operational metrics and Immutable Audit Logs. All write actions, verification
@@ -994,7 +975,7 @@ export default function AdminConsoleView({
           <section className="space-y-4">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <div className="flex items-center gap-2">
-                <FileCheck className="w-5 h-5 text-success" aria-hidden="true" />
+                <MaterialIcon name="fact_check" size="sm" className="text-success" />
                 <h2 className="font-sans text-xl md:text-2xl font-bold text-foreground">
                   8-State Verification Queue
                 </h2>
@@ -1040,7 +1021,7 @@ export default function AdminConsoleView({
                     className="inline-flex items-center gap-1 px-3 py-1.5 font-semibold text-primary-foreground bg-primary border border-primary-border rounded-lg hover:bg-primary/90"
                   >
                     Open Signed Document
-                    <ExternalLink className="w-3.5 h-3.5" />
+                    <MaterialIcon name="open_in_new" size={14} />
                   </a>
                 )}
               </div>
@@ -1087,7 +1068,7 @@ export default function AdminConsoleView({
                                 onClick={() => handleSignDocument(p)}
                                 className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-sans border border-border rounded-lg text-foreground hover:bg-muted cursor-pointer"
                               >
-                                <FileText className="w-3.5 h-3.5 text-foreground" />
+                                <MaterialIcon name="description" size={14} className="text-foreground" />
                                 Inspect (60s URL): {p.split('/').pop()}
                               </button>
                             ))}
@@ -1170,13 +1151,13 @@ export default function AdminConsoleView({
           <section className="space-y-6">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <div className="flex items-center gap-2">
-                <Users className="w-5 h-5 text-foreground" aria-hidden="true" />
+                <MaterialIcon name="group" size="sm" className="text-foreground" />
                 <h2 className="font-sans text-xl md:text-2xl font-bold text-foreground">
                   User, Seller &amp; Granular Capability Governance
                 </h2>
               </div>
               <div className="relative">
-                <Search className="w-3.5 h-3.5 text-muted-foreground absolute left-3 top-1/2 -translate-y-1/2" />
+                <MaterialIcon name="search" size={14} className="text-muted-foreground absolute left-3 top-1/2 -translate-y-1/2" />
                 <input
                   type="text"
                   value={userSearch}
@@ -1237,10 +1218,7 @@ export default function AdminConsoleView({
                 {/* Active Capability Restrictions Ledger */}
                 <div className="bg-card border border-border rounded-2xl p-5 space-y-3">
                   <div className="flex items-center gap-2">
-                    <ShieldAlert
-                      className="w-4 h-4 text-amber-600 dark:text-amber-400"
-                      aria-hidden="true"
-                    />
+                    <MaterialIcon name="gpp_maybe" size={16} className="text-amber-600 dark:text-amber-400" />
                     <h3 className="font-sans text-base font-bold text-foreground">
                       Granular Capability Restrictions ({adminData.restrictions.length})
                     </h3>
@@ -1336,9 +1314,10 @@ export default function AdminConsoleView({
                             <option value="SPAM_ABUSE">Spam / Referral Abuse</option>
                             <option value="DISPUTE">Order / Fulfilment Dispute</option>
                           </select>
-                          <ChevronDown
-                            className="w-3.5 h-3.5 text-muted-foreground absolute right-3.5 top-1/2 -translate-y-1/2 pointer-events-none"
-                            aria-hidden="true"
+                          <MaterialIcon
+                            name="keyboard_arrow_down"
+                            size={14}
+                            className="text-muted-foreground absolute right-3.5 top-1/2 -translate-y-1/2 pointer-events-none"
                           />
                         </div>
                       </div>
@@ -1376,9 +1355,10 @@ export default function AdminConsoleView({
                             <option value="INITIATE_PURCHASE">INITIATE_PURCHASE</option>
                             <option value="MANAGE_TEAM">MANAGE_TEAM</option>
                           </select>
-                          <ChevronDown
-                            className="w-3.5 h-3.5 text-muted-foreground absolute right-3.5 top-1/2 -translate-y-1/2 pointer-events-none"
-                            aria-hidden="true"
+                          <MaterialIcon
+                            name="keyboard_arrow_down"
+                            size={14}
+                            className="text-muted-foreground absolute right-3.5 top-1/2 -translate-y-1/2 pointer-events-none"
                           />
                         </div>
                         <div className="relative">
@@ -1393,9 +1373,10 @@ export default function AdminConsoleView({
                             <option value="ROLE">ROLE</option>
                             <option value="ACCOUNT">ACCOUNT</option>
                           </select>
-                          <ChevronDown
-                            className="w-3.5 h-3.5 text-muted-foreground absolute right-3.5 top-1/2 -translate-y-1/2 pointer-events-none"
-                            aria-hidden="true"
+                          <MaterialIcon
+                            name="keyboard_arrow_down"
+                            size={14}
+                            className="text-muted-foreground absolute right-3.5 top-1/2 -translate-y-1/2 pointer-events-none"
                           />
                         </div>
                       </div>
@@ -1539,7 +1520,7 @@ export default function AdminConsoleView({
                           onClick={() => handleReinstateClosedAccount(selectedUser.userId)}
                           className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-primary-foreground bg-primary border border-primary-border rounded-xl hover:bg-primary/90 cursor-pointer"
                         >
-                          <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
+                          <MaterialIcon name="restart_alt" size={14} />
                           Reinstate CLOSED Account → ACTIVE
                         </button>
                       </div>
@@ -1549,7 +1530,7 @@ export default function AdminConsoleView({
 
                 <div className="bg-card border border-border rounded-2xl p-5 space-y-3">
                   <div className="flex items-center gap-2">
-                    <AlertTriangle className="w-4 h-4 text-destructive" aria-hidden="true" />
+                    <MaterialIcon name="warning" size={16} className="text-destructive" />
                     <h3 className="font-sans text-base font-bold text-foreground">
                       Abuse Reports ({adminData.abuseReports.length})
                     </h3>
@@ -1616,7 +1597,7 @@ export default function AdminConsoleView({
         {(initialSection === 'overview' || initialSection === 'approvals') && (
           <section className="space-y-6">
             <div className="flex items-center gap-2">
-              <Scale className="w-5 h-5 text-foreground" aria-hidden="true" />
+              <MaterialIcon name="balance" size="sm" className="text-foreground" />
               <div>
                 <h2 className="font-sans text-xl md:text-2xl font-bold text-foreground">
                   Maker-Checker Dual-Control Queue
@@ -1655,9 +1636,10 @@ export default function AdminConsoleView({
                         <option value="ROLE_ASSIGNMENT">ROLE_ASSIGNMENT</option>
                         <option value="ANCESTRY_OVERRIDE">ANCESTRY_OVERRIDE</option>
                       </select>
-                      <ChevronDown
-                        className="w-3.5 h-3.5 text-muted-foreground absolute right-3.5 top-1/2 -translate-y-1/2 pointer-events-none"
-                        aria-hidden="true"
+                      <MaterialIcon
+                        name="keyboard_arrow_down"
+                        size={14}
+                        className="text-muted-foreground absolute right-3.5 top-1/2 -translate-y-1/2 pointer-events-none"
                       />
                     </div>
                   </div>
@@ -1678,9 +1660,10 @@ export default function AdminConsoleView({
                           </option>
                         ))}
                       </select>
-                      <ChevronDown
-                        className="w-3.5 h-3.5 text-muted-foreground absolute right-3.5 top-1/2 -translate-y-1/2 pointer-events-none"
-                        aria-hidden="true"
+                      <MaterialIcon
+                        name="keyboard_arrow_down"
+                        size={14}
+                        className="text-muted-foreground absolute right-3.5 top-1/2 -translate-y-1/2 pointer-events-none"
                       />
                     </div>
                   </div>
@@ -1702,9 +1685,10 @@ export default function AdminConsoleView({
                             </option>
                           ))}
                         </select>
-                        <ChevronDown
-                          className="w-3.5 h-3.5 text-muted-foreground absolute right-3.5 top-1/2 -translate-y-1/2 pointer-events-none"
-                          aria-hidden="true"
+                        <MaterialIcon
+                          name="keyboard_arrow_down"
+                          size={14}
+                          className="text-muted-foreground absolute right-3.5 top-1/2 -translate-y-1/2 pointer-events-none"
                         />
                       </div>
                     </div>
@@ -1848,7 +1832,7 @@ export default function AdminConsoleView({
         {(initialSection === 'overview' || initialSection === 'appeals') && (
           <section className="space-y-4">
             <div className="flex items-center gap-2">
-              <Gavel className="w-5 h-5 text-foreground" aria-hidden="true" />
+              <MaterialIcon name="gavel" size="sm" className="text-foreground" />
               <div>
                 <h2 className="font-sans text-xl md:text-2xl font-bold text-foreground">
                   Independent Appeals Desk
@@ -1956,7 +1940,7 @@ export default function AdminConsoleView({
         {(initialSection === 'overview' || initialSection === 'recoveries') && (
           <section className="space-y-4">
             <div className="flex items-center gap-2">
-              <LifeBuoy className="w-5 h-5 text-foreground" aria-hidden="true" />
+              <MaterialIcon name="support" size="sm" className="text-foreground" />
               <div>
                 <h2 className="font-sans text-xl md:text-2xl font-bold text-foreground">
                   Support-Assisted Account Recoveries
@@ -1985,7 +1969,7 @@ export default function AdminConsoleView({
                     className="inline-flex items-center gap-1.5 px-3 py-1.5 font-semibold text-primary-foreground bg-primary border border-primary-border rounded-xl"
                   >
                     Open Signed Evidence
-                    <ExternalLink className="w-3.5 h-3.5" aria-hidden="true" />
+                    <MaterialIcon name="open_in_new" size={14} />
                   </a>
                 )}
               </div>
@@ -2039,7 +2023,7 @@ export default function AdminConsoleView({
                             onClick={() => handleSignDocument(path)}
                             className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-medium border border-border rounded-lg bg-background text-foreground hover:bg-muted cursor-pointer"
                           >
-                            <FileText className="w-3 h-3" aria-hidden="true" />
+                            <MaterialIcon name="description" size={12} />
                             Inspect Evidence ({path.split('/').pop()})
                           </button>
                         ))}
@@ -2150,7 +2134,7 @@ export default function AdminConsoleView({
           <section className="space-y-6">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <div className="flex items-center gap-2">
-                <Tags className="w-5 h-5 text-foreground" aria-hidden="true" />
+                <MaterialIcon name="category" size="sm" className="text-foreground" />
                 <div>
                   <h2 className="font-sans text-xl md:text-2xl font-bold text-foreground">
                     Listing Categories
@@ -2181,7 +2165,7 @@ export default function AdminConsoleView({
                   className="lg:col-span-5 bg-card border border-border rounded-2xl p-5 space-y-4 self-start"
                 >
                   <div className="flex items-center gap-2">
-                    <Plus className="w-4 h-4 text-foreground" aria-hidden="true" />
+                    <MaterialIcon name="add" size={16} className="text-foreground" />
                     <h3 className="font-sans text-base font-bold text-foreground">
                       Add Listing Category
                     </h3>
@@ -2365,7 +2349,7 @@ export default function AdminConsoleView({
                                   }}
                                   className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium border border-border rounded-lg text-foreground hover:bg-muted cursor-pointer"
                                 >
-                                  <Pencil className="w-3 h-3" aria-hidden="true" />
+                                  <MaterialIcon name="edit" size={12} />
                                   Edit
                                 </button>
                                 <button
@@ -2414,13 +2398,13 @@ export default function AdminConsoleView({
           <section className="space-y-4">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <div className="flex items-center gap-2">
-                <CheckCircle2 className="w-5 h-5 text-success" aria-hidden="true" />
+                <MaterialIcon name="check_circle" size="sm" className="text-success" />
                 <h2 className="font-sans text-xl md:text-2xl font-bold text-foreground">
                   Immutable Audit Logs
                 </h2>
               </div>
               <div className="relative">
-                <Search className="w-3.5 h-3.5 text-muted-foreground absolute left-3 top-1/2 -translate-y-1/2" />
+                <MaterialIcon name="search" size={14} className="text-muted-foreground absolute left-3 top-1/2 -translate-y-1/2" />
                 <input
                   type="text"
                   value={auditQuery}

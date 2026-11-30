@@ -4,15 +4,7 @@
 import { useMemo, useState } from 'react';
 import Link from 'next/link';
 import { useQuery } from '@tanstack/react-query';
-import {
-  AlertTriangle,
-  Banknote,
-  CheckCircle2,
-  Clock,
-  Loader2,
-  RotateCcw,
-  ShieldCheck,
-} from 'lucide-react';
+import { MaterialIcon } from '@/components/ui/MaterialIcon';
 import { formatRemainingCooldown } from '@/lib/auth/rbac';
 import type {
   LedgerEntryStatus,
@@ -46,7 +38,7 @@ function StatusLabel({ status }: { status: LedgerEntryStatus }) {
   if (status === 'Available') {
     return (
       <span className="inline-flex items-center gap-1.5 text-xs font-medium text-[#5C7C5D] dark:text-[#6E9470]">
-        <CheckCircle2 className="w-3.5 h-3.5" aria-hidden="true" />
+        <MaterialIcon name="check_circle" size="xs" />
         Available
       </span>
     );
@@ -54,7 +46,7 @@ function StatusLabel({ status }: { status: LedgerEntryStatus }) {
   if (status === 'Pending') {
     return (
       <span className="inline-flex items-center gap-1.5 text-xs font-medium text-amber-600 dark:text-amber-400">
-        <Clock className="w-3.5 h-3.5" aria-hidden="true" />
+        <MaterialIcon name="schedule" size="xs" />
         Pending
       </span>
     );
@@ -62,7 +54,7 @@ function StatusLabel({ status }: { status: LedgerEntryStatus }) {
   if (status === 'On Hold') {
     return (
       <span className="inline-flex items-center gap-1.5 text-xs font-medium text-amber-600 dark:text-amber-400">
-        <AlertTriangle className="w-3.5 h-3.5" aria-hidden="true" />
+        <MaterialIcon name="warning" size="xs" />
         On Hold
       </span>
     );
@@ -70,14 +62,14 @@ function StatusLabel({ status }: { status: LedgerEntryStatus }) {
   if (status === 'Paid') {
     return (
       <span className="inline-flex items-center gap-1.5 text-xs font-medium text-foreground">
-        <Banknote className="w-3.5 h-3.5" aria-hidden="true" />
+        <MaterialIcon name="payments" size="xs" />
         Paid
       </span>
     );
   }
   return (
     <span className="inline-flex items-center gap-1.5 text-xs font-medium text-destructive">
-      <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
+      <MaterialIcon name="assignment_return" size="xs" />
       Reversed
     </span>
   );
@@ -270,9 +262,10 @@ export default function WalletView({
           role="status"
           className="p-4 rounded-2xl bg-amber-500/10 border border-amber-500/30 flex items-start gap-3 text-xs text-amber-900 dark:text-amber-200"
         >
-          <Clock
-            className="w-4 h-4 shrink-0 mt-0.5 text-amber-600 dark:text-amber-400"
-            aria-hidden="true"
+          <MaterialIcon
+            name="schedule"
+            size="xs"
+            className="shrink-0 mt-0.5 text-amber-600 dark:text-amber-400"
           />
           <div className="space-y-1">
             <p className="font-semibold">
@@ -367,9 +360,10 @@ export default function WalletView({
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
               <div className="lg:col-span-7 space-y-2">
                 <div className="flex items-center gap-2">
-                  <ShieldCheck
-                    className="w-4 h-4 text-[#5C7C5D] dark:text-[#6E9470]"
-                    aria-hidden="true"
+                  <MaterialIcon
+                    name="verified_user"
+                    size="xs"
+                    className="text-[#5C7C5D] dark:text-[#6E9470]"
                   />
                   <h2 className="font-sans text-base font-semibold text-foreground">
                     Payout — 15th of Each Month
@@ -598,7 +592,7 @@ export default function WalletView({
           <div className="bg-card border border-border rounded-2xl overflow-x-auto">
             {viewMode === 'ledger' && ledgerLoading ? (
               <div className="p-10 flex items-center justify-center gap-2 text-sm text-muted-foreground">
-                <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
+                <MaterialIcon name="progress_activity" size="xs" className="animate-spin" />
                 Loading ledger entries...
               </div>
             ) : ledgerRows.length === 0 ? (

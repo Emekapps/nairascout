@@ -3,7 +3,7 @@
 import { useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { AlertTriangle, ArrowLeft, CheckCircle2, Lock, Store, Trash2 } from 'lucide-react';
+import { MaterialIcon } from '@/components/ui/MaterialIcon';
 import type { NairaScoutSnapshot } from '@/lib/nairascout-store';
 import { formatKoboToNaira } from '@/lib/commission-engine';
 import { createSupabaseBrowserClient } from '@/lib/supabase/client';
@@ -31,7 +31,7 @@ export default function ClosureView({ initialSnapshot }: ClosureViewProps) {
       <div className="min-h-screen flex flex-col bg-background text-foreground">
         <div className="flex-1 flex items-center justify-center p-6">
           <div className="bg-card border border-border rounded-2xl max-w-md w-full p-8 text-center space-y-4">
-            <Lock className="w-8 h-8 text-foreground mx-auto" aria-hidden="true" />
+            <MaterialIcon name="lock" size="xl" className="text-foreground mx-auto" />
             <h1 className="font-sans text-2xl font-bold text-foreground">
               Sign In to Manage Account Closure
             </h1>
@@ -132,7 +132,7 @@ export default function ClosureView({ initialSnapshot }: ClosureViewProps) {
             href="/settings"
             className="inline-flex items-center gap-1.5 text-xs font-semibold text-foreground hover:text-foreground"
           >
-            <ArrowLeft className="w-4 h-4" aria-hidden="true" />
+            <MaterialIcon name="arrow_back" size={16} />
             Back to Account Settings
           </Link>
           <div className="flex items-center gap-3">
@@ -205,7 +205,11 @@ export default function ClosureView({ initialSnapshot }: ClosureViewProps) {
           {/* Track 1: Seller Capability Closure */}
           <section className="bg-card border border-border rounded-2xl p-6 space-y-5">
             <div className="flex items-start gap-3">
-              <Store className="w-5 h-5 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" aria-hidden="true" />
+              <MaterialIcon
+                name="storefront"
+                size="sm"
+                className="text-amber-600 dark:text-amber-400 shrink-0 mt-0.5"
+              />
               <div>
                 <h2 className="font-sans text-lg font-bold text-foreground">
                   Track 1: Close Seller Capabilities Only
@@ -263,7 +267,7 @@ export default function ClosureView({ initialSnapshot }: ClosureViewProps) {
           {/* Track 2: Full Account Closure */}
           <section className="bg-card border border-border rounded-2xl p-6 space-y-5">
             <div className="flex items-start gap-3">
-              <AlertTriangle className="w-5 h-5 text-destructive shrink-0 mt-0.5" aria-hidden="true" />
+              <MaterialIcon name="warning" size="sm" className="text-destructive shrink-0 mt-0.5" />
               <div>
                 <h2 className="font-sans text-lg font-bold text-foreground">
                   Track 2: Close Full NairaScout Account
@@ -313,13 +317,13 @@ export default function ClosureView({ initialSnapshot }: ClosureViewProps) {
                 }
                 className="w-full inline-flex items-center justify-center gap-2 px-5 py-2.5 text-xs font-semibold text-destructive-foreground bg-destructive rounded-xl hover:bg-destructive/90 disabled:opacity-45 cursor-pointer"
               >
-                <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                <MaterialIcon name="delete" size={14} />
                 {busy ? 'Closing Full Account...' : 'Close Full Account & Preserve Ledger'}
               </button>
             </form>
 
             <div className="flex items-center gap-2 text-xs text-muted-foreground pt-2 border-t border-border">
-              <CheckCircle2 className="w-4 h-4 text-foreground shrink-0" aria-hidden="true" />
+              <MaterialIcon name="check_circle" size={16} className="text-foreground shrink-0" />
               <span>
                 Historical orders, referral events, and ancestry chains remain non-deletable for
                 downstream Scouts.

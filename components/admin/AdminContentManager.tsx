@@ -1,7 +1,7 @@
 'use client';
 
 import { useState } from 'react';
-import { BookOpen, ChevronDown, Eye, FileText, Pencil, Plus, Scale } from 'lucide-react';
+import { MaterialIcon } from '@/components/ui/MaterialIcon';
 import type { AdminRole } from '@/lib/auth/rbac';
 import {
   HELP_ARTICLE_CATEGORIES,
@@ -234,7 +234,7 @@ export function AdminContentManager({
     <section className="space-y-6">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div className="flex items-center gap-2">
-          <Scale className="w-5 h-5 text-foreground" aria-hidden="true" />
+          <MaterialIcon name="balance" size="sm" className="text-foreground" />
           <div>
             <h2 className="font-sans text-xl md:text-2xl font-bold text-foreground">
               Platform Policies &amp; Help Centre CMS
@@ -289,9 +289,9 @@ export function AdminContentManager({
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-2">
                 {editingPolicyId ? (
-                  <Pencil className="w-4 h-4 text-foreground" aria-hidden="true" />
+                  <MaterialIcon name="edit" size={16} className="text-foreground" />
                 ) : (
-                  <Plus className="w-4 h-4 text-foreground" aria-hidden="true" />
+                  <MaterialIcon name="add" size={16} className="text-foreground" />
                 )}
                 <h3 className="font-sans text-base font-bold text-foreground">
                   {editingPolicyId ? 'Edit Platform Policy' : 'Create Platform Policy'}
@@ -398,7 +398,7 @@ export function AdminContentManager({
                   onClick={() => setPreviewPolicyMd((p) => !p)}
                   className="inline-flex items-center gap-1 text-[11px] font-semibold text-foreground hover:underline cursor-pointer"
                 >
-                  <Eye className="w-3 h-3" aria-hidden="true" />
+                  <MaterialIcon name="visibility" size={12} />
                   {previewPolicyMd ? 'Edit Markdown' : 'Preview'}
                 </button>
               </div>
@@ -474,7 +474,7 @@ export function AdminContentManager({
                   <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
                     <div className="space-y-1">
                       <div className="flex flex-wrap items-center gap-2">
-                        <FileText className="w-3.5 h-3.5 text-foreground" aria-hidden="true" />
+                        <MaterialIcon name="description" size={14} className="text-foreground" />
                         <span className="font-sans text-sm font-semibold text-foreground">
                           {pol.title}
                         </span>
@@ -505,7 +505,7 @@ export function AdminContentManager({
                         onClick={() => loadPolicyIntoForm(pol)}
                         className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium border border-border rounded-lg text-foreground hover:bg-muted cursor-pointer"
                       >
-                        <Pencil className="w-3 h-3" aria-hidden="true" />
+                        <MaterialIcon name="edit" size={12} />
                         Edit
                       </button>
                       <button
@@ -538,9 +538,9 @@ export function AdminContentManager({
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-2">
                 {editingArticleId ? (
-                  <Pencil className="w-4 h-4 text-foreground" aria-hidden="true" />
+                  <MaterialIcon name="edit" size={16} className="text-foreground" />
                 ) : (
-                  <Plus className="w-4 h-4 text-foreground" aria-hidden="true" />
+                  <MaterialIcon name="add" size={16} className="text-foreground" />
                 )}
                 <h3 className="font-sans text-base font-bold text-foreground">
                   {editingArticleId ? 'Edit Help Article' : 'Create Help Article'}
@@ -616,9 +616,10 @@ export function AdminContentManager({
                       </option>
                     ))}
                   </select>
-                  <ChevronDown
-                    className="w-3.5 h-3.5 text-muted-foreground absolute right-3.5 top-1/2 -translate-y-1/2 pointer-events-none"
-                    aria-hidden="true"
+                  <MaterialIcon
+                    name="keyboard_arrow_down"
+                    size={14}
+                    className="text-muted-foreground absolute right-3.5 top-1/2 -translate-y-1/2 pointer-events-none"
                   />
                 </div>
               </div>
@@ -644,9 +645,10 @@ export function AdminContentManager({
                       </option>
                     ))}
                   </select>
-                  <ChevronDown
-                    className="w-3.5 h-3.5 text-muted-foreground absolute right-3.5 top-1/2 -translate-y-1/2 pointer-events-none"
-                    aria-hidden="true"
+                  <MaterialIcon
+                    name="keyboard_arrow_down"
+                    size={14}
+                    className="text-muted-foreground absolute right-3.5 top-1/2 -translate-y-1/2 pointer-events-none"
                   />
                 </div>
               </div>
@@ -703,7 +705,7 @@ export function AdminContentManager({
                   onClick={() => setPreviewArticleMd((p) => !p)}
                   className="inline-flex items-center gap-1 text-[11px] font-semibold text-foreground hover:underline cursor-pointer"
                 >
-                  <Eye className="w-3 h-3" aria-hidden="true" />
+                  <MaterialIcon name="visibility" size={12} />
                   {previewArticleMd ? 'Edit Markdown' : 'Preview'}
                 </button>
               </div>
@@ -760,7 +762,7 @@ export function AdminContentManager({
                   <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
                     <div className="space-y-1">
                       <div className="flex flex-wrap items-center gap-2">
-                        <BookOpen className="w-3.5 h-3.5 text-foreground" aria-hidden="true" />
+                        <MaterialIcon name="menu_book" size={14} className="text-foreground" />
                         <span className="font-sans text-sm font-semibold text-foreground">
                           {art.title}
                         </span>
@@ -787,7 +789,7 @@ export function AdminContentManager({
                         onClick={() => loadArticleIntoForm(art)}
                         className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium border border-border rounded-lg text-foreground hover:bg-muted cursor-pointer"
                       >
-                        <Pencil className="w-3 h-3" aria-hidden="true" />
+                        <MaterialIcon name="edit" size={12} />
                         Edit
                       </button>
                       <button

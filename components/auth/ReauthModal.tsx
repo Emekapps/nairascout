@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { KeyRound, Mail, ShieldCheck, X } from 'lucide-react';
+import { MaterialIcon } from '@/components/ui/MaterialIcon';
 import type { NairaScoutSnapshot } from '@/lib/nairascout-store';
 import { createSupabaseBrowserClient } from '@/lib/supabase/client';
 
@@ -191,7 +191,7 @@ export function ReauthModal({
         <div className="flex items-start justify-between gap-3">
           <div className="space-y-1">
             <div className="inline-flex items-center gap-1.5 text-xs font-semibold text-success">
-              <ShieldCheck className="w-4 h-4" aria-hidden="true" />
+              <MaterialIcon name="verified_user" size={16} />
               Identity Confirmation Required
             </div>
             <h2 id="reauth-modal-title" className="font-sans text-lg font-bold text-foreground">
@@ -208,7 +208,7 @@ export function ReauthModal({
             aria-label="Close identity confirmation dialog"
             className="p-1.5 rounded-lg text-muted-foreground hover:text-foreground hover:bg-muted cursor-pointer"
           >
-            <X className="w-4 h-4" aria-hidden="true" />
+            <MaterialIcon name="close" size={16} />
           </button>
         </div>
 
@@ -225,7 +225,7 @@ export function ReauthModal({
                 : 'text-muted-foreground hover:text-foreground'
             }`}
           >
-            <KeyRound className="w-3.5 h-3.5" aria-hidden="true" />
+            <MaterialIcon name="key" size={14} />
             Password
           </button>
           <button
@@ -240,7 +240,7 @@ export function ReauthModal({
                 : 'text-muted-foreground hover:text-foreground'
             }`}
           >
-            <Mail className="w-3.5 h-3.5" aria-hidden="true" />
+            <MaterialIcon name="mail" size={14} />
             6-Digit Email OTP
           </button>
         </div>

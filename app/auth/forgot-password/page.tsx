@@ -2,7 +2,7 @@
 
 import { useState } from 'react';
 import Link from 'next/link';
-import { ArrowLeft, KeyRound, MailCheck } from 'lucide-react';
+import { MaterialIcon } from '@/components/ui/MaterialIcon';
 import {
   createSupabaseBrowserClient,
   isSupabaseBrowserConfigured,
@@ -50,7 +50,7 @@ export default function ForgotPasswordPage() {
             href="/auth/login"
             className="inline-flex items-center gap-1.5 text-xs font-medium text-muted-foreground hover:text-foreground"
           >
-            <ArrowLeft className="w-3.5 h-3.5" aria-hidden="true" />
+            <MaterialIcon name="arrow_back" size={14} />
             Back to Sign In
           </Link>
           <div className="flex items-center gap-3">
@@ -64,7 +64,7 @@ export default function ForgotPasswordPage() {
         <div className="bg-card text-card-foreground border border-border rounded-2xl p-7 space-y-5">
           <div>
             <div className="inline-flex items-center gap-1.5 text-xs font-semibold text-success">
-              <KeyRound className="w-4 h-4" aria-hidden="true" />
+              <MaterialIcon name="key" size={16} />
               Password Recovery
             </div>
             <h1 className="mt-1 font-sans text-2xl font-bold text-foreground">
@@ -87,7 +87,7 @@ export default function ForgotPasswordPage() {
           {submitted ? (
             <div className="p-4 bg-accent border border-border rounded-xl space-y-2 text-xs text-accent-foreground">
               <div className="flex items-center gap-2 font-semibold text-foreground">
-                <MailCheck className="w-4 h-4 text-success" aria-hidden="true" />
+                <MaterialIcon name="mark_email_read" size={16} className="text-success" />
                 Check Your Inbox
               </div>
               <p>{ANTI_ENUMERATION_RESET_NOTICE}</p>
