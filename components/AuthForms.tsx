@@ -3,7 +3,7 @@
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { ArrowLeft, KeyRound, Mail } from 'lucide-react';
+import { ArrowLeft, KeyRound, Mail } from '@/components/icons';
 import {
   createSupabaseBrowserClient,
   isSupabaseBrowserConfigured,

@@ -19,7 +19,7 @@ import {
   Upload,
   Video,
   X,
-} from 'lucide-react';
+} from '@/components/icons';
 import type {
   ActiveScoutDTO,
   ListingCategoryDTO,

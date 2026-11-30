@@ -1,7 +1,7 @@
 'use client';
 
 import { useState } from 'react';
-import { CheckCircle2, Mail, Minus, Plus, ShieldCheck, X } from 'lucide-react';
+import { CheckCircle2, Mail, Minus, Plus, ShieldCheck, X } from '@/components/icons';
 import type {
   MarketplaceOrder,
   NairaScoutSnapshot,

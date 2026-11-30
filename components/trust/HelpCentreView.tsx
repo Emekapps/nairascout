@@ -3,7 +3,7 @@
 import { useMemo, useState } from 'react';
 import Link from 'next/link';
 import { AnimatePresence, motion } from 'motion/react';
-import { ArrowLeft, BookOpen, ChevronRight, HelpCircle, Search, ShieldCheck, X } from 'lucide-react';
+import { ArrowLeft, BookOpen, ChevronRight, HelpCircle, Search, ShieldCheck, X } from '@/components/icons';
 import {
   HELP_ARTICLE_CATEGORIES,
   HELP_AUDIENCE_ROLES,

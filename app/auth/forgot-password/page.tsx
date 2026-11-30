@@ -2,7 +2,7 @@
 
 import { useState } from 'react';
 import Link from 'next/link';
-import { ArrowLeft, KeyRound, MailCheck } from 'lucide-react';
+import { ArrowLeft, KeyRound, MailCheck } from '@/components/icons';
 import {
   createSupabaseBrowserClient,
   isSupabaseBrowserConfigured,

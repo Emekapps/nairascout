@@ -3,7 +3,7 @@
 // NS-UI-310, NS-UI-321 & NS-SCT-015: Dedicated Privacy Settings View
 import { useState } from 'react';
 import Link from 'next/link';
-import { CheckCircle2, Lock } from 'lucide-react';
+import { CheckCircle2, Lock } from '@/components/icons';
 import type { ProfileVisibility } from '@/lib/auth/rbac';
 import type { InvitationPolicy, NairaScoutSnapshot } from '@/lib/nairascout-store';
 import { UserIdentityRow } from '@/components/shared/UserIdentityRow';

@@ -21,7 +21,7 @@ import {
   ShieldAlert,
   Tags,
   Users,
-} from 'lucide-react';
+} from '@/components/icons';
 import {
   ALL_PLATFORM_ADMIN_ROLES,
   type AccountStatus,

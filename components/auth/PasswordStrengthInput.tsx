@@ -1,7 +1,7 @@
 'use client';
 
 import { useMemo, useState } from 'react';
-import { Eye, EyeOff, ShieldAlert, ShieldCheck } from 'lucide-react';
+import { Eye, EyeOff, ShieldAlert, ShieldCheck } from '@/components/icons';
 import {
   MAX_PASSWORD_LENGTH,
   MIN_PASSWORD_LENGTH,

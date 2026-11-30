@@ -2,7 +2,7 @@
 
 import { Fragment, useMemo, useState } from 'react';
 import Link from 'next/link';
-import { X } from 'lucide-react';
+import { X } from '@/components/icons';
 import type { NairaScoutSnapshot, ProductListing } from '@/lib/nairascout-store';
 import { DEFAULT_LISTING_CATEGORIES_SEED } from '@/lib/constants/nigeria-and-categories';
 import {

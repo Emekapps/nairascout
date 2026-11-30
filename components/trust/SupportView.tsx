@@ -3,7 +3,7 @@
 // NS-UI-331: Dedicated Support & Appeal Case Page moved out of Trust & 13-Gen Guide
 import { useState } from 'react';
 import Link from 'next/link';
-import { ArrowLeft, Bell, LifeBuoy, LogIn, ShieldCheck } from 'lucide-react';
+import { ArrowLeft, Bell, LifeBuoy, LogIn, ShieldCheck } from '@/components/icons';
 import {
   NAIRASCOUT_ACCOUNTING_BOUNDARY,
   NAIRASCOUT_EARNINGS_DISCLAIMER,

@@ -3,7 +3,7 @@
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { ArrowLeft, QrCode, ShieldAlert, ShieldCheck, Smartphone } from 'lucide-react';
+import { ArrowLeft, QrCode, ShieldAlert, ShieldCheck, Smartphone } from '@/components/icons';
 import { createSupabaseBrowserClient } from '@/lib/supabase/client';
 import { ThemeToggle } from '../layout/ThemeToggle';
 

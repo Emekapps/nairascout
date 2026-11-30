@@ -12,7 +12,7 @@ import {
   ShieldCheck,
   Store,
   TrendingUp,
-} from 'lucide-react';
+} from '@/components/icons';
 import type {
   GlobalSearchCategoryHit,
   GlobalSearchPersonHit,

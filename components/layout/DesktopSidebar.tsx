@@ -21,7 +21,7 @@ import {
   Store,
   Users,
   Wallet,
-} from 'lucide-react';
+} from '@/components/icons';
 import type { ActiveScoutDTO } from '@/lib/nairascout-store';
 import type { NavTab } from '@/components/HeaderNav';
 import { UserAvatar } from '@/components/shared/UserAvatar';

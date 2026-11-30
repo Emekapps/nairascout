@@ -1,7 +1,7 @@
 'use client';
 
 import { useState } from 'react';
-import { BookOpen, ChevronDown, Eye, FileText, Pencil, Plus, Scale } from 'lucide-react';
+import { BookOpen, ChevronDown, Eye, FileText, Pencil, Plus, Scale } from '@/components/icons';
 import type { AdminRole } from '@/lib/auth/rbac';
 import {
   HELP_ARTICLE_CATEGORIES,

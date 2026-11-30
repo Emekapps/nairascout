@@ -2,7 +2,7 @@
 
 import { useState } from 'react';
 import Link from 'next/link';
-import { ArrowLeft, CheckCircle2, FileUp, ShieldAlert } from 'lucide-react';
+import { ArrowLeft, CheckCircle2, FileUp, ShieldAlert } from '@/components/icons';
 import { ThemeToggle } from '@/components/layout/ThemeToggle';
 
 // NS-AUT-007: Support-assisted account recovery intake form (lost email access)

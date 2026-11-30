@@ -16,7 +16,7 @@ import {
   Store,
   UserPlus,
   X,
-} from 'lucide-react';
+} from '@/components/icons';
 import type { NairaScoutSnapshot, ProductListing } from '@/lib/nairascout-store';
 import { CommissionBreakdown, formatKoboToNaira } from '@/lib/commission-engine';
 import { DEFAULT_LISTING_CATEGORIES_SEED } from '@/lib/constants/nigeria-and-categories';

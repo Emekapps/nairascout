@@ -3,7 +3,7 @@
 import { Suspense, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { ArrowLeft, MailCheck, ShieldCheck } from 'lucide-react';
+import { ArrowLeft, MailCheck, ShieldCheck } from '@/components/icons';
 import { createSupabaseBrowserClient } from '@/lib/supabase/client';
 import { ThemeToggle } from '@/components/layout/ThemeToggle';
 import { provisionPostgreSqlProfile } from '@/components/auth/RegisterWizard';

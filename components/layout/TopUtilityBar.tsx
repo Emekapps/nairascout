@@ -17,7 +17,7 @@ import {
   Tag,
   User,
   X,
-} from 'lucide-react';
+} from '@/components/icons';
 import { ThemeToggle } from './ThemeToggle';
 import type {
   GlobalSearchCategoryHit,

@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { KeyRound, Mail, ShieldCheck, X } from 'lucide-react';
+import { KeyRound, Mail, ShieldCheck, X } from '@/components/icons';
 import type { NairaScoutSnapshot } from '@/lib/nairascout-store';
 import { createSupabaseBrowserClient } from '@/lib/supabase/client';
 

@@ -15,7 +15,7 @@ import {
   Store,
   Users,
   XCircle,
-} from 'lucide-react';
+} from '@/components/icons';
 import type {
   NairaScoutSnapshot,
   OrderFulfilmentStatus,

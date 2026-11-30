@@ -9,12 +9,12 @@ import {
   CopyPlus,
   CreditCard,
   ExternalLink,
-  Forward,
   Play,
   ShieldCheck,
   Store,
   X,
 } from 'lucide-react';
+import { ShareArrow } from '@/components/icons';
 import type { ProductListing } from '@/lib/nairascout-store';
 import { formatWholeNaira } from '@/lib/commission-engine';
 import { getVideoEmbedInfo } from '@/lib/media/video-links';
@@ -366,11 +366,11 @@ export function ProductCard({
               )}
             </div>
 
-            {/* Verified Badge on Top-Right of Image Slider */}
+            {/* Verified Badge on Top-Left of Image Slider */}
             {product.isSellerVerified && (
               <span
                 title="KYC Verified Seller"
-                className="absolute top-2.5 right-2.5 inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-[#1E241E]/85 text-white border border-white/20 text-[11px] font-semibold backdrop-blur-xs shadow-sm pointer-events-none"
+                className="absolute top-2.5 left-2.5 inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-[#1E241E]/85 text-white border border-white/20 text-[11px] font-semibold backdrop-blur-xs shadow-sm pointer-events-none"
               >
                 <ShieldCheck className="w-3.5 h-3.5 text-[#6E9470]" aria-hidden="true" />
                 Verified
@@ -461,8 +461,8 @@ export function ProductCard({
           </Link>
         </div>
 
-        {/* Bottom Row: Left = CreditCard (Buy) + Forward (Share) + CopyPlus (Duplicate); Right = Stock left • Sold • Days */}
-        <div className="pt-2 border-t border-border/60 flex items-center justify-between gap-2">
+        {/* Bottom Row: Left = CreditCard (Buy) + ShareArrow (Share) + CopyPlus (Duplicate); Right = Stock left • Sold • Days */}
+        <div className="pt-2.5 border-t border-border/60 flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2 shrink-0">
             <button
               type="button"
@@ -470,9 +470,17 @@ export function ProductCard({
               onClick={() => onBuyDirect(product)}
               aria-label={`Buy ${product.title}`}
               title={product.stock <= 0 ? 'Out of stock' : 'Buy product'}
-              className="inline-flex items-center justify-center w-9 h-9 rounded-lg bg-[#6B4214] text-[#FFFFFF] hover:bg-[#56340F] dark:bg-[#8A5820] dark:hover:bg-[#754A1A] disabled:opacity-45 transition-colors cursor-pointer"
+              className="inline-flex items-center justify-center w-[42px] h-[42px] rounded-xl border border-border bg-card text-foreground hover:bg-muted disabled:opacity-45 transition-colors cursor-pointer"
             >
-              <CreditCard className="w-4 h-4" aria-hidden="true" />
+              <CreditCard
+                size={32}
+                strokeWidth={2}
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                fill="none"
+                className="w-8 h-8 shrink-0"
+                aria-hidden="true"
+              />
             </button>
 
             <button
@@ -480,9 +488,9 @@ export function ProductCard({
               onClick={() => onRefer(product)}
               aria-label={`Share ${product.title}`}
               title="Share product referral"
-              className="inline-flex items-center justify-center w-9 h-9 rounded-lg bg-[#2E5339] text-[#FFFFFF] hover:bg-[#23412C] dark:bg-[#3A6B49] dark:hover:bg-[#305A3D] transition-colors cursor-pointer"
+              className="inline-flex items-center justify-center w-[42px] h-[42px] rounded-xl border border-border bg-card text-foreground hover:bg-muted transition-colors cursor-pointer"
             >
-              <Forward className="w-4 h-4" aria-hidden="true" />
+              <ShareArrow className="w-8 h-8 shrink-0" aria-hidden="true" />
             </button>
 
             {onDuplicate && (
@@ -491,9 +499,17 @@ export function ProductCard({
                 onClick={() => onDuplicate(product)}
                 aria-label={`Duplicate ${product.title}`}
                 title="Duplicate listing"
-                className="inline-flex items-center justify-center w-9 h-9 rounded-lg border border-border bg-card text-foreground hover:bg-muted transition-colors cursor-pointer"
+                className="inline-flex items-center justify-center w-[42px] h-[42px] rounded-xl border border-border bg-card text-foreground hover:bg-muted transition-colors cursor-pointer"
               >
-                <CopyPlus className="w-4 h-4" aria-hidden="true" />
+                <CopyPlus
+                  size={32}
+                  strokeWidth={2}
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  fill="none"
+                  className="w-8 h-8 shrink-0"
+                  aria-hidden="true"
+                />
               </button>
             )}
           </div>

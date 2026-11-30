@@ -12,7 +12,7 @@ import {
   Loader2,
   ShieldCheck,
   UserPlus,
-} from 'lucide-react';
+} from '@/components/icons';
 import { validatePasswordLocally } from '@/lib/auth/password-policy';
 import {
   NIGERIAN_STATES_SEED,

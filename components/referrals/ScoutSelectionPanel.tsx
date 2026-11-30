@@ -4,7 +4,7 @@
 import { useMemo, useState } from 'react';
 import Link from 'next/link';
 import { AnimatePresence, motion, type PanInfo } from 'motion/react';
-import { Check, Loader2, Share2, Users, X } from 'lucide-react';
+import { Check, Loader2, ShareArrow, Users, X } from '@/components/icons';
 import type {
   NairaScoutSnapshot,
   ProductListing,
@@ -252,9 +252,9 @@ export function ScoutSelectionPanel({
                         {isBusy ? (
                           <Loader2 className="w-3 h-3 animate-spin" aria-hidden="true" />
                         ) : isShared ? (
-                          <Check className="w-3 h-3 stroke-[3]" aria-hidden="true" />
+                          <Check className="w-3 h-3" aria-hidden="true" />
                         ) : (
-                          <Share2 className="w-3 h-3" aria-hidden="true" />
+                          <ShareArrow className="w-3 h-3" aria-hidden="true" />
                         )}
                       </span>
                     </div>
@@ -314,7 +314,7 @@ export function ScoutSelectionPanel({
             }}
             className="w-full h-9 px-3 rounded-xl bg-[#2E5339] hover:bg-[#23412C] dark:bg-[#3A6B49] dark:hover:bg-[#305A3D] text-white text-[11px] font-bold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
           >
-            <Share2 className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+            <ShareArrow className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
             <span>Share Link / Social</span>
           </button>
         </motion.div>

@@ -9,7 +9,7 @@ import {
   Percent,
   ShieldCheck,
   Wallet,
-} from 'lucide-react';
+} from '@/components/icons';
 import {
   NAIRASCOUT_TAGLINE,
   NAIRASCOUT_VALUE_PROPOSITION,

@@ -1,6 +1,6 @@
 import Link from 'next/link';
 import { cookies } from 'next/headers';
-import { ArrowLeft, Package } from 'lucide-react';
+import { ArrowLeft, Package } from '@/components/icons';
 import { extractSessionIdentityFromRequest } from '@/lib/auth/session';
 import { formatPostgresError, isPostgresConfigured } from '@/lib/db';
 import { ensureUserProvisionedInDb, getNairaScoutSnapshot } from '@/lib/nairascout-store';

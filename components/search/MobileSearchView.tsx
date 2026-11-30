@@ -12,7 +12,7 @@ import {
   Tag,
   User,
   X,
-} from 'lucide-react';
+} from '@/components/icons';
 import type {
   GlobalSearchCategoryHit,
   GlobalSearchPersonHit,

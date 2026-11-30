@@ -8,7 +8,7 @@ import {
   CheckCheck,
   ChevronRight,
   Lock,
-} from 'lucide-react';
+} from '@/components/icons';
 import type { NairaScoutSnapshot, PlatformNotification } from '@/lib/nairascout-store';
 import { ThemeToggle } from './layout/ThemeToggle';
 import { SiteFooter } from './layout/SiteFooter';

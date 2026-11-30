@@ -2,7 +2,7 @@
 
 import { useState } from 'react';
 import Link from 'next/link';
-import { Bell, BookOpen, ExternalLink, HelpCircle, LifeBuoy, X } from 'lucide-react';
+import { Bell, BookOpen, ExternalLink, HelpCircle, LifeBuoy, X } from '@/components/icons';
 import {
   DEFAULT_PLATFORM_POLICIES_SEED,
   NAIRASCOUT_ACCOUNTING_BOUNDARY,

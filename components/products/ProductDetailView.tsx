@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import {
   ArrowLeft,
@@ -55,7 +55,13 @@ export default function ProductDetailView({
   const [snapshot, setSnapshot] = useState<NairaScoutSnapshot>(initialSnapshot);
   const [activeImageIdx, setActiveImageIdx] = useState(0);
   const [activeVideoIdx, setActiveVideoIdx] = useState<number | null>(null);
-  const [touchStartX, setTouchStartX] = useState<number | null>(null);
+  const [dragOffsetPx, setDragOffsetPx] = useState(0);
+  const [isDragging, setIsDragging] = useState(false);
+  const touchStateRef = useRef<{
+    startX: number;
+    startY: number;
+    lockedAxis: 'x' | 'y' | null;
+  } | null>(null);
   const [selectedVariantId, setSelectedVariantId] = useState<string | null>(
     () => product.variants?.[0]?.id ?? null
   );
@@ -198,18 +204,59 @@ export default function ProductDetailView({
   };
 
   const handleTouchStart = (e: React.TouchEvent) => {
-    setTouchStartX(e.touches[0]?.clientX ?? null);
+    if (images.length <= 1) return;
+    const touch = e.touches[0];
+    if (!touch) return;
+    touchStateRef.current = {
+      startX: touch.clientX,
+      startY: touch.clientY,
+      lockedAxis: null,
+    };
+    setIsDragging(true);
+    setDragOffsetPx(0);
   };
 
-  const handleTouchEnd = (e: React.TouchEvent) => {
-    if (touchStartX === null || images.length <= 1) return;
-    const endX = e.changedTouches[0]?.clientX ?? touchStartX;
-    const delta = endX - touchStartX;
-    if (Math.abs(delta) > 36) {
-      if (delta < 0) goNextImage();
-      else goPrevImage();
+  const handleTouchMove = (e: React.TouchEvent) => {
+    const state = touchStateRef.current;
+    if (!state || images.length <= 1) return;
+    const touch = e.touches[0];
+    if (!touch) return;
+
+    const dx = touch.clientX - state.startX;
+    const dy = touch.clientY - state.startY;
+
+    if (!state.lockedAxis) {
+      if (Math.abs(dx) < 6 && Math.abs(dy) < 6) return;
+      state.lockedAxis = Math.abs(dx) >= Math.abs(dy) ? 'x' : 'y';
     }
-    setTouchStartX(null);
+
+    if (state.lockedAxis === 'x') {
+      const atStart = safeImageIdx === 0 && dx > 0;
+      const atEnd = safeImageIdx === images.length - 1 && dx < 0;
+      setDragOffsetPx(atStart || atEnd ? dx * 0.35 : dx);
+    }
+  };
+
+  const handleTouchEnd = () => {
+    const state = touchStateRef.current;
+    touchStateRef.current = null;
+    setIsDragging(false);
+
+    if (!state || state.lockedAxis !== 'x' || images.length <= 1) {
+      setDragOffsetPx(0);
+      return;
+    }
+
+    const threshold = 40;
+    if (dragOffsetPx < -threshold && safeImageIdx < images.length - 1) {
+      setActiveVideoIdx(null);
+      setActiveImageIdx(safeImageIdx + 1);
+    } else if (dragOffsetPx > threshold && safeImageIdx > 0) {
+      setActiveVideoIdx(null);
+      setActiveImageIdx(safeImageIdx - 1);
+    }
+
+    setDragOffsetPx(0);
   };
 
   const toggleAccordion = (key: AccordionKey) => {
@@ -410,16 +457,41 @@ export default function ProductDetailView({
                     </div>
                   ) : (
                     <div
-                      className="relative aspect-square lg:aspect-[4/5] w-full rounded-xl overflow-hidden bg-[#EDE4D7] dark:bg-[#262E2A] border border-border"
+                      className="relative aspect-square lg:aspect-[4/5] w-full rounded-xl overflow-hidden bg-[#EDE4D7] dark:bg-[#262E2A] border border-border touch-pan-y select-none"
                       onTouchStart={handleTouchStart}
+                      onTouchMove={handleTouchMove}
                       onTouchEnd={handleTouchEnd}
+                      onTouchCancel={handleTouchEnd}
                     >
-                      <ProductImage
-                        src={images[safeImageIdx] || liveProduct.imageUrl}
-                        alt={liveProduct.title}
-                        category={liveProduct.category}
-                        className="w-full h-full bg-[#EDE4D7] dark:bg-[#262E2A]"
-                      />
+                      <div
+                        className="flex h-full w-full will-change-transform"
+                        style={{
+                          transform: `translate3d(calc(${-safeImageIdx * 100}% + ${dragOffsetPx}px), 0, 0)`,
+                          transition: isDragging ? 'none' : 'transform 500ms ease-in-out',
+                        }}
+                      >
+                        {images.length > 0 ? (
+                          images.map((imgSrc, idx) => (
+                            <div key={`pdp-slide-${idx}`} className="w-full h-full shrink-0">
+                              <ProductImage
+                                src={imgSrc}
+                                alt={`${liveProduct.title}${images.length > 1 ? ` (${idx + 1}/${images.length})` : ''}`}
+                                category={liveProduct.category}
+                                className="w-full h-full bg-[#EDE4D7] dark:bg-[#262E2A]"
+                              />
+                            </div>
+                          ))
+                        ) : (
+                          <div className="w-full h-full shrink-0">
+                            <ProductImage
+                              src={liveProduct.imageUrl}
+                              alt={liveProduct.title}
+                              category={liveProduct.category}
+                              className="w-full h-full bg-[#EDE4D7] dark:bg-[#262E2A]"
+                            />
+                          </div>
+                        )}
+                      </div>
 
                       {images.length > 1 && (
                         <>

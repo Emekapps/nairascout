@@ -3,7 +3,7 @@
 // NS-UI-341: Draggable Bottom Sheet for Browsing & Filtering Nigerian States AND Local Government Areas (LGAs)
 import { useMemo, useState } from 'react';
 import { AnimatePresence, motion, useDragControls, type PanInfo } from 'motion/react';
-import { Check, ChevronDown, Clock, MapPin, Search, X } from 'lucide-react';
+import { Check, ChevronDown, Clock, MapPin, Search, X } from '@/components/icons';
 import type { NigerianLgaDTO } from '@/lib/nairascout-store';
 import { NIGERIAN_LGAS_SEED, NIGERIAN_STATES_SEED } from '@/lib/constants/nigeria-and-categories';
 

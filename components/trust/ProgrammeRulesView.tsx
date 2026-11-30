@@ -2,7 +2,7 @@
 
 import { useMemo, useState } from 'react';
 import Link from 'next/link';
-import { ArrowLeft, BookOpen, HelpCircle, Scale, ShieldCheck } from 'lucide-react';
+import { ArrowLeft, BookOpen, HelpCircle, Scale, ShieldCheck } from '@/components/icons';
 import {
   NAIRASCOUT_ACCOUNTING_BOUNDARY,
   NAIRASCOUT_EARNINGS_DISCLAIMER,

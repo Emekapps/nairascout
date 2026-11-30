@@ -1,7 +1,7 @@
 'use client';
 
 import { useSyncExternalStore } from 'react';
-import { Info } from 'lucide-react';
+import { Info } from '@/components/icons';
 
 interface DismissibleNoticePanelProps {
   storageKey: string;

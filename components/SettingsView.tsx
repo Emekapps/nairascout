@@ -20,7 +20,7 @@ import {
   ShieldCheck,
   Smartphone,
   Trash2,
-} from 'lucide-react';
+} from '@/components/icons';
 import {
   formatRemainingCooldown,
   REAUTH_WINDOW_MS,

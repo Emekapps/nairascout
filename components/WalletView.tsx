@@ -12,7 +12,7 @@ import {
   Loader2,
   RotateCcw,
   ShieldCheck,
-} from 'lucide-react';
+} from '@/components/icons';
 import { formatRemainingCooldown } from '@/lib/auth/rbac';
 import type {
   LedgerEntryStatus,

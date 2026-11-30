@@ -10,10 +10,10 @@ import {
   ExternalLink,
   MessageCircle,
   Send,
-  Share2,
+  ShareArrow,
   Users,
   X,
-} from 'lucide-react';
+} from '@/components/icons';
 import type {
   NairaScoutSnapshot,
   ProductListing,
@@ -223,7 +223,7 @@ export default function ReferProductModal({
               rel="noopener noreferrer"
               className="w-full h-11 px-4 rounded-full bg-[#2E5339] text-white hover:bg-[#23412C] dark:bg-[#3A6B49] dark:hover:bg-[#305A3D] font-sans text-xs sm:text-sm font-semibold flex items-center justify-center gap-2 transition-colors"
             >
-              <Share2 className="w-4 h-4" aria-hidden="true" />
+              <ShareArrow className="w-4 h-4" aria-hidden="true" />
               Share on X / Twitter
               <ExternalLink className="w-3.5 h-3.5 opacity-80" aria-hidden="true" />
             </a>

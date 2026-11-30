@@ -3,7 +3,7 @@
 // NS-UI-310 & NS-UI-318: Dedicated Inbox & Sent Referrals Views
 import { useMemo, useState } from 'react';
 import Link from 'next/link';
-import { Inbox, Search, Send, ShoppingBag, X } from 'lucide-react';
+import { Inbox, Search, Send, ShoppingBag, X } from '@/components/icons';
 import type {
   NairaScoutSnapshot,
   ProductListing,

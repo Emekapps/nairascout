@@ -23,7 +23,7 @@ import {
   Users,
   Wallet,
   X,
-} from 'lucide-react';
+} from '@/components/icons';
 import type { ActiveScoutDTO } from '@/lib/nairascout-store';
 import { formatWholeNaira } from '@/lib/commission-engine';
 import type { NavTab } from '@/components/HeaderNav';
