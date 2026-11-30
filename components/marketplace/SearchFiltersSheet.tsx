@@ -3,7 +3,7 @@
 // NS-UI-343: Bottom Drawer Sheet for Additional Search Filters (Commission range, Sold, Forwarded, Period)
 import { useState } from 'react';
 import { AnimatePresence, motion, useDragControls, type PanInfo } from 'motion/react';
-import { MaterialIcon } from '@/components/ui/MaterialIcon';
+import { Calendar, Check, RotateCcw, SlidersHorizontal, X } from 'lucide-react';
 import {
   COMMISSION_RANGE_OPTIONS,
   DEFAULT_MARKETPLACE_FILTERS,
@@ -85,7 +85,7 @@ export function SearchFiltersSheet({
             {/* Header */}
             <div className="flex items-center justify-between gap-3 pb-3 border-b border-border shrink-0">
               <div className="flex items-center gap-2">
-                <MaterialIcon name="tune" size="sm" className="text-foreground" />
+                <SlidersHorizontal className="w-4 h-4 text-foreground" aria-hidden="true" />
                 <h2 className="font-sans text-base font-bold text-foreground">
                   Search Filters
                 </h2>
@@ -96,7 +96,7 @@ export function SearchFiltersSheet({
                 aria-label="Close search filters"
                 className="p-2 -mr-1 rounded-lg text-muted-foreground hover:text-foreground hover:bg-muted cursor-pointer"
               >
-                <MaterialIcon name="close" size="sm" />
+                <X className="w-5 h-5" />
               </button>
             </div>
 
@@ -138,7 +138,7 @@ export function SearchFiltersSheet({
                             : 'bg-background text-foreground border-border hover:bg-muted font-medium'
                         }`}
                       >
-                        {active && <MaterialIcon name="check" size="xs" className="shrink-0" />}
+                        {active && <Check className="w-3 h-3 shrink-0" aria-hidden="true" />}
                         <span className="font-numeric tabular-nums">{opt.label}</span>
                       </button>
                     );
@@ -182,7 +182,7 @@ export function SearchFiltersSheet({
                             : 'bg-background text-foreground border-border hover:bg-muted font-medium'
                         }`}
                       >
-                        {active && <MaterialIcon name="check" size="xs" className="shrink-0" />}
+                        {active && <Check className="w-3 h-3 shrink-0" aria-hidden="true" />}
                         <span className="font-numeric tabular-nums">{opt.label}</span>
                       </button>
                     );
@@ -226,7 +226,7 @@ export function SearchFiltersSheet({
                             : 'bg-background text-foreground border-border hover:bg-muted font-medium'
                         }`}
                       >
-                        {active && <MaterialIcon name="check" size="xs" className="shrink-0" />}
+                        {active && <Check className="w-3 h-3 shrink-0" aria-hidden="true" />}
                         <span className="font-numeric tabular-nums">{opt.label}</span>
                       </button>
                     );
@@ -259,7 +259,7 @@ export function SearchFiltersSheet({
                             : 'bg-background text-foreground border-border hover:bg-muted font-medium'
                         }`}
                       >
-                        {active && <MaterialIcon name="check" size="xs" className="shrink-0" />}
+                        {active && <Check className="w-3 h-3 shrink-0" aria-hidden="true" />}
                         <span>{opt.label}</span>
                       </button>
                     );
@@ -273,7 +273,7 @@ export function SearchFiltersSheet({
                         htmlFor="filter-date-from"
                         className="flex items-center gap-1.5 text-[11px] font-semibold text-muted-foreground"
                       >
-                        <MaterialIcon name="calendar_today" size="xs" />
+                        <Calendar className="w-3 h-3" aria-hidden="true" />
                         From
                       </label>
                       <input
@@ -292,7 +292,7 @@ export function SearchFiltersSheet({
                         htmlFor="filter-date-to"
                         className="flex items-center gap-1.5 text-[11px] font-semibold text-muted-foreground"
                       >
-                        <MaterialIcon name="calendar_today" size="xs" />
+                        <Calendar className="w-3 h-3" aria-hidden="true" />
                         To
                       </label>
                       <input
@@ -318,7 +318,7 @@ export function SearchFiltersSheet({
                 onClick={handleReset}
                 className="inline-flex items-center justify-center gap-1.5 px-4 h-11 rounded-xl border border-border bg-background hover:bg-muted text-xs font-semibold text-foreground cursor-pointer"
               >
-                <MaterialIcon name="restart_alt" size="xs" />
+                <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
                 Reset
               </button>
               <button

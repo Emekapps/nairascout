@@ -4,7 +4,20 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { AnimatePresence, motion } from 'motion/react';
-import { MaterialIcon } from '@/components/ui/MaterialIcon';
+import {
+  ArrowLeft,
+  Bell,
+  Loader2,
+  LogIn,
+  MapPin,
+  Package,
+  Search,
+  SlidersHorizontal,
+  Store,
+  Tag,
+  User,
+  X,
+} from 'lucide-react';
 import { ThemeToggle } from './ThemeToggle';
 import type {
   GlobalSearchCategoryHit,
@@ -225,7 +238,7 @@ export function TopUtilityBar({
         </p>
       ) : searching && !searchResults ? (
         <div className="px-4 py-4 flex items-center gap-2 text-xs text-muted-foreground">
-          <MaterialIcon name="progress_activity" size="xs" className="animate-spin" />
+          <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
           Searching NairaScout...
         </div>
       ) : !hasAnyResults ? (
@@ -246,10 +259,9 @@ export function TopUtilityBar({
                   Products
                 </span>
                 {searching && (
-                  <MaterialIcon
-                    name="progress_activity"
-                    size={14}
-                    className="animate-spin text-muted-foreground"
+                  <Loader2
+                    className="w-3 h-3 animate-spin text-muted-foreground"
+                    aria-hidden="true"
                   />
                 )}
               </div>
@@ -281,10 +293,9 @@ export function TopUtilityBar({
                             className="w-full h-full object-cover"
                           />
                         ) : (
-                          <MaterialIcon
-                            name="inventory_2"
-                            size="xs"
-                            className="text-muted-foreground"
+                          <Package
+                            className="w-4 h-4 text-muted-foreground"
+                            aria-hidden="true"
                           />
                         )}
                       </div>
@@ -335,10 +346,9 @@ export function TopUtilityBar({
                     >
                       <div className="flex items-center gap-2.5 min-w-0">
                         <span className="w-7 h-7 rounded-lg bg-secondary flex items-center justify-center shrink-0">
-                          <MaterialIcon
-                            name="sell"
-                            size="xs"
-                            className="text-secondary-foreground"
+                          <Tag
+                            className="w-3.5 h-3.5 text-secondary-foreground"
+                            aria-hidden="true"
                           />
                         </span>
                         <span className="font-sans text-xs font-semibold text-foreground truncate">
@@ -396,7 +406,7 @@ export function TopUtilityBar({
                             </span>
                             {person.isSeller && (
                               <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-md bg-accent text-accent-foreground text-[10px] font-semibold shrink-0">
-                                <MaterialIcon name="storefront" size={12} />
+                                <Store className="w-2.5 h-2.5" aria-hidden="true" />
                                 Seller
                               </span>
                             )}
@@ -407,10 +417,9 @@ export function TopUtilityBar({
                           </p>
                         </div>
                       </div>
-                      <MaterialIcon
-                        name="person"
-                        size="xs"
-                        className="text-muted-foreground shrink-0"
+                      <User
+                        className="w-3.5 h-3.5 text-muted-foreground shrink-0"
+                        aria-hidden="true"
                       />
                     </button>
                   );
@@ -431,7 +440,7 @@ export function TopUtilityBar({
             href="/"
             className="inline-flex items-center gap-1.5 text-xs font-semibold text-foreground hover:text-muted-foreground whitespace-nowrap shrink-0"
           >
-            <MaterialIcon name="arrow_back" size="xs" />
+            <ArrowLeft className="w-4 h-4" aria-hidden="true" />
             Back to Home
           </Link>
         ) : (
@@ -463,10 +472,9 @@ export function TopUtilityBar({
                 }}
                 className="relative"
               >
-                <MaterialIcon
-                  name="search"
-                  size="sm"
-                  className="text-muted-foreground absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
+                <Search
+                  className="w-4 h-4 text-muted-foreground absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none"
+                  aria-hidden="true"
                 />
                 <input
                   type="text"
@@ -489,9 +497,9 @@ export function TopUtilityBar({
                     type="button"
                     onClick={handleClearSearch}
                     aria-label="Clear search"
-                    className="absolute right-2.5 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground cursor-pointer inline-flex items-center justify-center"
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground cursor-pointer"
                   >
-                    <MaterialIcon name="close" size="xs" />
+                    <X className="w-3.5 h-3.5" />
                   </button>
                 )}
               </form>
@@ -511,7 +519,7 @@ export function TopUtilityBar({
                   : 'border-border bg-card text-foreground hover:bg-muted'
               }`}
             >
-              <MaterialIcon name="location_on" size="sm" />
+              <MapPin className="w-4 h-4 shrink-0" aria-hidden="true" />
               <span className="hidden lg:inline max-w-[140px] truncate">
                 {selectedLocation === 'All' ? 'All Locations' : selectedLocation}
               </span>
@@ -533,7 +541,7 @@ export function TopUtilityBar({
                     : 'border-border bg-card text-foreground hover:bg-muted'
                 }`}
               >
-                <MaterialIcon name="tune" size="sm" />
+                <SlidersHorizontal className="w-4 h-4 shrink-0" aria-hidden="true" />
                 {activeFilterCount > 0 && (
                   <span
                     aria-hidden="true"
@@ -557,12 +565,11 @@ export function TopUtilityBar({
               aria-expanded={mobileSearchExpanded}
               className="md:hidden inline-flex items-center justify-center h-[74px] w-[58px] rounded-xl text-foreground hover:bg-muted/70 transition-colors cursor-pointer"
             >
-              <span className="w-[44px] h-[44px] inline-flex items-center justify-center">
-                <MaterialIcon
-                  name={mobileSearchExpanded ? 'close' : 'search'}
-                  size="lg"
-                />
-              </span>
+              {mobileSearchExpanded ? (
+                <X className="w-[44px] h-[44px] p-2.5" aria-hidden="true" />
+              ) : (
+                <Search className="w-[44px] h-[44px] p-2.5" aria-hidden="true" />
+              )}
             </button>
           )}
 
@@ -573,10 +580,7 @@ export function TopUtilityBar({
             }
             className="relative inline-flex items-center justify-center h-[74px] w-[58px] md:w-10 md:h-10 rounded-xl md:rounded-lg md:border md:border-border md:bg-card text-foreground hover:bg-muted/70 transition-colors"
           >
-            <span className="w-[44px] h-[44px] md:w-auto md:h-auto inline-flex items-center justify-center">
-              <MaterialIcon name="notifications" size="lg" className="md:hidden" />
-              <MaterialIcon name="notifications" size="sm" className="hidden md:inline-flex" />
-            </span>
+            <Bell className="w-[44px] h-[44px] p-2.5 md:w-4 md:h-4 md:p-0" aria-hidden="true" />
             {unreadCount > 0 && (
               <span
                 aria-hidden="true"
@@ -594,7 +598,7 @@ export function TopUtilityBar({
               href="/auth/login"
               className="hidden md:inline-flex items-center gap-1.5 h-10 px-3.5 text-xs font-semibold text-primary-foreground bg-primary border border-primary-border rounded-lg hover:bg-primary/90 transition-colors whitespace-nowrap"
             >
-              <MaterialIcon name="login" size="xs" />
+              <LogIn className="w-3.5 h-3.5" aria-hidden="true" />
               Sign In
             </Link>
           )}
@@ -627,10 +631,9 @@ export function TopUtilityBar({
                   }}
                   className="relative"
                 >
-                  <MaterialIcon
-                    name="search"
-                    size="sm"
-                    className="text-muted-foreground absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none"
+                  <Search
+                    className="w-4 h-4 text-muted-foreground absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
+                    aria-hidden="true"
                   />
                   <input
                     ref={mobileInputRef}
@@ -654,9 +657,9 @@ export function TopUtilityBar({
                       type="button"
                       onClick={handleClearSearch}
                       aria-label="Clear search"
-                      className="absolute right-2.5 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground cursor-pointer inline-flex items-center justify-center"
+                      className="absolute right-2.5 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground cursor-pointer"
                     >
-                      <MaterialIcon name="close" size="xs" />
+                      <X className="w-3.5 h-3.5" />
                     </button>
                   )}
                 </form>
@@ -676,7 +679,7 @@ export function TopUtilityBar({
                     : 'border-border bg-card text-foreground hover:bg-muted'
                 }`}
               >
-                <MaterialIcon name="location_on" size="sm" />
+                <MapPin className="w-4 h-4 shrink-0" aria-hidden="true" />
                 {selectedLocation !== 'All' && (
                   <span className="max-w-[72px] truncate text-[11px]">{selectedLocation}</span>
                 )}
@@ -697,7 +700,7 @@ export function TopUtilityBar({
                       : 'border-border bg-card text-foreground hover:bg-muted'
                   }`}
                 >
-                  <MaterialIcon name="tune" size="sm" />
+                  <SlidersHorizontal className="w-4 h-4 shrink-0" aria-hidden="true" />
                   {activeFilterCount > 0 && (
                     <span
                       aria-hidden="true"
@@ -718,7 +721,7 @@ export function TopUtilityBar({
                 aria-label="Collapse search bar"
                 className="inline-flex items-center justify-center w-9 h-10 rounded-xl border border-border bg-card text-muted-foreground hover:text-foreground shrink-0 cursor-pointer"
               >
-                <MaterialIcon name="close" size="sm" />
+                <X className="w-4 h-4" aria-hidden="true" />
               </button>
             </div>
           </motion.div>

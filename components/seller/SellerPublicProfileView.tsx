@@ -4,7 +4,15 @@
 import { useMemo, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { MaterialIcon } from '@/components/ui/MaterialIcon';
+import {
+  ArrowLeft,
+  Building2,
+  MapPin,
+  Package,
+  ShieldCheck,
+  Store,
+  TrendingUp,
+} from 'lucide-react';
 import type {
   GlobalSearchCategoryHit,
   GlobalSearchPersonHit,
@@ -224,7 +232,7 @@ export default function SellerPublicProfileView({
               href="/"
               className="inline-flex items-center gap-1.5 text-xs font-semibold text-muted-foreground hover:text-foreground transition-colors"
             >
-              <MaterialIcon name="arrow_back" size={16} />
+              <ArrowLeft className="w-4 h-4" aria-hidden="true" />
               Back to Home
             </Link>
           </div>
@@ -256,7 +264,7 @@ export default function SellerPublicProfileView({
                     </h1>
                     {seller.isVerified && (
                       <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-[#F2F6F2] dark:bg-[#1F2E24] border border-[#5C7C5D]/40 text-[#2E5339] dark:text-[#6E9470] text-[11px] font-semibold shrink-0">
-                        <MaterialIcon name="verified_user" size={14} />
+                        <ShieldCheck className="w-3.5 h-3.5" aria-hidden="true" />
                         Verified Seller
                       </span>
                     )}
@@ -264,14 +272,14 @@ export default function SellerPublicProfileView({
 
                   <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs text-muted-foreground">
                     <span className="inline-flex items-center gap-1">
-                      <MaterialIcon name="apartment" size={14} />
+                      <Building2 className="w-3.5 h-3.5" aria-hidden="true" />
                       {seller.businessCategory}
                     </span>
                     {sellerLocationLabel && (
                       <>
                         <span aria-hidden="true">·</span>
                         <span className="inline-flex items-center gap-1">
-                          <MaterialIcon name="location_on" size={14} />
+                          <MapPin className="w-3.5 h-3.5" aria-hidden="true" />
                           {sellerLocationLabel}
                         </span>
                       </>
@@ -280,7 +288,7 @@ export default function SellerPublicProfileView({
                       <>
                         <span aria-hidden="true">·</span>
                         <span className="inline-flex items-center gap-1 text-foreground font-semibold">
-                          <MaterialIcon name="storefront" size={14} className="text-[#10B981]" />
+                          <Store className="w-3.5 h-3.5 text-[#10B981]" aria-hidden="true" />
                           ACTIVE
                         </span>
                       </>
@@ -322,13 +330,13 @@ export default function SellerPublicProfileView({
           <section className="space-y-4">
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-2">
-                <MaterialIcon name="inventory_2" size={16} className="text-foreground" />
+                <Package className="w-4 h-4 text-foreground" aria-hidden="true" />
                 <h2 className="font-sans text-lg font-bold text-foreground">
                   Published Products ({sellerListings.length})
                 </h2>
               </div>
               <span className="inline-flex items-center gap-1 text-xs text-muted-foreground">
-                <MaterialIcon name="trending_up" size={14} />
+                <TrendingUp className="w-3.5 h-3.5" aria-hidden="true" />
                 10-Day Fulfilment SLA
               </span>
             </div>

@@ -3,7 +3,7 @@
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { MaterialIcon } from '@/components/ui/MaterialIcon';
+import { ArrowLeft, KeyRound, Mail } from 'lucide-react';
 import {
   createSupabaseBrowserClient,
   isSupabaseBrowserConfigured,
@@ -265,7 +265,7 @@ export function LoginForm({
             href="/"
             className="inline-flex items-center gap-1.5 text-xs font-medium text-muted-foreground hover:text-foreground"
           >
-            <MaterialIcon name="arrow_back" size={14} />
+            <ArrowLeft className="w-3.5 h-3.5" aria-hidden="true" />
             Back to Marketplace
           </Link>
           <div className="flex items-center gap-3">
@@ -318,7 +318,7 @@ export function LoginForm({
                   : 'text-muted-foreground hover:text-foreground'
               }`}
             >
-              <MaterialIcon name="mail" size={14} />
+              <Mail className="w-3.5 h-3.5" aria-hidden="true" />
               Email OTP
             </button>
             <button
@@ -334,7 +334,7 @@ export function LoginForm({
                   : 'text-muted-foreground hover:text-foreground'
               }`}
             >
-              <MaterialIcon name="key" size={14} />
+              <KeyRound className="w-3.5 h-3.5" aria-hidden="true" />
               Password
             </button>
           </div>

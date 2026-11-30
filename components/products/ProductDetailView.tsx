@@ -2,7 +2,26 @@
 
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
-import { MaterialIcon } from '@/components/ui/MaterialIcon';
+import {
+  ArrowLeft,
+  Bell,
+  Check,
+  CheckCircle2,
+  ChevronLeft,
+  ChevronRight,
+  ExternalLink,
+  Flame,
+  Minus,
+  Play,
+  Plus,
+  RotateCcw,
+  Share2,
+  ShieldCheck,
+  ShoppingBag,
+  Star,
+  Store,
+  Truck,
+} from 'lucide-react';
 import type {
   MarketplaceOrder,
   NairaScoutSnapshot,
@@ -215,7 +234,7 @@ export default function ProductDetailView({
             href="/"
             className="inline-flex items-center gap-1.5 text-xs font-bold text-foreground hover:text-muted-foreground transition-colors whitespace-nowrap shrink-0"
           >
-            <MaterialIcon name="arrow_back" size="sm" />
+            <ArrowLeft className="w-4 h-4" aria-hidden="true" />
             Back to Feed
           </Link>
 
@@ -236,7 +255,7 @@ export default function ProductDetailView({
               }
               className="relative inline-flex items-center justify-center w-9 h-9 rounded-lg border border-border bg-card text-foreground hover:bg-muted transition-colors"
             >
-              <MaterialIcon name="notifications" size="sm" />
+              <Bell className="w-4 h-4" aria-hidden="true" />
               {unreadNotificationsCount > 0 && (
                 <span
                   aria-hidden="true"
@@ -271,10 +290,9 @@ export default function ProductDetailView({
           <div className="rounded-2xl border border-[#5C7C5D]/40 bg-[#F2F6F2] dark:border-[#6E9470]/40 dark:bg-[#1F2E24] p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
             <div className="space-y-1">
               <div className="inline-flex items-center gap-1.5 font-bold text-[#2E5339] dark:text-[#F4F2ED]">
-                <MaterialIcon
-                  name="check_circle"
-                  size="xs"
-                  className="text-[#5C7C5D] dark:text-[#6E9470] shrink-0"
+                <CheckCircle2
+                  className="w-4 h-4 text-[#5C7C5D] dark:text-[#6E9470] shrink-0"
+                  aria-hidden="true"
                 />
                 <span>
                   {isExpiredReferral
@@ -372,7 +390,7 @@ export default function ProductDetailView({
                             rel="noopener noreferrer"
                             className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-white text-[#1E241E] text-xs font-bold hover:opacity-90"
                           >
-                            <MaterialIcon name="open_in_new" size="xs" />
+                            <ExternalLink className="w-3.5 h-3.5" aria-hidden="true" />
                             Watch on {activeVideo.platform}
                           </a>
                         </div>
@@ -411,7 +429,7 @@ export default function ProductDetailView({
                             aria-label="Previous product image"
                             className="absolute left-3 top-1/2 -translate-y-1/2 w-9 h-9 rounded-full bg-black/55 text-white hover:bg-black/80 flex items-center justify-center transition-colors cursor-pointer"
                           >
-                            <MaterialIcon name="chevron_left" size="sm" />
+                            <ChevronLeft className="w-5 h-5" aria-hidden="true" />
                           </button>
                           <button
                             type="button"
@@ -419,7 +437,7 @@ export default function ProductDetailView({
                             aria-label="Next product image"
                             className="absolute right-3 top-1/2 -translate-y-1/2 w-9 h-9 rounded-full bg-black/55 text-white hover:bg-black/80 flex items-center justify-center transition-colors cursor-pointer"
                           >
-                            <MaterialIcon name="chevron_right" size="sm" />
+                            <ChevronRight className="w-5 h-5" aria-hidden="true" />
                           </button>
                           <div className="absolute bottom-3 left-3 flex items-center gap-1.5 px-2.5 py-1.5 rounded-full bg-black/50 backdrop-blur-xs">
                             {images.map((_, idx) => (
@@ -445,7 +463,7 @@ export default function ProductDetailView({
                           aria-label={`Play ${primaryVideo.platform} video inline`}
                           className="absolute bottom-3 right-3 inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-[#1E241E]/90 text-white border border-white/20 hover:bg-[#1E241E] text-xs font-bold shadow-md backdrop-blur-xs cursor-pointer"
                         >
-                          <MaterialIcon name="play_arrow" size="xs" filled />
+                          <Play className="w-3.5 h-3.5 fill-current" aria-hidden="true" />
                           <span>{primaryVideo.platform} Video</span>
                         </button>
                       )}
@@ -506,7 +524,7 @@ export default function ProductDetailView({
                               : 'bg-card text-foreground border-border hover:bg-muted'
                           }`}
                         >
-                          <MaterialIcon name="play_arrow" size="xs" filled />
+                          <Play className="w-3 h-3 fill-current" aria-hidden="true" />
                           {vid.platform} #{idx + 1}
                         </button>
                       ) : (
@@ -517,7 +535,7 @@ export default function ProductDetailView({
                           rel="noopener noreferrer"
                           className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold bg-card text-foreground border border-border hover:bg-muted"
                         >
-                          <MaterialIcon name="open_in_new" size="xs" />
+                          <ExternalLink className="w-3 h-3" aria-hidden="true" />
                           {vid.platform} #{idx + 1}
                         </a>
                       );
@@ -531,7 +549,7 @@ export default function ProductDetailView({
                       className="text-[11px] font-bold text-muted-foreground hover:text-foreground inline-flex items-center gap-1"
                     >
                       Open on {activeVideo.platform}
-                      <MaterialIcon name="open_in_new" size="xs" />
+                      <ExternalLink className="w-3 h-3" aria-hidden="true" />
                     </a>
                   )}
                 </div>
@@ -544,17 +562,15 @@ export default function ProductDetailView({
               <div className="space-y-2.5">
                 <div className="flex flex-wrap items-center gap-2 text-[11px] font-bold uppercase tracking-wider">
                   <span className="inline-flex items-center gap-1 text-[#1E241E] dark:text-[#F4F2ED]">
-                    <MaterialIcon
-                      name="star"
-                      size="xs"
-                      filled
-                      className="text-[#C88A2B] dark:text-[#E0A13B]"
+                    <Star
+                      className="w-3.5 h-3.5 fill-[#C88A2B] text-[#C88A2B] dark:fill-[#E0A13B] dark:text-[#E0A13B]"
+                      aria-hidden="true"
                     />
                     {liveProduct.category}
                   </span>
                   {liveProduct.isSellerVerified && (
                     <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-[#F2F6F2] dark:bg-[#1F2E24] border border-[#5C7C5D]/40 text-[#2E5339] dark:text-[#6E9470] font-bold">
-                      <MaterialIcon name="verified_user" size={12} />
+                      <ShieldCheck className="w-3 h-3" aria-hidden="true" />
                       VERIFIED SELLER
                     </span>
                   )}
@@ -567,10 +583,9 @@ export default function ProductDetailView({
                 {/* Real NairaScout Social Proof Row */}
                 <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs font-bold text-[#1E241E] dark:text-[#F4F2ED]">
                   <span className="inline-flex items-center gap-1 tabular-nums">
-                    <MaterialIcon
-                      name="local_fire_department"
-                      size="xs"
-                      className="text-[#C88A2B] dark:text-[#E0A13B]"
+                    <Flame
+                      className="w-3.5 h-3.5 text-[#C88A2B] dark:text-[#E0A13B]"
+                      aria-hidden="true"
                     />
                     {unitsSold} sold on NairaScout
                   </span>
@@ -629,7 +644,7 @@ export default function ProductDetailView({
                           </span>
                           {isSelected && (
                             <span className="w-4 h-4 rounded-full bg-[#5C7C5D] dark:bg-[#6E9470] text-white inline-flex items-center justify-center shrink-0">
-                              <MaterialIcon name="check" size={12} weight={600} />
+                              <Check className="w-2.5 h-2.5 stroke-[3]" aria-hidden="true" />
                             </span>
                           )}
                         </button>
@@ -710,7 +725,7 @@ export default function ProductDetailView({
                           </span>
                           {selected && (
                             <span className="w-4 h-4 rounded-full bg-[#5C7C5D] dark:bg-[#6E9470] text-white inline-flex items-center justify-center shrink-0">
-                              <MaterialIcon name="check" size={12} weight={600} />
+                              <Check className="w-2.5 h-2.5 stroke-[3]" aria-hidden="true" />
                             </span>
                           )}
                         </div>
@@ -738,7 +753,7 @@ export default function ProductDetailView({
                         aria-label="Decrease quantity"
                         className="w-7 h-7 rounded-lg border border-border bg-card text-foreground flex items-center justify-center hover:bg-muted cursor-pointer"
                       >
-                        <MaterialIcon name="remove" size="xs" />
+                        <Minus className="w-3.5 h-3.5" />
                       </button>
                       <span className="font-numeric font-bold text-foreground w-6 text-center tabular-nums">
                         {effectiveQuantity}
@@ -751,7 +766,7 @@ export default function ProductDetailView({
                         aria-label="Increase quantity"
                         className="w-7 h-7 rounded-lg border border-border bg-card text-foreground flex items-center justify-center hover:bg-muted cursor-pointer"
                       >
-                        <MaterialIcon name="add" size="xs" />
+                        <Plus className="w-3.5 h-3.5" />
                       </button>
                     </div>
                   </div>
@@ -767,7 +782,7 @@ export default function ProductDetailView({
                 ].map((benefit) => (
                   <li key={benefit} className="flex items-start gap-2.5">
                     <span className="w-5 h-5 rounded-full bg-[#5C7C5D] dark:bg-[#6E9470] text-white inline-flex items-center justify-center shrink-0 mt-0.5">
-                      <MaterialIcon name="check" size={14} weight={600} />
+                      <Check className="w-3 h-3 stroke-[3]" aria-hidden="true" />
                     </span>
                     <span className="leading-snug">{benefit}</span>
                   </li>
@@ -782,7 +797,7 @@ export default function ProductDetailView({
                   onClick={() => setCheckoutOpen(true)}
                   className="w-full h-12 px-5 rounded-xl bg-[#6B4214] hover:bg-[#56340F] dark:bg-[#8A5820] dark:hover:bg-[#754A1A] text-[#FFFFFF] disabled:opacity-45 font-sans text-xs sm:text-sm font-bold uppercase tracking-wider inline-flex items-center justify-center gap-2 transition-colors cursor-pointer"
                 >
-                  <MaterialIcon name="shopping_bag" size="xs" className="shrink-0" />
+                  <ShoppingBag className="w-4 h-4 shrink-0" aria-hidden="true" />
                   <span className="font-numeric tabular-nums">
                     {outOfStock
                       ? 'Out of Stock'
@@ -795,7 +810,7 @@ export default function ProductDetailView({
                   onClick={() => setSharePanelOpen(true)}
                   className="w-full h-12 px-5 rounded-xl bg-[#2E5339] hover:bg-[#23412C] dark:bg-[#3A6B49] dark:hover:bg-[#305A3D] text-[#FFFFFF] font-sans text-xs sm:text-sm font-bold uppercase tracking-wider inline-flex items-center justify-center gap-2 transition-colors cursor-pointer"
                 >
-                  <MaterialIcon name="share" size="xs" className="shrink-0" />
+                  <Share2 className="w-4 h-4 shrink-0" aria-hidden="true" />
                   <span>SHARE</span>
                 </button>
               </div>
@@ -803,10 +818,9 @@ export default function ProductDetailView({
               {/* NS-PDP-007: Three-Column Trust Strip */}
               <div className="grid grid-cols-3 gap-3 py-4 border-y border-border text-center">
                 <div className="space-y-1">
-                  <MaterialIcon
-                    name="verified_user"
-                    size="sm"
-                    className="mx-auto text-[#6B4214] dark:text-[#E0A13B]"
+                  <ShieldCheck
+                    className="w-5 h-5 mx-auto text-[#6B4214] dark:text-[#E0A13B]"
+                    aria-hidden="true"
                   />
                   <p className="text-xs font-bold text-[#1E241E] dark:text-[#F4F2ED]">
                     Verified Seller
@@ -817,10 +831,9 @@ export default function ProductDetailView({
                 </div>
 
                 <div className="space-y-1">
-                  <MaterialIcon
-                    name="local_shipping"
-                    size="sm"
-                    className="mx-auto text-[#6B4214] dark:text-[#E0A13B]"
+                  <Truck
+                    className="w-5 h-5 mx-auto text-[#6B4214] dark:text-[#E0A13B]"
+                    aria-hidden="true"
                   />
                   <p className="text-xs font-bold text-[#1E241E] dark:text-[#F4F2ED]">
                     10-Day SLA
@@ -831,10 +844,9 @@ export default function ProductDetailView({
                 </div>
 
                 <div className="space-y-1">
-                  <MaterialIcon
-                    name="assignment_return"
-                    size="sm"
-                    className="mx-auto text-[#6B4214] dark:text-[#E0A13B]"
+                  <RotateCcw
+                    className="w-5 h-5 mx-auto text-[#6B4214] dark:text-[#E0A13B]"
+                    aria-hidden="true"
                   />
                   <p className="text-xs font-bold text-[#1E241E] dark:text-[#F4F2ED]">
                     Buyer Protection
@@ -859,9 +871,9 @@ export default function ProductDetailView({
                       Product Specifications
                     </span>
                     {openAccordions.specs ? (
-                      <MaterialIcon name="remove" size="xs" className="text-muted-foreground shrink-0" />
+                      <Minus className="w-4 h-4 text-muted-foreground shrink-0" />
                     ) : (
-                      <MaterialIcon name="add" size="xs" className="text-muted-foreground shrink-0" />
+                      <Plus className="w-4 h-4 text-muted-foreground shrink-0" />
                     )}
                   </button>
                   {openAccordions.specs && (
@@ -890,9 +902,9 @@ export default function ProductDetailView({
                       Delivery &amp; Fulfilment Details
                     </span>
                     {openAccordions.delivery ? (
-                      <MaterialIcon name="remove" size="xs" className="text-muted-foreground shrink-0" />
+                      <Minus className="w-4 h-4 text-muted-foreground shrink-0" />
                     ) : (
-                      <MaterialIcon name="add" size="xs" className="text-muted-foreground shrink-0" />
+                      <Plus className="w-4 h-4 text-muted-foreground shrink-0" />
                     )}
                   </button>
                   {openAccordions.delivery && (
@@ -934,9 +946,9 @@ export default function ProductDetailView({
                       Return Policy &amp; Warranty
                     </span>
                     {openAccordions.returns ? (
-                      <MaterialIcon name="remove" size="xs" className="text-muted-foreground shrink-0" />
+                      <Minus className="w-4 h-4 text-muted-foreground shrink-0" />
                     ) : (
-                      <MaterialIcon name="add" size="xs" className="text-muted-foreground shrink-0" />
+                      <Plus className="w-4 h-4 text-muted-foreground shrink-0" />
                     )}
                   </button>
                   {openAccordions.returns && (
@@ -971,9 +983,9 @@ export default function ProductDetailView({
                       Seller Information
                     </span>
                     {openAccordions.seller ? (
-                      <MaterialIcon name="remove" size="xs" className="text-muted-foreground shrink-0" />
+                      <Minus className="w-4 h-4 text-muted-foreground shrink-0" />
                     ) : (
-                      <MaterialIcon name="add" size="xs" className="text-muted-foreground shrink-0" />
+                      <Plus className="w-4 h-4 text-muted-foreground shrink-0" />
                     )}
                   </button>
                   {openAccordions.seller && (
@@ -1009,7 +1021,7 @@ export default function ProductDetailView({
                               <>
                                 <span>·</span>
                                 <span className="inline-flex items-center gap-1 font-bold text-[#1E241E] dark:text-[#F4F2ED]">
-                                  <MaterialIcon name="storefront" size={12} />
+                                  <Store className="w-3 h-3" aria-hidden="true" />
                                   ACTIVE
                                 </span>
                               </>
@@ -1020,7 +1032,7 @@ export default function ProductDetailView({
 
                       {liveProduct.isSellerVerified && (
                         <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-[#F2F6F2] dark:bg-[#1F2E24] border border-[#5C7C5D]/40 text-[#2E5339] dark:text-[#6E9470] text-[11px] font-bold shrink-0">
-                          <MaterialIcon name="verified_user" size={14} />
+                          <ShieldCheck className="w-3.5 h-3.5" aria-hidden="true" />
                           KYC Verified
                         </span>
                       )}
@@ -1043,7 +1055,7 @@ export default function ProductDetailView({
             onClick={() => setCheckoutOpen(true)}
             className="inline-flex items-center justify-center gap-1.5 h-11 px-3 rounded-xl bg-[#6B4214] hover:bg-[#56340F] dark:bg-[#8A5820] dark:hover:bg-[#754A1A] text-[#FFFFFF] disabled:opacity-45 font-sans text-xs font-bold uppercase tracking-wider transition-colors cursor-pointer"
           >
-            <MaterialIcon name="shopping_bag" size="xs" className="shrink-0" />
+            <ShoppingBag className="w-4 h-4 shrink-0" aria-hidden="true" />
             <span className="truncate">
               {outOfStock ? 'Out of Stock' : hasActiveReferral ? 'BUY REFERRAL' : 'BUY DIRECT'}
             </span>
@@ -1053,7 +1065,7 @@ export default function ProductDetailView({
             onClick={() => setSharePanelOpen(true)}
             className="inline-flex items-center justify-center gap-1.5 h-11 px-3 rounded-xl bg-[#2E5339] hover:bg-[#23412C] dark:bg-[#3A6B49] dark:hover:bg-[#305A3D] text-[#FFFFFF] font-sans text-xs font-bold uppercase tracking-wider transition-colors cursor-pointer"
           >
-            <MaterialIcon name="share" size="xs" className="shrink-0" />
+            <Share2 className="w-4 h-4 shrink-0" aria-hidden="true" />
             <span>SHARE</span>
           </button>
         </div>

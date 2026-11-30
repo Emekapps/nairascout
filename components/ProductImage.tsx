@@ -2,7 +2,7 @@
 
 import { useState } from 'react';
 import Image from 'next/image';
-import { MaterialIcon } from '@/components/ui/MaterialIcon';
+import { Package } from 'lucide-react';
 
 interface ProductImageProps {
   src: string;
@@ -19,7 +19,7 @@ export default function ProductImage({ src, alt, category, className = '' }: Pro
       <div
         className={`flex flex-col items-center justify-center bg-[#EDE4D7] dark:bg-[#262E2A] text-muted-foreground p-6 text-center ${className}`}
       >
-        <MaterialIcon name="inventory_2" size="xl" weight={300} className="mb-2" />
+        <Package className="w-8 h-8 mb-2 stroke-[1.5]" aria-hidden="true" />
         <span className="text-xs font-sans font-medium tracking-wide uppercase">{category}</span>
         <span className="text-xs mt-1 text-muted-foreground/80 line-clamp-2 max-w-[200px]">
           {alt}

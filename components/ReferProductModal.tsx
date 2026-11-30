@@ -3,7 +3,17 @@
 import { useState } from 'react';
 import Link from 'next/link';
 import { motion, useDragControls, type PanInfo } from 'motion/react';
-import { MaterialIcon } from '@/components/ui/MaterialIcon';
+import {
+  AlertTriangle,
+  Check,
+  Copy,
+  ExternalLink,
+  MessageCircle,
+  Send,
+  Share2,
+  Users,
+  X,
+} from 'lucide-react';
 import type {
   NairaScoutSnapshot,
   ProductListing,
@@ -174,7 +184,7 @@ export default function ReferProductModal({
             aria-label="Close modal"
             className="p-1.5 rounded-lg text-muted-foreground hover:text-foreground hover:bg-muted cursor-pointer"
           >
-            <MaterialIcon name="close" size="sm" />
+            <X className="w-5 h-5" />
           </button>
         </div>
 
@@ -203,9 +213,9 @@ export default function ReferProductModal({
               rel="noopener noreferrer"
               className="w-full h-11 px-4 rounded-full bg-[#2E5339] text-white hover:bg-[#23412C] dark:bg-[#3A6B49] dark:hover:bg-[#305A3D] font-sans text-xs sm:text-sm font-semibold flex items-center justify-center gap-2 transition-colors"
             >
-              <MaterialIcon name="chat_bubble" size="xs" />
+              <MessageCircle className="w-4 h-4" aria-hidden="true" />
               Share on WhatsApp
-              <MaterialIcon name="open_in_new" size="xs" className="opacity-80" />
+              <ExternalLink className="w-3.5 h-3.5 opacity-80" aria-hidden="true" />
             </a>
             <a
               href={twitterHref}
@@ -213,9 +223,9 @@ export default function ReferProductModal({
               rel="noopener noreferrer"
               className="w-full h-11 px-4 rounded-full bg-[#2E5339] text-white hover:bg-[#23412C] dark:bg-[#3A6B49] dark:hover:bg-[#305A3D] font-sans text-xs sm:text-sm font-semibold flex items-center justify-center gap-2 transition-colors"
             >
-              <MaterialIcon name="share" size="xs" />
+              <Share2 className="w-4 h-4" aria-hidden="true" />
               Share on X / Twitter
-              <MaterialIcon name="open_in_new" size="xs" className="opacity-80" />
+              <ExternalLink className="w-3.5 h-3.5 opacity-80" aria-hidden="true" />
             </a>
             <button
               type="button"
@@ -223,9 +233,9 @@ export default function ReferProductModal({
               className="w-full h-11 px-4 rounded-full bg-[#2E5339] text-white hover:bg-[#23412C] dark:bg-[#3A6B49] dark:hover:bg-[#305A3D] font-sans text-xs sm:text-sm font-semibold flex items-center justify-center gap-2 transition-colors cursor-pointer"
             >
               {copiedGeneral ? (
-                <MaterialIcon name="check" size="xs" />
+                <Check className="w-4 h-4" aria-hidden="true" />
               ) : (
-                <MaterialIcon name="content_copy" size="xs" />
+                <Copy className="w-4 h-4" aria-hidden="true" />
               )}
               {copiedGeneral ? 'Referral Link Copied!' : 'Instagram / Copy Referral Link'}
             </button>
@@ -234,7 +244,7 @@ export default function ReferProductModal({
 
         {referralRestriction && (
           <div className="bg-destructive/10 border border-destructive/30 rounded-xl p-3.5 text-xs text-destructive flex items-start gap-2.5">
-            <MaterialIcon name="warning" size="xs" className="shrink-0 mt-0.5" />
+            <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" />
             <div>
               <p className="font-semibold">Referral Capability Restricted (CREATE_REFERRAL)</p>
               <p className="mt-0.5">
@@ -294,9 +304,9 @@ export default function ReferProductModal({
                       className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold text-primary-foreground bg-primary border border-primary-border rounded-lg cursor-pointer shrink-0"
                     >
                       {copiedId === ev.id ? (
-                        <MaterialIcon name="check" size="xs" />
+                        <Check className="w-3.5 h-3.5" />
                       ) : (
-                        <MaterialIcon name="content_copy" size="xs" />
+                        <Copy className="w-3.5 h-3.5" />
                       )}
                       {copiedId === ev.id ? 'Copied' : 'Copy'}
                     </button>
@@ -325,7 +335,7 @@ export default function ReferProductModal({
             <div>
               <div className="flex items-center justify-between gap-2 mb-2">
                 <label className="text-xs font-medium text-foreground inline-flex items-center gap-1.5">
-                  <MaterialIcon name="group" size="xs" className="text-foreground" />
+                  <Users className="w-3.5 h-3.5 text-foreground" aria-hidden="true" />
                   In-App Scouts List
                 </label>
                 <div className="flex items-center gap-2">
@@ -408,7 +418,7 @@ export default function ReferProductModal({
               disabled={selectedIds.length === 0 || submitting || Boolean(referralRestriction)}
               className="w-full inline-flex items-center justify-center gap-2 h-11 px-4 text-xs font-bold uppercase tracking-wider text-primary-foreground bg-primary border border-primary-border rounded-xl hover:bg-primary/90 disabled:opacity-45 cursor-pointer"
             >
-              <MaterialIcon name="send" size="xs" />
+              <Send className="w-3.5 h-3.5" aria-hidden="true" />
               {submitting
                 ? 'Generating Share Cards...'
                 : `Share Product (${selectedIds.length})`}

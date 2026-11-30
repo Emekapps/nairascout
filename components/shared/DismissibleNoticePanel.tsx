@@ -1,7 +1,7 @@
 'use client';
 
 import { useSyncExternalStore } from 'react';
-import { MaterialIcon } from '@/components/ui/MaterialIcon';
+import { Info } from 'lucide-react';
 
 interface DismissibleNoticePanelProps {
   storageKey: string;
@@ -85,7 +85,7 @@ export function DismissibleNoticePanel({
     >
       <div className="flex items-start gap-3">
         <div className="mt-0.5 rounded-lg bg-muted p-2 text-foreground shrink-0">
-          <MaterialIcon name="info" size="xs" />
+          <Info className="h-4 w-4" aria-hidden="true" />
         </div>
         <div className="flex-1 space-y-1">
           {title && (

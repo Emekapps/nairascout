@@ -3,7 +3,7 @@
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { MaterialIcon } from '@/components/ui/MaterialIcon';
+import { ArrowLeft, QrCode, ShieldAlert, ShieldCheck, Smartphone } from 'lucide-react';
 import { createSupabaseBrowserClient } from '@/lib/supabase/client';
 import { ThemeToggle } from '../layout/ThemeToggle';
 
@@ -130,7 +130,7 @@ export function AdminMfaGate({ hasVerifiedFactor }: AdminMfaGateProps) {
             href="/"
             className="inline-flex items-center gap-1.5 text-xs font-medium text-muted-foreground hover:text-foreground"
           >
-            <MaterialIcon name="arrow_back" size={14} />
+            <ArrowLeft className="w-3.5 h-3.5" aria-hidden="true" />
             Return to Marketplace
           </Link>
           <ThemeToggle />
@@ -139,7 +139,7 @@ export function AdminMfaGate({ hasVerifiedFactor }: AdminMfaGateProps) {
         <div className="bg-card text-card-foreground border border-border rounded-2xl p-7 space-y-5">
           <div className="space-y-1">
             <div className="inline-flex items-center gap-1.5 text-xs font-semibold text-amber-600 dark:text-amber-400">
-              <MaterialIcon name="gpp_maybe" size={16} />
+              <ShieldAlert className="w-4 h-4" aria-hidden="true" />
               Mandatory Administrator MFA (aal2)
             </div>
             <h1 className="font-sans text-2xl font-bold text-foreground">
@@ -210,14 +210,14 @@ export function AdminMfaGate({ hasVerifiedFactor }: AdminMfaGateProps) {
                 disabled={busy || code.trim().length < 6}
                 className="w-full inline-flex items-center justify-center gap-1.5 py-2.5 px-4 text-xs font-semibold text-primary-foreground bg-primary border border-primary-border rounded-xl hover:bg-primary/90 disabled:opacity-50 cursor-pointer"
               >
-                <MaterialIcon name="verified_user" size={16} />
+                <ShieldCheck className="w-4 h-4" aria-hidden="true" />
                 {busy ? 'Verifying...' : 'Activate Admin 2FA & Enter Console'}
               </button>
             </form>
           ) : showChallenge ? (
             <form onSubmit={handleVerifyChallenge} className="space-y-4">
               <div className="flex items-center gap-2 p-3 rounded-xl bg-muted/40 border border-border text-xs text-muted-foreground">
-                <MaterialIcon name="smartphone" size={16} className="text-success shrink-0" />
+                <Smartphone className="w-4 h-4 text-success shrink-0" aria-hidden="true" />
                 <span>Enter the current 6-digit code from your enrolled Authenticator App.</span>
               </div>
               <div>
@@ -244,7 +244,7 @@ export function AdminMfaGate({ hasVerifiedFactor }: AdminMfaGateProps) {
                 disabled={busy || code.trim().length < 6}
                 className="w-full inline-flex items-center justify-center gap-1.5 py-2.5 px-4 text-xs font-semibold text-primary-foreground bg-primary border border-primary-border rounded-xl hover:bg-primary/90 disabled:opacity-50 cursor-pointer"
               >
-                <MaterialIcon name="verified_user" size={16} />
+                <ShieldCheck className="w-4 h-4" aria-hidden="true" />
                 {busy ? 'Verifying...' : 'Verify TOTP & Unlock Admin Console'}
               </button>
             </form>
@@ -260,7 +260,7 @@ export function AdminMfaGate({ hasVerifiedFactor }: AdminMfaGateProps) {
                 onClick={handleStartEnrollment}
                 className="w-full inline-flex items-center justify-center gap-1.5 py-2.5 px-4 text-xs font-semibold text-primary-foreground bg-primary border border-primary-border rounded-xl hover:bg-primary/90 disabled:opacity-50 cursor-pointer"
               >
-                <MaterialIcon name="qr_code_2" size={16} />
+                <QrCode className="w-4 h-4" aria-hidden="true" />
                 {busy ? 'Starting Setup...' : 'Enroll Authenticator App (TOTP)'}
               </button>
             </div>

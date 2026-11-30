@@ -3,7 +3,7 @@
 // NS-UI-331: Dedicated Support & Appeal Case Page moved out of Trust & 13-Gen Guide
 import { useState } from 'react';
 import Link from 'next/link';
-import { MaterialIcon } from '@/components/ui/MaterialIcon';
+import { ArrowLeft, Bell, LifeBuoy, LogIn, ShieldCheck } from 'lucide-react';
 import {
   NAIRASCOUT_ACCOUNTING_BOUNDARY,
   NAIRASCOUT_EARNINGS_DISCLAIMER,
@@ -72,7 +72,7 @@ export default function SupportView({ initialSnapshot }: SupportViewProps) {
             href="/"
             className="inline-flex items-center gap-1.5 text-xs font-semibold text-muted-foreground hover:text-foreground transition-colors"
           >
-            <MaterialIcon name="arrow_back" size="xs" />
+            <ArrowLeft className="w-4 h-4" aria-hidden="true" />
             Back to Home
           </Link>
 
@@ -82,7 +82,7 @@ export default function SupportView({ initialSnapshot }: SupportViewProps) {
               aria-label="Notifications"
               className="relative w-10 h-10 inline-flex items-center justify-center rounded-xl border border-border bg-card text-foreground hover:bg-muted transition-colors"
             >
-              <MaterialIcon name="notifications" size="sm" />
+              <Bell className="w-4 h-4" aria-hidden="true" />
               {unreadNotificationsCount > 0 && (
                 <span className="absolute -top-1 -right-1 px-1 min-w-[16px] h-[16px] rounded-full bg-[#5C7C5D] dark:bg-[#6E9470] text-white font-numeric text-[10px] font-bold tabular-nums flex items-center justify-center">
                   {unreadNotificationsCount > 99 ? '99+' : unreadNotificationsCount}
@@ -97,7 +97,7 @@ export default function SupportView({ initialSnapshot }: SupportViewProps) {
       <main className="flex-1 w-full max-w-4xl mx-auto px-4 sm:px-6 py-8 space-y-6">
         <div className="space-y-2">
           <div className="inline-flex items-center gap-2 text-xs font-semibold text-[#5C7C5D] dark:text-[#6E9470]">
-            <MaterialIcon name="support" size="xs" />
+            <LifeBuoy className="w-4 h-4" aria-hidden="true" />
             <span>Trust, Attribution &amp; Order Support</span>
           </div>
           <h1 className="font-sans text-2xl sm:text-3xl font-bold tracking-tight text-foreground">
@@ -120,7 +120,7 @@ export default function SupportView({ initialSnapshot }: SupportViewProps) {
                 href="/auth/login"
                 className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs font-semibold bg-primary text-primary-foreground border border-primary-border"
               >
-                <MaterialIcon name="login" size="xs" />
+                <LogIn className="w-4 h-4" aria-hidden="true" />
                 Sign In to Submit Case
               </Link>
             </div>
@@ -223,7 +223,7 @@ export default function SupportView({ initialSnapshot }: SupportViewProps) {
 
         <section className="bg-card border border-border rounded-2xl p-5 space-y-2 text-xs text-muted-foreground">
           <div className="flex items-center gap-2 font-semibold text-foreground">
-            <MaterialIcon name="verified_user" size="xs" className="text-[#5C7C5D] dark:text-[#6E9470]" />
+            <ShieldCheck className="w-4 h-4 text-[#5C7C5D] dark:text-[#6E9470]" aria-hidden="true" />
             <span>Platform Boundary &amp; Consumer Protection</span>
           </div>
           <p className="leading-relaxed">{NAIRASCOUT_ACCOUNTING_BOUNDARY}</p>

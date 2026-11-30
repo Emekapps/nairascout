@@ -1,7 +1,15 @@
 'use client';
 
 import { useRef, useState } from 'react';
-import { MaterialIcon, type MaterialSymbolName } from '@/components/ui/MaterialIcon';
+import {
+  ArrowRight,
+  ChevronLeft,
+  ChevronRight,
+  GitBranch,
+  Percent,
+  ShieldCheck,
+  Wallet,
+} from 'lucide-react';
 import {
   NAIRASCOUT_TAGLINE,
   NAIRASCOUT_VALUE_PROPOSITION,
@@ -63,37 +71,31 @@ export function InFeedPromoCarousel({
     },
   ];
 
-  const metricSlides: Array<{
-    id: string;
-    icon: MaterialSymbolName;
-    label: string;
-    value: string;
-    subtext: string;
-  }> = [
+  const metricSlides = [
     {
       id: 'metric-pool',
-      icon: 'percent',
+      icon: Percent,
       label: 'Referral Pool Source',
       value: '20% of 10%',
       subtext: 'Of eligible NairaScout commission',
     },
     {
       id: 'metric-depth',
-      icon: 'account_tree',
+      icon: GitBranch,
       label: 'Permanent Ancestry Depth',
       value: 'Up to 13 Gen',
       subtext: 'Ineligible ancestors are never skipped',
     },
     {
       id: 'metric-sla',
-      icon: 'verified_user',
+      icon: ShieldCheck,
       label: 'Seller Fulfilment SLA',
       value: '10 Days',
       subtext: 'Delivery verified before release',
     },
     {
       id: 'metric-payout',
-      icon: 'account_balance_wallet',
+      icon: Wallet,
       label: 'Monthly Payout Policy',
       value: '₦5,000 Min',
       subtext: '15th of each month · NGN',
@@ -122,7 +124,7 @@ export function InFeedPromoCarousel({
             aria-label="Previous slide"
             className="w-8 h-8 rounded-lg border border-border bg-background text-foreground flex items-center justify-center hover:bg-muted disabled:opacity-40 disabled:cursor-default transition-colors cursor-pointer"
           >
-            <MaterialIcon name="chevron_left" size="sm" />
+            <ChevronLeft className="w-4 h-4" aria-hidden="true" />
           </button>
           <button
             type="button"
@@ -131,7 +133,7 @@ export function InFeedPromoCarousel({
             aria-label="Next slide"
             className="w-8 h-8 rounded-lg border border-border bg-background text-foreground flex items-center justify-center hover:bg-muted disabled:opacity-40 disabled:cursor-default transition-colors cursor-pointer"
           >
-            <MaterialIcon name="chevron_right" size="sm" />
+            <ChevronRight className="w-4 h-4" aria-hidden="true" />
           </button>
         </div>
       </div>
@@ -172,7 +174,7 @@ export function InFeedPromoCarousel({
                     {activeInboxCount}
                   </span>
                 )}
-                <MaterialIcon name="arrow_forward" size="xs" />
+                <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
               </button>
             </div>
           </div>
@@ -195,14 +197,16 @@ export function InFeedPromoCarousel({
         </div>
 
         {/* Slides 5–8: Structural Programme Metric Slides */}
-        {metricSlides.map((metric) => (
+        {metricSlides.map((metric) => {
+          const Icon = metric.icon;
+          return (
             <div
               key={metric.id}
               className="w-full shrink-0 snap-center flex flex-col sm:flex-row sm:items-center justify-between gap-4 py-1"
             >
               <div className="flex items-start sm:items-center gap-4">
                 <span className="w-12 h-12 rounded-2xl bg-muted text-foreground flex items-center justify-center shrink-0">
-                  <MaterialIcon name={metric.icon} size="md" />
+                  <Icon className="w-5 h-5" aria-hidden="true" />
                 </span>
                 <div className="space-y-0.5">
                   <p className="font-sans text-xs font-semibold uppercase tracking-wider text-muted-foreground">
@@ -221,10 +225,11 @@ export function InFeedPromoCarousel({
                 className="self-start sm:self-center inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-foreground border border-border rounded-xl hover:bg-muted transition-colors cursor-pointer shrink-0"
               >
                 Open Referrals Inbox
-                <MaterialIcon name="arrow_forward" size="xs" />
+                <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
               </button>
             </div>
-        ))}
+          );
+        })}
       </div>
 
       {/* Interactive Pagination Dots */}

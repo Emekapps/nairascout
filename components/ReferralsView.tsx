@@ -3,7 +3,7 @@
 // NS-UI-310 & NS-UI-318: Dedicated Inbox & Sent Referrals Views
 import { useMemo, useState } from 'react';
 import Link from 'next/link';
-import { MaterialIcon } from '@/components/ui/MaterialIcon';
+import { Inbox, Search, Send, ShoppingBag, X } from 'lucide-react';
 import type {
   NairaScoutSnapshot,
   ProductListing,
@@ -125,10 +125,9 @@ export default function ReferralsView({
         />
 
         <div className="relative">
-          <MaterialIcon
-            name="search"
-            size="xs"
-            className="text-muted-foreground absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none"
+          <Search
+            className="w-4 h-4 text-muted-foreground absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none"
+            aria-hidden="true"
           />
           <input
             type="text"
@@ -146,7 +145,7 @@ export default function ReferralsView({
               aria-label="Clear referral search"
               className="absolute right-2.5 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground cursor-pointer"
             >
-              <MaterialIcon name="close" size="xs" />
+              <X className="w-3.5 h-3.5" />
             </button>
           )}
         </div>
@@ -168,7 +167,7 @@ export default function ReferralsView({
 
           {filteredInbox.length === 0 ? (
             <div className="bg-card border border-border rounded-2xl p-10 text-center space-y-2">
-              <MaterialIcon name="inbox" size="lg" className="text-muted-foreground mx-auto" />
+              <Inbox className="w-7 h-7 text-muted-foreground mx-auto" aria-hidden="true" />
               <p className="font-sans text-base font-semibold text-foreground">
                 {snapshot.referralsInbox.length > 0 && normalizedQuery
                   ? 'No matching referrals found'
@@ -290,7 +289,7 @@ export default function ReferralsView({
                             }}
                             className="flex-1 inline-flex items-center justify-center gap-1.5 px-3.5 py-2.5 text-xs font-bold uppercase tracking-wider text-[#FFFFFF] bg-[#6B4214] rounded-lg hover:bg-[#56340F] dark:bg-[#8A5820] dark:hover:bg-[#754A1A] disabled:opacity-45 transition-colors whitespace-nowrap cursor-pointer"
                           >
-                            <MaterialIcon name="shopping_bag" size="xs" />
+                            <ShoppingBag className="w-3.5 h-3.5" aria-hidden="true" />
                             Buy via Card
                           </button>
                           <button
@@ -298,7 +297,7 @@ export default function ReferralsView({
                             onClick={() => onOpenReferModal(product)}
                             className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2.5 text-xs font-bold uppercase tracking-wider text-[#FFFFFF] bg-[#2E5339] border border-transparent rounded-lg hover:bg-[#23412C] dark:bg-[#3A6B49] dark:hover:bg-[#305A3D] transition-colors whitespace-nowrap cursor-pointer"
                           >
-                            <MaterialIcon name="send" size="xs" />
+                            <Send className="w-3.5 h-3.5" aria-hidden="true" />
                             Share On
                           </button>
                         </div>
@@ -323,7 +322,7 @@ export default function ReferralsView({
 
           {!snapshot.authenticated ? (
             <div className="bg-card border border-border rounded-2xl p-10 text-center space-y-3">
-              <MaterialIcon name="send" size="lg" className="text-muted-foreground mx-auto" />
+              <Send className="w-7 h-7 text-muted-foreground mx-auto" aria-hidden="true" />
               <p className="font-sans text-base font-semibold text-foreground">
                 Sign in to view your sent referral cards
               </p>

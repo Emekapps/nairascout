@@ -1,7 +1,7 @@
 'use client';
 
 import { useState } from 'react';
-import { MaterialIcon } from '@/components/ui/MaterialIcon';
+import { CheckCircle2, Mail, Minus, Plus, ShieldCheck, X } from 'lucide-react';
 import type {
   MarketplaceOrder,
   NairaScoutSnapshot,
@@ -178,7 +178,7 @@ export default function CheckoutDrawer({
           <div className="space-y-6">
             <div className="flex items-start justify-between">
               <div className="flex items-center gap-2 text-success">
-                <MaterialIcon name="check_circle" size="sm" />
+                <CheckCircle2 className="w-5 h-5" aria-hidden="true" />
                 <span className="font-sans text-xs font-semibold uppercase tracking-wider">
                   Order Confirmed
                 </span>
@@ -189,7 +189,7 @@ export default function CheckoutDrawer({
                 aria-label="Close receipt"
                 className="p-1 text-muted-foreground hover:text-foreground cursor-pointer"
               >
-                <MaterialIcon name="close" size="sm" />
+                <X className="w-5 h-5" />
               </button>
             </div>
 
@@ -281,7 +281,7 @@ export default function CheckoutDrawer({
                   aria-label="Close checkout"
                   className="p-1 text-muted-foreground hover:text-foreground cursor-pointer"
                 >
-                  <MaterialIcon name="close" size="sm" />
+                  <X className="w-5 h-5" />
                 </button>
               </div>
 
@@ -339,7 +339,7 @@ export default function CheckoutDrawer({
                     aria-label="Decrease quantity"
                     className="w-9 h-9 flex items-center justify-center border border-border rounded-lg hover:bg-muted cursor-pointer"
                   >
-                    <MaterialIcon name="remove" size="xs" />
+                    <Minus className="w-3.5 h-3.5" />
                   </button>
                   <span className="font-numeric text-sm font-semibold w-6 text-center tabular-nums">
                     {quantity}
@@ -350,7 +350,7 @@ export default function CheckoutDrawer({
                     aria-label="Increase quantity"
                     className="w-9 h-9 flex items-center justify-center border border-border rounded-lg hover:bg-muted cursor-pointer"
                   >
-                    <MaterialIcon name="add" size="xs" />
+                    <Plus className="w-3.5 h-3.5" />
                   </button>
                 </div>
               </div>
@@ -359,7 +359,7 @@ export default function CheckoutDrawer({
               {!authenticated && (
                 <div className="bg-muted/50 border border-border rounded-2xl p-4 space-y-3">
                   <div className="flex items-center gap-2">
-                    <MaterialIcon name="mail" size="xs" className="text-foreground" />
+                    <Mail className="w-4 h-4 text-foreground" aria-hidden="true" />
                     <p className="text-xs font-semibold text-foreground">
                       Quick Email OTP Verification to Complete Order
                     </p>
@@ -472,7 +472,7 @@ export default function CheckoutDrawer({
 
             <div className="space-y-3 pt-4 border-t border-border">
               <div className="flex items-center gap-2 text-xs text-muted-foreground">
-                <MaterialIcon name="verified_user" size="xs" className="text-success shrink-0" />
+                <ShieldCheck className="w-4 h-4 text-success shrink-0" aria-hidden="true" />
                 <span>
                   10-day Seller fulfilment window · Commission calculations executed strictly
                   server-side

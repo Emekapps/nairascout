@@ -3,7 +3,20 @@
 // NS-UI-310 & NS-UI-320: Dedicated Scouts List, Ancestry & 13-Gen Commission Calculator Views
 import { useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
-import { MaterialIcon } from '@/components/ui/MaterialIcon';
+import {
+  AlertTriangle,
+  Ban,
+  Check,
+  CheckCircle2,
+  Flag,
+  GitBranch,
+  Lock,
+  Search,
+  Send,
+  Store,
+  UserPlus,
+  X,
+} from 'lucide-react';
 import type { NairaScoutSnapshot, ProductListing } from '@/lib/nairascout-store';
 import { CommissionBreakdown, formatKoboToNaira } from '@/lib/commission-engine';
 import { DEFAULT_LISTING_CATEGORIES_SEED } from '@/lib/constants/nigeria-and-categories';
@@ -387,7 +400,7 @@ export default function NetworkView({
                   <h2 className="font-sans text-lg font-bold text-foreground">
                     Your Permanent Upstream Ancestry
                   </h2>
-                  <MaterialIcon name="lock" size="xs" className="text-muted-foreground" />
+                  <Lock className="w-4 h-4 text-muted-foreground" aria-hidden="true" />
                 </div>
 
                 <div className="bg-card border border-border rounded-2xl p-5 space-y-3">
@@ -425,19 +438,17 @@ export default function NetworkView({
                           <div className="shrink-0 flex items-center gap-1.5 text-xs">
                             {node.eligible ? (
                               <>
-                                <MaterialIcon
-                                  name="check_circle"
-                                  size="xs"
-                                  className="text-success"
+                                <CheckCircle2
+                                  className="w-3.5 h-3.5 text-success"
+                                  aria-hidden="true"
                                 />
                                 <span className="text-success font-medium">Eligible</span>
                               </>
                             ) : (
                               <>
-                                <MaterialIcon
-                                  name="warning"
-                                  size="xs"
-                                  className="text-amber-600 dark:text-amber-400"
+                                <AlertTriangle
+                                  className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400"
+                                  aria-hidden="true"
                                 />
                                 <span className="text-amber-600 dark:text-amber-400 font-medium">
                                   Ineligible (₦0)
@@ -512,7 +523,7 @@ export default function NetworkView({
                           badge={
                             contact.hasActiveSellerBadge ? (
                               <span className="inline-flex items-center gap-1 text-[11px] font-medium text-success shrink-0">
-                                <MaterialIcon name="storefront" size={14} />
+                                <Store className="w-3 h-3" aria-hidden="true" />
                                 Seller
                               </span>
                             ) : undefined
@@ -527,7 +538,7 @@ export default function NetworkView({
                               onClick={() => onOpenReferForProduct(snapshot.products[0])}
                               className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold text-primary-foreground bg-primary border border-primary-border rounded-lg hover:bg-primary/90 cursor-pointer"
                             >
-                              <MaterialIcon name="send" size={14} />
+                              <Send className="w-3 h-3" aria-hidden="true" />
                               Share
                             </button>
                           )}
@@ -541,7 +552,7 @@ export default function NetworkView({
                             }
                             className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium border border-border rounded-lg text-muted-foreground hover:bg-muted hover:text-foreground cursor-pointer"
                           >
-                            <MaterialIcon name="close" size={14} />
+                            <X className="w-3 h-3" aria-hidden="true" />
                             Remove
                           </button>
                           <button
@@ -554,7 +565,7 @@ export default function NetworkView({
                             }
                             className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium border border-destructive/30 rounded-lg text-destructive hover:bg-destructive/10 cursor-pointer"
                           >
-                            <MaterialIcon name="block" size={14} />
+                            <Ban className="w-3 h-3" aria-hidden="true" />
                             Block
                           </button>
                           <button
@@ -564,7 +575,7 @@ export default function NetworkView({
                             }
                             className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium border border-border rounded-lg text-muted-foreground hover:text-foreground cursor-pointer"
                           >
-                            <MaterialIcon name="flag" size={14} />
+                            <Flag className="w-3 h-3" aria-hidden="true" />
                             Report
                           </button>
                         </div>
@@ -587,10 +598,9 @@ export default function NetworkView({
                     </p>
                   </div>
                   <div ref={searchDropdownRef} className="relative w-full sm:w-72">
-                    <MaterialIcon
-                      name="search"
-                      size="xs"
-                      className="text-muted-foreground absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
+                    <Search
+                      className="w-3.5 h-3.5 text-muted-foreground absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
+                      aria-hidden="true"
                     />
                     <input
                       type="text"
@@ -618,7 +628,7 @@ export default function NetworkView({
                         aria-label="Clear Scout search"
                         className="absolute right-2.5 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground cursor-pointer"
                       >
-                        <MaterialIcon name="close" size="xs" />
+                        <X className="w-3.5 h-3.5" />
                       </button>
                     )}
 
@@ -683,7 +693,7 @@ export default function NetworkView({
                                       }}
                                       className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-semibold text-primary-foreground bg-primary border border-primary-border rounded-lg hover:bg-primary/90 cursor-pointer"
                                     >
-                                      <MaterialIcon name="person_add" size={14} />
+                                      <UserPlus className="w-3 h-3" aria-hidden="true" />
                                       Invite
                                     </button>
                                   )}
@@ -783,7 +793,7 @@ export default function NetworkView({
                               }}
                               className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-semibold text-primary-foreground bg-primary border border-primary-border rounded-lg hover:bg-primary/90 cursor-pointer"
                             >
-                              <MaterialIcon name="person_add" size="xs" />
+                              <UserPlus className="w-3.5 h-3.5" aria-hidden="true" />
                               Invite
                             </button>
                           )}
@@ -852,7 +862,7 @@ export default function NetworkView({
                               onClick={() => onRespondInvite(inv.id, 'accept')}
                               className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-semibold text-primary-foreground bg-primary border border-primary-border rounded-lg hover:bg-primary/90 cursor-pointer"
                             >
-                              <MaterialIcon name="check" size="xs" />
+                              <Check className="w-3.5 h-3.5" />
                               Accept
                             </button>
                             <button
@@ -934,7 +944,7 @@ export default function NetworkView({
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-8">
           <div className="lg:col-span-5 bg-card border border-border rounded-2xl p-6 space-y-6 self-start">
             <div className="flex items-center gap-2">
-              <MaterialIcon name="account_tree" size="xs" className="text-foreground" />
+              <GitBranch className="w-4 h-4 text-foreground" aria-hidden="true" />
               <h2 className="font-sans text-base font-bold text-foreground">
                 Commission Engine Parameters
               </h2>
@@ -1178,7 +1188,7 @@ export default function NetworkView({
                 onClick={() => setAbuseTarget(null)}
                 className="p-1 text-muted-foreground hover:text-foreground cursor-pointer"
               >
-                <MaterialIcon name="close" size="sm" />
+                <X className="w-5 h-5" />
               </button>
             </div>
             <form onSubmit={handleSubmitAbuse} className="space-y-3">

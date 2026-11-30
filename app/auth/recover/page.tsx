@@ -2,7 +2,7 @@
 
 import { useState } from 'react';
 import Link from 'next/link';
-import { MaterialIcon } from '@/components/ui/MaterialIcon';
+import { ArrowLeft, CheckCircle2, FileUp, ShieldAlert } from 'lucide-react';
 import { ThemeToggle } from '@/components/layout/ThemeToggle';
 
 // NS-AUT-007: Support-assisted account recovery intake form (lost email access)
@@ -63,7 +63,7 @@ export default function AccountRecoveryPage() {
             href="/auth/login"
             className="inline-flex items-center gap-1.5 text-xs font-medium text-muted-foreground hover:text-foreground"
           >
-            <MaterialIcon name="arrow_back" size={14} />
+            <ArrowLeft className="w-3.5 h-3.5" aria-hidden="true" />
             Back to Sign In
           </Link>
           <div className="flex items-center gap-3">
@@ -77,7 +77,7 @@ export default function AccountRecoveryPage() {
         <div className="bg-card text-card-foreground border border-border rounded-2xl p-7 space-y-5">
           <div>
             <div className="inline-flex items-center gap-1.5 text-xs font-semibold text-amber-600 dark:text-amber-400">
-              <MaterialIcon name="gpp_maybe" size={16} />
+              <ShieldAlert className="w-4 h-4" aria-hidden="true" />
               Support-Assisted Account Recovery
             </div>
             <h1 className="mt-1 font-sans text-2xl font-bold text-foreground">
@@ -103,7 +103,7 @@ export default function AccountRecoveryPage() {
           {submittedRef ? (
             <div className="p-5 bg-accent border border-border rounded-xl space-y-3 text-xs">
               <div className="flex items-center gap-2 font-semibold text-success text-sm">
-                <MaterialIcon name="check_circle" size={16} />
+                <CheckCircle2 className="w-4 h-4" aria-hidden="true" />
                 Recovery Request Submitted
               </div>
               <p className="text-foreground leading-relaxed">
@@ -207,7 +207,7 @@ export default function AccountRecoveryPage() {
                   htmlFor="rec-evidence"
                   className="flex items-center gap-2.5 px-3.5 py-3 border border-dashed border-input rounded-xl bg-muted/30 cursor-pointer hover:bg-muted/50 text-xs"
                 >
-                  <MaterialIcon name="upload_file" size={16} className="text-muted-foreground shrink-0" />
+                  <FileUp className="w-4 h-4 text-muted-foreground shrink-0" aria-hidden="true" />
                   <span className="text-foreground truncate">
                     {evidenceFile
                       ? `${evidenceFile.name} (${Math.round(evidenceFile.size / 1024)} KB)`

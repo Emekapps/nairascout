@@ -3,7 +3,7 @@
 // NS-UI-310, NS-UI-321 & NS-SCT-015: Dedicated Privacy Settings View
 import { useState } from 'react';
 import Link from 'next/link';
-import { MaterialIcon } from '@/components/ui/MaterialIcon';
+import { CheckCircle2, Lock } from 'lucide-react';
 import type { ProfileVisibility } from '@/lib/auth/rbac';
 import type { InvitationPolicy, NairaScoutSnapshot } from '@/lib/nairascout-store';
 import { UserIdentityRow } from '@/components/shared/UserIdentityRow';
@@ -32,7 +32,7 @@ export default function PrivacySettingsView({
   if (!snapshot.authenticated || !scout) {
     return (
       <div className="bg-card border border-border rounded-2xl p-10 text-center space-y-3">
-        <MaterialIcon name="lock" size="xl" className="text-foreground mx-auto" />
+        <Lock className="w-8 h-8 text-foreground mx-auto" aria-hidden="true" />
         <h1 className="font-sans text-xl md:text-2xl font-bold text-foreground">
           Sign In to Manage Privacy Controls
         </h1>
@@ -202,10 +202,9 @@ export default function PrivacySettingsView({
                     <p className="font-sans text-xs text-muted-foreground mt-0.5">{opt.desc}</p>
                   </div>
                   {selected && (
-                    <MaterialIcon
-                      name="check_circle"
-                      size={16}
-                      className="text-[#5C7C5D] dark:text-[#6E9470] shrink-0 mt-0.5"
+                    <CheckCircle2
+                      className="w-4 h-4 text-[#5C7C5D] dark:text-[#6E9470] shrink-0 mt-0.5"
+                      aria-hidden="true"
                     />
                   )}
                 </button>
@@ -264,10 +263,9 @@ export default function PrivacySettingsView({
                     <p className="font-sans text-xs text-muted-foreground mt-0.5">{opt.desc}</p>
                   </div>
                   {selected && (
-                    <MaterialIcon
-                      name="check_circle"
-                      size={16}
-                      className="text-[#5C7C5D] dark:text-[#6E9470] shrink-0 mt-0.5"
+                    <CheckCircle2
+                      className="w-4 h-4 text-[#5C7C5D] dark:text-[#6E9470] shrink-0 mt-0.5"
+                      aria-hidden="true"
                     />
                   )}
                 </button>

@@ -3,7 +3,18 @@
 import { useRef, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { MaterialIcon } from '@/components/ui/MaterialIcon';
+import {
+  ChevronLeft,
+  ChevronRight,
+  CopyPlus,
+  CreditCard,
+  ExternalLink,
+  Forward,
+  Play,
+  ShieldCheck,
+  Store,
+  X,
+} from 'lucide-react';
 import type { ProductListing } from '@/lib/nairascout-store';
 import { formatWholeNaira } from '@/lib/commission-engine';
 import { getVideoEmbedInfo } from '@/lib/media/video-links';
@@ -201,7 +212,7 @@ export function ProductCard({
                 <>
                   {(sellerLocationLabel || timestampLabel) && <span aria-hidden="true">·</span>}
                   <span className="inline-flex items-center gap-1 text-[12px] font-normal leading-[16px] text-foreground shrink-0">
-                    <MaterialIcon name="storefront" size="xs" className="text-muted-foreground" />
+                    <Store className="w-3 h-3 text-muted-foreground" aria-hidden="true" />
                     ACTIVE
                   </span>
                 </>
@@ -243,7 +254,7 @@ export function ProductCard({
                   rel="noopener noreferrer"
                   className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-white text-black text-xs font-semibold hover:opacity-90"
                 >
-                  <MaterialIcon name="open_in_new" size="xs" />
+                  <ExternalLink className="w-3.5 h-3.5" aria-hidden="true" />
                   Watch on {embedInfo.platform}
                 </a>
               </div>
@@ -255,7 +266,7 @@ export function ProductCard({
               aria-label="Close inline video player"
               className="absolute top-2.5 right-2.5 w-8 h-8 rounded-full bg-black/75 text-white hover:bg-black flex items-center justify-center shadow-md cursor-pointer"
             >
-              <MaterialIcon name="close" size="sm" />
+              <X className="w-4 h-4" aria-hidden="true" />
             </button>
           </div>
 
@@ -296,7 +307,7 @@ export function ProductCard({
               className="inline-flex items-center gap-1 font-medium text-foreground hover:underline"
             >
               Open
-              <MaterialIcon name="open_in_new" size="xs" />
+              <ExternalLink className="w-3 h-3" aria-hidden="true" />
             </a>
           </div>
         </div>
@@ -361,7 +372,7 @@ export function ProductCard({
                 title="KYC Verified Seller"
                 className="absolute top-2.5 right-2.5 inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-[#1E241E]/85 text-white border border-white/20 text-[11px] font-semibold backdrop-blur-xs shadow-sm pointer-events-none"
               >
-                <MaterialIcon name="verified_user" size="xs" className="text-[#6E9470]" />
+                <ShieldCheck className="w-3.5 h-3.5 text-[#6E9470]" aria-hidden="true" />
                 Verified
               </span>
             )}
@@ -374,7 +385,7 @@ export function ProductCard({
                   aria-label="Previous product image"
                   className="absolute left-2 top-1/2 -translate-y-1/2 w-7 h-7 rounded-full bg-black/55 text-white hover:bg-black/75 flex items-center justify-center transition-colors cursor-pointer"
                 >
-                  <MaterialIcon name="chevron_left" size="sm" />
+                  <ChevronLeft className="w-4 h-4" aria-hidden="true" />
                 </button>
                 <button
                   type="button"
@@ -382,7 +393,7 @@ export function ProductCard({
                   aria-label="Next product image"
                   className="absolute right-2 top-1/2 -translate-y-1/2 w-7 h-7 rounded-full bg-black/55 text-white hover:bg-black/75 flex items-center justify-center transition-colors cursor-pointer"
                 >
-                  <MaterialIcon name="chevron_right" size="sm" />
+                  <ChevronRight className="w-4 h-4" aria-hidden="true" />
                 </button>
 
                 <div
@@ -418,7 +429,7 @@ export function ProductCard({
                 aria-label={`Play ${primaryVideo.platform} video inline`}
                 className="absolute bottom-2.5 right-2.5 inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#1E241E]/90 text-white border border-white/20 hover:bg-[#1E241E] text-[11px] font-semibold shadow-md backdrop-blur-xs cursor-pointer"
               >
-                <MaterialIcon name="play_arrow" size="xs" filled />
+                <Play className="w-3 h-3 fill-current" aria-hidden="true" />
                 <span>{primaryVideo.platform}</span>
               </button>
             )}
@@ -461,7 +472,7 @@ export function ProductCard({
               title={product.stock <= 0 ? 'Out of stock' : 'Buy product'}
               className="inline-flex items-center justify-center w-9 h-9 rounded-lg bg-[#6B4214] text-[#FFFFFF] hover:bg-[#56340F] dark:bg-[#8A5820] dark:hover:bg-[#754A1A] disabled:opacity-45 transition-colors cursor-pointer"
             >
-              <MaterialIcon name="credit_card" size="sm" />
+              <CreditCard className="w-4 h-4" aria-hidden="true" />
             </button>
 
             <button
@@ -471,7 +482,7 @@ export function ProductCard({
               title="Share product referral"
               className="inline-flex items-center justify-center w-9 h-9 rounded-lg bg-[#2E5339] text-[#FFFFFF] hover:bg-[#23412C] dark:bg-[#3A6B49] dark:hover:bg-[#305A3D] transition-colors cursor-pointer"
             >
-              <MaterialIcon name="forward" size="sm" />
+              <Forward className="w-4 h-4" aria-hidden="true" />
             </button>
 
             {onDuplicate && (
@@ -482,7 +493,7 @@ export function ProductCard({
                 title="Duplicate listing"
                 className="inline-flex items-center justify-center w-9 h-9 rounded-lg border border-border bg-card text-foreground hover:bg-muted transition-colors cursor-pointer"
               >
-                <MaterialIcon name="library_add" size="sm" />
+                <CopyPlus className="w-4 h-4" aria-hidden="true" />
               </button>
             )}
           </div>
