@@ -1634,7 +1634,7 @@ export default function SettingsView({ initialSnapshot, initialTab }: SettingsVi
                       setBusy(false);
                     }
                   }}
-                  className="inline-flex items-center gap-1.5 px-4 py-2.5 text-xs font-semibold border border-border rounded-xl bg-background text-foreground hover:bg-muted cursor-pointer"
+                  className="inline-flex items-center gap-1.5 px-4 py-2.5 text-xs font-semibold rounded-xl bg-[#000000] text-[#FFFFFF] hover:bg-[#1A1A1A] dark:bg-[#FFFFFF] dark:text-[#000000] dark:hover:bg-[#E5E5E5] transition-colors cursor-pointer"
                 >
                   <LogOut className="w-3.5 h-3.5" aria-hidden="true" />
                   Sign out of all other devices

@@ -22,7 +22,7 @@
   --primary-foreground: #FFFFFF;
   --primary-border: #6B4214;
 
-  --commerce: #6B4214;
+  --commerce: #000000;
   --commerce-foreground: #FFFFFF;
 
   /* Secondary Brand / REFER / Highlighted Pills: Deep Forest Olive */
@@ -78,8 +78,8 @@
   --primary-foreground: #FFFFFF;
   --primary-border: #8A5820;
 
-  --commerce: #8A5820;
-  --commerce-foreground: #FFFFFF;
+  --commerce: #FFFFFF;
+  --commerce-foreground: #000000;
 
   /* Secondary Brand / REFER / Highlighted Pills: Botanical Forest Green */
   --secondary-cta: #3A6B49;

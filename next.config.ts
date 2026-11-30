@@ -13,6 +13,9 @@ export default function createNextConfig(phase: string): NextConfig {
     typescript: {
       ignoreBuildErrors: false,
     },
+    experimental: {
+      webpackMemoryOptimizations: true,
+    },
     // Allow access to remote image placeholder.
     images: {
       remotePatterns: [

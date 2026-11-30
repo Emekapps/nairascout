@@ -440,17 +440,22 @@ export function ProductCard({
       {/* Details & Action Buttons directly on Page Canvas */}
       <div className="pt-3.5 flex-1 flex flex-col justify-between gap-3">
         <div>
-          {/* Product Name (16px/500/20px) + [Price] + [Delivery Fee] Far Right */}
+          {/* Product Name (18px) + Stacked Price (18px) & Delivery Fee (14px) */}
           <Link
             href={detailHref}
-            className="flex items-baseline justify-between gap-2.5 group/title"
+            className="flex items-start justify-between gap-3 group/title"
           >
-            <h3 className="font-sans text-[16px] font-medium leading-[20px] line-clamp-1 text-foreground group-hover/title:underline transition-colors min-w-0 flex-1">
+            <h3 className="font-sans text-[18px] font-medium leading-[24px] line-clamp-2 text-foreground group-hover/title:underline transition-colors min-w-0 flex-1">
               {product.title}
             </h3>
-            <span className="font-numeric text-sm font-bold tabular-nums text-foreground shrink-0 whitespace-nowrap">
-              {formatWholeNaira(product.priceKobo)} + {formatWholeNaira(product.deliveryFeeKobo)}
-            </span>
+            <div className="shrink-0 text-right">
+              <p className="font-numeric text-[18px] font-bold leading-[24px] tabular-nums text-foreground whitespace-nowrap">
+                {formatWholeNaira(product.priceKobo)}
+              </p>
+              <p className="font-sans text-[14px] font-normal leading-[18px] tabular-nums text-muted-foreground whitespace-nowrap">
+                +{formatWholeNaira(product.deliveryFeeKobo)} for delivery
+              </p>
+            </div>
           </Link>
 
           {/* Description Preview (14px/400/20px) */}
@@ -470,15 +475,15 @@ export function ProductCard({
               onClick={() => onBuyDirect(product)}
               aria-label={`Buy ${product.title}`}
               title={product.stock <= 0 ? 'Out of stock' : 'Buy product'}
-              className="inline-flex items-center justify-center w-[42px] h-[42px] rounded-xl border border-border bg-card text-foreground hover:bg-muted disabled:opacity-45 transition-colors cursor-pointer"
+              className="inline-flex items-center justify-center w-10 h-10 rounded-xl bg-transparent text-foreground hover:opacity-75 disabled:opacity-45 transition-opacity cursor-pointer"
             >
               <CreditCard
-                size={32}
+                size={28}
                 strokeWidth={2}
                 strokeLinecap="round"
                 strokeLinejoin="round"
                 fill="none"
-                className="w-8 h-8 shrink-0"
+                className="w-7 h-7 shrink-0"
                 aria-hidden="true"
               />
             </button>
@@ -488,9 +493,9 @@ export function ProductCard({
               onClick={() => onRefer(product)}
               aria-label={`Share ${product.title}`}
               title="Share product referral"
-              className="inline-flex items-center justify-center w-[42px] h-[42px] rounded-xl border border-border bg-card text-foreground hover:bg-muted transition-colors cursor-pointer"
+              className="inline-flex items-center justify-center w-10 h-10 rounded-xl bg-transparent text-foreground hover:opacity-75 transition-opacity cursor-pointer"
             >
-              <ShareArrow className="w-8 h-8 shrink-0" aria-hidden="true" />
+              <ShareArrow className="w-7 h-7 shrink-0" aria-hidden="true" />
             </button>
 
             {onDuplicate && (
@@ -499,15 +504,15 @@ export function ProductCard({
                 onClick={() => onDuplicate(product)}
                 aria-label={`Duplicate ${product.title}`}
                 title="Duplicate listing"
-                className="inline-flex items-center justify-center w-[42px] h-[42px] rounded-xl border border-border bg-card text-foreground hover:bg-muted transition-colors cursor-pointer"
+                className="inline-flex items-center justify-center w-10 h-10 rounded-xl bg-transparent text-foreground hover:opacity-75 transition-opacity cursor-pointer"
               >
                 <CopyPlus
-                  size={32}
+                  size={28}
                   strokeWidth={2}
                   strokeLinecap="round"
                   strokeLinejoin="round"
                   fill="none"
-                  className="w-8 h-8 shrink-0"
+                  className="w-7 h-7 shrink-0"
                   aria-hidden="true"
                 />
               </button>

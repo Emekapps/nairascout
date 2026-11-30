@@ -287,7 +287,7 @@ export default function ReferralsView({
                               }).catch(() => undefined);
                               onStartReferralCheckout(product, refEvent);
                             }}
-                            className="flex-1 inline-flex items-center justify-center gap-1.5 px-3.5 py-2.5 text-xs font-bold uppercase tracking-wider text-[#FFFFFF] bg-[#6B4214] rounded-lg hover:bg-[#56340F] dark:bg-[#8A5820] dark:hover:bg-[#754A1A] disabled:opacity-45 transition-colors whitespace-nowrap cursor-pointer"
+                            className="flex-1 inline-flex items-center justify-center gap-1.5 px-3.5 py-2.5 text-xs font-bold uppercase tracking-wider bg-[#000000] text-[#FFFFFF] rounded-lg hover:bg-[#1A1A1A] dark:bg-[#FFFFFF] dark:text-[#000000] dark:hover:bg-[#E5E5E5] disabled:opacity-45 transition-colors whitespace-nowrap cursor-pointer"
                           >
                             <ShoppingBag className="w-3.5 h-3.5" aria-hidden="true" />
                             Buy via Card

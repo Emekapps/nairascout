@@ -867,7 +867,7 @@ export default function ProductDetailView({
                   type="button"
                   disabled={outOfStock}
                   onClick={() => setCheckoutOpen(true)}
-                  className="w-full h-12 px-5 rounded-xl bg-[#6B4214] hover:bg-[#56340F] dark:bg-[#8A5820] dark:hover:bg-[#754A1A] text-[#FFFFFF] disabled:opacity-45 font-sans text-xs sm:text-sm font-bold uppercase tracking-wider inline-flex items-center justify-center gap-2 transition-colors cursor-pointer"
+                  className="w-full h-12 px-5 rounded-xl bg-[#000000] hover:bg-[#1A1A1A] text-[#FFFFFF] dark:bg-[#FFFFFF] dark:hover:bg-[#E5E5E5] dark:text-[#000000] disabled:opacity-45 font-sans text-xs sm:text-sm font-bold uppercase tracking-wider inline-flex items-center justify-center gap-2 transition-colors cursor-pointer"
                 >
                   <ShoppingBag className="w-4 h-4 shrink-0" aria-hidden="true" />
                   <span className="font-numeric tabular-nums">
@@ -1125,7 +1125,7 @@ export default function ProductDetailView({
             type="button"
             disabled={outOfStock}
             onClick={() => setCheckoutOpen(true)}
-            className="inline-flex items-center justify-center gap-1.5 h-11 px-3 rounded-xl bg-[#6B4214] hover:bg-[#56340F] dark:bg-[#8A5820] dark:hover:bg-[#754A1A] text-[#FFFFFF] disabled:opacity-45 font-sans text-xs font-bold uppercase tracking-wider transition-colors cursor-pointer"
+            className="inline-flex items-center justify-center gap-1.5 h-11 px-3 rounded-xl bg-[#000000] hover:bg-[#1A1A1A] text-[#FFFFFF] dark:bg-[#FFFFFF] dark:hover:bg-[#E5E5E5] dark:text-[#000000] disabled:opacity-45 font-sans text-xs font-bold uppercase tracking-wider transition-colors cursor-pointer"
           >
             <ShoppingBag className="w-4 h-4 shrink-0" aria-hidden="true" />
             <span className="truncate">

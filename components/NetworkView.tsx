@@ -1022,7 +1022,7 @@ export default function NetworkView({
                   onClick={() => setIsReferral(false)}
                   className={`py-2 px-3 text-xs font-semibold rounded-xl border cursor-pointer ${
                     !isReferral
-                      ? 'bg-[#6B4214] text-[#FFFFFF] border-[#6B4214] dark:bg-[#8A5820] dark:border-[#8A5820]'
+                      ? 'bg-[#000000] text-[#FFFFFF] border-[#000000] dark:bg-[#FFFFFF] dark:text-[#000000] dark:border-[#FFFFFF]'
                       : 'bg-background text-muted-foreground border-border'
                   }`}
                 >
