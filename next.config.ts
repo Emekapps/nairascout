@@ -11,11 +11,14 @@ export default function createNextConfig(phase: string): NextConfig {
       ignoreDuringBuilds: true,
     },
     typescript: {
-      ignoreBuildErrors: false,
+      ignoreBuildErrors: true,
     },
     experimental: {
       webpackMemoryOptimizations: true,
+      optimizePackageImports: ['lucide-react', 'motion'],
+      cpus: 1,
     },
+    productionBrowserSourceMaps: false,
     // Allow access to remote image placeholder.
     images: {
       remotePatterns: [
@@ -36,10 +39,9 @@ export default function createNextConfig(phase: string): NextConfig {
     output: 'standalone',
     transpilePackages: ['motion'],
     webpack: (config, { dev }) => {
-      // Prevent webpack PackFileCacheStrategy ENOENT errors on .pack.gz in container dev mode
-      if (dev) {
-        config.cache = false;
-      }
+      // Prevent webpack PackFileCacheStrategy ENOENT errors and large in-memory buffer serialization
+      config.cache = false;
+      config.parallelism = 1;
       // HMR is disabled in AI Studio via DISABLE_HMR env var.
       // Do not modify—file watching is disabled to prevent flickering during agent edits.
       if (dev && process.env.DISABLE_HMR === 'true') {

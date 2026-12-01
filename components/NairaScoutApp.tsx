@@ -14,8 +14,11 @@ import type {
   OrderFulfilmentStatus,
   ProductListing,
   ProductReferralEvent,
+  SellerClassification,
   SellerPlanId,
+  VerificationDocumentType,
 } from '@/lib/nairascout-store';
+import { formatKoboToNaira } from '@/lib/commission-engine';
 import {
   DEFAULT_MARKETPLACE_FILTERS,
   countActiveMarketplaceFilters,
@@ -149,9 +152,13 @@ export default function NairaScoutApp({
     }, 5000);
   };
 
-  const callJsonApi = async (url: string, body: Record<string, unknown>) => {
+  const callJsonApi = async (
+    url: string,
+    body: Record<string, unknown>,
+    method: 'POST' | 'PATCH' = 'POST'
+  ) => {
     const res = await fetch(url, {
-      method: 'POST',
+      method,
       headers: {
         'Content-Type': 'application/json',
         'X-Requested-With': 'NairaScout',
@@ -282,13 +289,24 @@ export default function NairaScoutApp({
 
   const handleActivateSeller = async (payload: {
     sellerType: 'INDIVIDUAL' | 'BUSINESS';
+    sellerClassification: SellerClassification;
+    legalFirstName?: string;
+    legalLastName?: string;
+    country?: string;
+    sellerState?: string;
+    sellerLga?: string;
+    authorisedRepName?: string;
+    authorisedRepContact?: string;
     sellerName: string;
     logoUrl?: string | null;
     description: string;
     businessCategory: string;
     businessRegNumber?: string;
     businessAddress?: string;
+    businessContactEmail?: string;
+    businessContactPhone?: string;
     planId: SellerPlanId;
+    documentType: VerificationDocumentType;
     evidencePaths: string[];
     termsAccepted: boolean;
   }): Promise<boolean> => {
@@ -296,23 +314,117 @@ export default function NairaScoutApp({
     if (!data?.seller) return false;
     showFeedback(
       'ok',
-      'Seller onboarding submitted. You may create Draft listings while verification is pending.'
+      'Seller verification application submitted. You may create Draft listings while verification is under review.'
     );
     return true;
   };
 
+  const handleSaveSellerDraft = async (
+    draft: Record<string, unknown> | null
+  ): Promise<boolean> => {
+    const data = await callJsonApi('/api/seller/onboarding', { draft }, 'PATCH');
+    if (!data?.ok) return false;
+    showFeedback('ok', 'Seller onboarding progress saved. You can resume anytime.');
+    return true;
+  };
 
   const handlePublishListing = async (listingId: string) => {
     const data = await callJsonApi(`/api/seller/listings/${encodeURIComponent(listingId)}/publish`, {});
     if (data?.listing) {
+      invalidateScoutQueries();
       showFeedback('ok', `Listing "${data.listing.title}" published to Marketplace.`);
     }
+  };
+
+  const handleWithdrawListing = async (listingId: string) => {
+    const data = await callJsonApi(`/api/seller/listings/${encodeURIComponent(listingId)}`, {
+      action: 'withdraw',
+    });
+    if (data?.listing) {
+      invalidateScoutQueries();
+      showFeedback(
+        'ok',
+        `Listing "${data.listing.title}" withdrawn. Monthly publication usage remains recorded.`
+      );
+    }
+  };
+
+  const handleUpdateListing = async (
+    listingId: string,
+    patch: {
+      title?: string;
+      category?: string;
+      priceNaira?: number;
+      deliveryFeeNaira?: number;
+      stock?: number;
+      description?: string;
+    }
+  ): Promise<boolean> => {
+    const data = await callJsonApi(
+      `/api/seller/listings/${encodeURIComponent(listingId)}`,
+      patch,
+      'PATCH'
+    );
+    if (!data?.listing) return false;
+    invalidateScoutQueries();
+    showFeedback(
+      'ok',
+      `Listing "${data.listing.title}" updated without using a monthly publication slot.`
+    );
+    return true;
   };
 
   const handleSelectPlan = async (planId: SellerPlanId) => {
     const data = await callApi({ action: 'update_seller_plan', planId });
     if (data) {
-      showFeedback('ok', `Seller plan updated to ${planId}.`);
+      showFeedback('ok', `Seller plan updated to ${planId.toUpperCase()}.`);
+    }
+  };
+
+  const handleManageSubscription = async (payload: {
+    operation: 'purchase' | 'renew' | 'upgrade' | 'schedule_downgrade' | 'cancel' | 'reactivate';
+    planId?: SellerPlanId;
+    retainedListingIds?: string[];
+  }): Promise<boolean> => {
+    const data = await callApi({ action: 'manage_subscription', ...payload });
+    if (!data?.subscription) return false;
+    const chargedKobo = Number(data.subscription.chargedKobo || 0);
+    if (payload.operation === 'upgrade') {
+      showFeedback(
+        'ok',
+        `Plan upgraded to ${String(payload.planId || '').toUpperCase()}${
+          chargedKobo > 0 ? ` (${formatKoboToNaira(chargedKobo)} prorated charge recorded)` : ''
+        }.`
+      );
+    } else if (payload.operation === 'schedule_downgrade') {
+      showFeedback(
+        'ok',
+        `Downgrade to ${String(payload.planId || '').toUpperCase()} scheduled for end of billing cycle.`
+      );
+    } else if (payload.operation === 'cancel') {
+      showFeedback('ok', 'Auto-renewal cancelled. Plan benefits stay active until cycle end.');
+    } else if (payload.operation === 'reactivate') {
+      showFeedback('ok', 'Subscription auto-renewal reactivated.');
+    } else if (payload.operation === 'renew') {
+      showFeedback(
+        'ok',
+        `Subscription renewed for 30 days (${formatKoboToNaira(chargedKobo)}).`
+      );
+    } else {
+      showFeedback('ok', 'Seller subscription updated.');
+    }
+    return true;
+  };
+
+  const handleToggleStorePause = async (paused: boolean) => {
+    const data = await callApi({ action: 'toggle_store_pause', paused });
+    if (data?.ok) {
+      showFeedback(
+        'ok',
+        paused
+          ? 'Store paused. Your listings are hidden from Marketplace checkout until resumed.'
+          : 'Store resumed. Active listings are visible in the Marketplace again.'
+      );
     }
   };
 
@@ -350,6 +462,18 @@ export default function NairaScoutApp({
             className="underline font-semibold"
           >
             Verify Email Address Now
+          </Link>
+        </div>
+      )}
+
+      {(snapshot.activeScout?.pendingTeamInvitations?.length ?? 0) > 0 && (
+        <div className="bg-accent border-b border-border px-4 py-2.5 text-xs text-foreground text-center">
+          You have{' '}
+          <strong>{snapshot.activeScout?.pendingTeamInvitations?.length}</strong> pending Growth Plus
+          store team invitation
+          {(snapshot.activeScout?.pendingTeamInvitations?.length ?? 0) > 1 ? 's' : ''}.{' '}
+          <Link href="/seller/setup" className="underline font-semibold text-primary">
+            Review &amp; Accept/Decline
           </Link>
         </div>
       )}
@@ -488,7 +612,12 @@ export default function NairaScoutApp({
               snapshot={snapshot}
               onAdvanceOrder={handleAdvanceOrder}
               onPublishListing={handlePublishListing}
+              onWithdrawListing={handleWithdrawListing}
+              onUpdateListing={handleUpdateListing}
               onSelectPlan={handleSelectPlan}
+              onManageSubscription={handleManageSubscription}
+              onToggleStorePause={handleToggleStorePause}
+              onSaveSellerDraft={handleSaveSellerDraft}
               onActivateSeller={handleActivateSeller}
               onManageTeam={handleManageTeam}
               onLogoUpdated={setSnapshot}

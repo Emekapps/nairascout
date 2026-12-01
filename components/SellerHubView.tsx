@@ -11,6 +11,10 @@ import {
   Loader2,
   Lock,
   PackagePlus,
+  Pause,
+  Pencil,
+  Play,
+  RotateCcw,
   ShieldCheck,
   Store,
   Users,
@@ -19,10 +23,23 @@ import {
 import type {
   NairaScoutSnapshot,
   OrderFulfilmentStatus,
+  ProductListing,
+  SellerClassification,
   SellerPlanId,
+  VerificationDocumentType,
 } from '@/lib/nairascout-store';
-import { SELLER_PLANS, SELLER_TEAM_ROLE_LABELS } from '@/lib/seller-plans';
-import { DEFAULT_LISTING_CATEGORIES_SEED } from '@/lib/constants/nigeria-and-categories';
+import {
+  calculateProratedUpgradeKobo,
+  planIdToEnum,
+  SELLER_CLASSIFICATION_DOC_REQUIREMENTS,
+  SELLER_PLANS,
+  SELLER_TEAM_ROLE_LABELS,
+  VERIFICATION_SLA_TARGETS,
+} from '@/lib/seller-plans';
+import {
+  DEFAULT_LISTING_CATEGORIES_SEED,
+  NIGERIAN_STATES_SEED,
+} from '@/lib/constants/nigeria-and-categories';
 import { formatKoboToNaira, formatWholeNaira } from '@/lib/commission-engine';
 import { UserAvatar } from './shared/UserAvatar';
 import { UserIdentityRow } from './shared/UserIdentityRow';
@@ -43,16 +60,46 @@ interface SellerHubViewProps {
   viewMode?: SellerViewMode;
   onAdvanceOrder: (orderId: string, nextStatus: OrderFulfilmentStatus) => Promise<void>;
   onPublishListing: (listingId: string) => Promise<void>;
+  onWithdrawListing?: (listingId: string) => Promise<void>;
+  onUpdateListing?: (
+    listingId: string,
+    patch: {
+      title?: string;
+      category?: string;
+      priceNaira?: number;
+      deliveryFeeNaira?: number;
+      stock?: number;
+      description?: string;
+    }
+  ) => Promise<boolean>;
   onSelectPlan: (planId: SellerPlanId) => Promise<void>;
+  onManageSubscription?: (payload: {
+    operation: 'purchase' | 'renew' | 'upgrade' | 'schedule_downgrade' | 'cancel' | 'reactivate';
+    planId?: SellerPlanId;
+    retainedListingIds?: string[];
+  }) => Promise<boolean>;
+  onToggleStorePause?: (paused: boolean) => Promise<void>;
+  onSaveSellerDraft?: (draft: Record<string, unknown> | null) => Promise<boolean>;
   onActivateSeller: (payload: {
     sellerType: 'INDIVIDUAL' | 'BUSINESS';
+    sellerClassification: SellerClassification;
+    legalFirstName?: string;
+    legalLastName?: string;
+    country?: string;
+    sellerState?: string;
+    sellerLga?: string;
+    authorisedRepName?: string;
+    authorisedRepContact?: string;
     sellerName: string;
     logoUrl?: string | null;
     description: string;
     businessCategory: string;
     businessRegNumber?: string;
     businessAddress?: string;
+    businessContactEmail?: string;
+    businessContactPhone?: string;
     planId: SellerPlanId;
+    documentType: VerificationDocumentType;
     evidencePaths: string[];
     termsAccepted: boolean;
   }) => Promise<boolean>;
@@ -60,12 +107,24 @@ interface SellerHubViewProps {
   onLogoUpdated?: (nextSnapshot: NairaScoutSnapshot) => void;
 }
 
+const PLAN_ORDER_INDEX: Record<SellerPlanId, number> = {
+  starter: 0,
+  traction: 1,
+  growth: 2,
+  sprawl: 3,
+};
+
 export default function SellerHubView({
   snapshot,
   viewMode = 'all',
   onAdvanceOrder,
   onPublishListing,
+  onWithdrawListing,
+  onUpdateListing,
   onSelectPlan,
+  onManageSubscription,
+  onToggleStorePause,
+  onSaveSellerDraft,
   onActivateSeller,
   onManageTeam,
   onLogoUpdated,
@@ -77,15 +136,36 @@ export default function SellerHubView({
       ? snapshot.categories.filter((c) => c.isActive).map((c) => c.name)
       : DEFAULT_LISTING_CATEGORIES_SEED.map((c) => c.name);
   const defaultCategory = activeCategoryNames[0] || 'Fashion & Apparel';
+  const availableStates =
+    snapshot.states && snapshot.states.length > 0
+      ? snapshot.states.map((s) => s.name)
+      : NIGERIAN_STATES_SEED.map((s) => s.name);
+
+  const savedDraft = (snapshot.activeScout?.sellerRegistrationDraft ?? {}) as Record<
+    string,
+    unknown
+  >;
 
   const [submitting, setSubmitting] = useState(false);
+  const [draftSaving, setDraftSaving] = useState(false);
 
-  // Onboarding wizard state
-  const [wizardStep, setWizardStep] = useState<1 | 2 | 3 | 4>(1);
-  const [sellerType, setSellerType] = useState<'INDIVIDUAL' | 'BUSINESS'>('INDIVIDUAL');
-  const [sellerName, setSellerName] = useState('');
+  // Onboarding wizard state hydrated from server draft (NS-SEL-010..035)
+  const [wizardStep, setWizardStep] = useState<1 | 2 | 3 | 4>(() => {
+    const s = Number(savedDraft.wizardStep);
+    return s === 2 || s === 3 || s === 4 ? s : 1;
+  });
+  const [sellerClassification, setSellerClassification] = useState<SellerClassification>(() => {
+    const raw = savedDraft.sellerClassification;
+    return raw === 'LLC' || raw === 'BUSINESS_NAME' || raw === 'INDIVIDUAL' ? raw : 'INDIVIDUAL';
+  });
+  const sellerType: 'INDIVIDUAL' | 'BUSINESS' =
+    sellerClassification === 'INDIVIDUAL' ? 'INDIVIDUAL' : 'BUSINESS';
+  const [legalFirstName, setLegalFirstName] = useState(String(savedDraft.legalFirstName || ''));
+  const [legalLastName, setLegalLastName] = useState(String(savedDraft.legalLastName || ''));
+  const [sellerName, setSellerName] = useState(String(savedDraft.sellerName || ''));
   const [logoUrl, setLogoUrl] = useState<string | null>(
-    snapshot.activeScout?.sellerProfile?.logoUrl ?? null
+    snapshot.activeScout?.sellerProfile?.logoUrl ??
+      (typeof savedDraft.logoUrl === 'string' ? savedDraft.logoUrl : null)
   );
   const [logoBusy, setLogoBusy] = useState(false);
   const [logoFeedback, setLogoFeedback] = useState<{
@@ -94,21 +174,63 @@ export default function SellerHubView({
   } | null>(null);
   const logoInputRef = useRef<HTMLInputElement | null>(null);
   const activeLogoInputRef = useRef<HTMLInputElement | null>(null);
-  const [sellerDesc, setSellerDesc] = useState('');
-  const [bizCat, setBizCat] = useState(defaultCategory);
-  const [bizReg, setBizReg] = useState('');
-  const [bizAddr, setBizAddr] = useState('');
-  const [docFilename, setDocFilename] = useState('gov-id-nin.pdf');
+  const [sellerDesc, setSellerDesc] = useState(String(savedDraft.description || ''));
+  const [bizCat, setBizCat] = useState(String(savedDraft.businessCategory || defaultCategory));
+  const [bizReg, setBizReg] = useState(String(savedDraft.businessRegNumber || ''));
+  const [bizAddr, setBizAddr] = useState(String(savedDraft.businessAddress || ''));
+  const [bizEmail, setBizEmail] = useState(String(savedDraft.businessContactEmail || ''));
+  const [bizPhone, setBizPhone] = useState(String(savedDraft.businessContactPhone || ''));
+  const [country, setCountry] = useState(String(savedDraft.country || 'Nigeria'));
+  const [sellerState, setSellerState] = useState(
+    String(savedDraft.sellerState || snapshot.activeScout?.city || 'Lagos')
+  );
+  const [sellerLga, setSellerLga] = useState(
+    String(savedDraft.sellerLga || snapshot.activeScout?.locationLga || '')
+  );
+  const [authRepName, setAuthRepName] = useState(String(savedDraft.authorisedRepName || ''));
+  const [authRepContact, setAuthRepContact] = useState(
+    String(savedDraft.authorisedRepContact || '')
+  );
+  const [documentType, setDocumentType] = useState<VerificationDocumentType>(() => {
+    const raw = savedDraft.documentType;
+    return typeof raw === 'string' ? (raw as VerificationDocumentType) : 'NIN';
+  });
+  const [docFilename, setDocFilename] = useState(
+    String(savedDraft.docFilename || 'gov-id-nin.pdf')
+  );
   const [docFile, setDocFile] = useState<File | null>(null);
-  const [wizardPlan, setWizardPlan] = useState<SellerPlanId>('starter');
-  const [termsAccepted, setTermsAccepted] = useState(false);
+  const [wizardPlan, setWizardPlan] = useState<SellerPlanId>(() => {
+    const p = savedDraft.planId;
+    return p === 'traction' || p === 'growth' || p === 'sprawl' ? p : 'starter';
+  });
+  const [termsAccepted, setTermsAccepted] = useState(Boolean(savedDraft.termsAccepted));
 
-  // Team invite state
+  // Inline listing edit state (NS-SEL-074)
+  const [editingListingId, setEditingListingId] = useState<string | null>(null);
+  const [editTitle, setEditTitle] = useState('');
+  const [editCategory, setEditCategory] = useState(defaultCategory);
+  const [editPriceNaira, setEditPriceNaira] = useState('');
+  const [editDeliveryNaira, setEditDeliveryNaira] = useState('');
+  const [editStock, setEditStock] = useState('');
+  const [editDescription, setEditDescription] = useState('');
+
+  // Scheduled downgrade retained-listings selector (NS-SEL-105)
+  const [downgradeTargetPlan, setDowngradeTargetPlan] = useState<SellerPlanId | null>(null);
+  const [retainedIds, setRetainedIds] = useState<string[]>([]);
+
+  // Team invite & inline permission edit state (NS-ACC-014 & NS-SEL-004)
   const [memberEmail, setMemberEmail] = useState('');
   const [memberRole, setMemberRole] = useState<Exclude<SellerTeamRole, 'BUSINESS_OWNER'>>(
     'PRODUCT_MANAGER'
   );
   const [memberPerms, setMemberPerms] = useState<SellerTeamPermissions>(
+    SELLER_TEAM_ROLE_PERMISSIONS.PRODUCT_MANAGER
+  );
+  const [editingMemberId, setEditingMemberId] = useState<string | null>(null);
+  const [editMemberRole, setEditMemberRole] = useState<Exclude<SellerTeamRole, 'BUSINESS_OWNER'>>(
+    'PRODUCT_MANAGER'
+  );
+  const [editMemberPerms, setEditMemberPerms] = useState<SellerTeamPermissions>(
     SELLER_TEAM_ROLE_PERMISSIONS.PRODUCT_MANAGER
   );
 
@@ -219,8 +341,105 @@ export default function SellerHubView({
 
   const scout = snapshot.activeScout;
 
+  const pendingInvitationsNode =
+    scout.pendingTeamInvitations && scout.pendingTeamInvitations.length > 0 ? (
+      <div className="bg-card border border-[#5C7C5D]/40 rounded-2xl p-5 space-y-3">
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <Users className="w-4 h-4 text-[#2E5339] dark:text-[#6E9470]" aria-hidden="true" />
+            <h2 className="font-sans text-sm font-bold text-foreground">
+              Pending Business Seller Team Invitations ({scout.pendingTeamInvitations.length})
+            </h2>
+          </div>
+        </div>
+        <div className="divide-y divide-border">
+          {scout.pendingTeamInvitations.map((inv) => (
+            <div
+              key={inv.memberId}
+              className="py-3 first:pt-0 last:pb-0 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs"
+            >
+              <div>
+                <p className="font-semibold text-foreground">
+                  {inv.sellerName} · Role: {SELLER_TEAM_ROLE_LABELS[inv.role]?.label || inv.role}
+                </p>
+                <p className="text-muted-foreground mt-0.5">
+                  {inv.invitedByHandle ? `Invited by @${inv.invitedByHandle} · ` : ''}
+                  Permissions:{' '}
+                  {[
+                    inv.permissions.canManageListings ? 'Listings' : null,
+                    inv.permissions.canManageOrders ? 'Orders' : null,
+                    inv.permissions.canViewAnalytics ? 'Analytics' : null,
+                    inv.permissions.canManageTeam ? 'Team' : null,
+                  ]
+                    .filter(Boolean)
+                    .join(', ') || 'Read-only'}
+                </p>
+              </div>
+              <div className="flex items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  disabled={submitting}
+                  onClick={async () => {
+                    setSubmitting(true);
+                    await onManageTeam({ operation: 'accept_invite', memberId: inv.memberId });
+                    setSubmitting(false);
+                  }}
+                  className="px-3.5 py-1.5 text-xs font-semibold rounded-xl bg-[#2E5339] text-white dark:bg-[#3A6B49] hover:opacity-90 cursor-pointer"
+                >
+                  Accept
+                </button>
+                <button
+                  type="button"
+                  disabled={submitting}
+                  onClick={async () => {
+                    setSubmitting(true);
+                    await onManageTeam({ operation: 'decline_invite', memberId: inv.memberId });
+                    setSubmitting(false);
+                  }}
+                  className="px-3 py-1.5 text-xs font-medium rounded-xl border border-border text-foreground hover:bg-muted cursor-pointer"
+                >
+                  Decline
+                </button>
+              </div>
+            </div>
+          ))}
+        </div>
+      </div>
+    ) : null;
+
   // Seller Activation Wizard when user has no SellerProfile yet
   if (!scout.sellerProfile) {
+    const classDocSpec = SELLER_CLASSIFICATION_DOC_REQUIREMENTS[sellerClassification];
+
+    const handleSaveDraftClick = async () => {
+      if (!onSaveSellerDraft) return;
+      setDraftSaving(true);
+      await onSaveSellerDraft({
+        wizardStep,
+        sellerClassification,
+        legalFirstName,
+        legalLastName,
+        sellerName,
+        logoUrl,
+        description: sellerDesc,
+        businessCategory: bizCat,
+        businessRegNumber: bizReg,
+        businessAddress: bizAddr,
+        businessContactEmail: bizEmail,
+        businessContactPhone: bizPhone,
+        country,
+        sellerState,
+        sellerLga,
+        authorisedRepName: authRepName,
+        authorisedRepContact: authRepContact,
+        documentType,
+        docFilename,
+        planId: wizardPlan,
+        termsAccepted,
+      });
+      setDraftSaving(false);
+    };
+
     const handleCompleteWizard = async (e: React.FormEvent) => {
       e.preventDefault();
       setSubmitting(true);
@@ -237,13 +456,24 @@ export default function SellerHubView({
       }
       await onActivateSeller({
         sellerType,
+        sellerClassification,
+        legalFirstName: legalFirstName.trim() || undefined,
+        legalLastName: legalLastName.trim() || undefined,
+        country: country.trim() || 'Nigeria',
+        sellerState: sellerState.trim() || undefined,
+        sellerLga: sellerLga.trim() || undefined,
+        authorisedRepName: authRepName.trim() || undefined,
+        authorisedRepContact: authRepContact.trim() || undefined,
         sellerName: sellerName || `${scout.displayName} Store`,
         logoUrl,
         description: sellerDesc,
         businessCategory: bizCat,
-        businessRegNumber: bizReg,
-        businessAddress: bizAddr,
+        businessRegNumber: bizReg.trim() || undefined,
+        businessAddress: bizAddr.trim() || undefined,
+        businessContactEmail: bizEmail.trim() || undefined,
+        businessContactPhone: bizPhone.trim() || undefined,
         planId: wizardPlan,
+        documentType,
         evidencePaths: [targetPath],
         termsAccepted,
       });
@@ -252,11 +482,23 @@ export default function SellerHubView({
 
     return (
       <div className="max-w-3xl mx-auto space-y-6">
-        <div className="border-b border-border pb-5">
+        <div className="border-b border-border pb-5 flex flex-wrap items-center justify-between gap-3">
           <h1 className="font-sans text-xl md:text-2xl font-bold tracking-tight text-foreground">
             Seller Setup
           </h1>
+          {onSaveSellerDraft && (
+            <button
+              type="button"
+              disabled={draftSaving}
+              onClick={handleSaveDraftClick}
+              className="px-3.5 py-2 text-xs font-semibold rounded-xl border border-border bg-card text-foreground hover:bg-muted cursor-pointer disabled:opacity-50"
+            >
+              {draftSaving ? 'Saving Draft...' : 'Save Progress & Resume Later'}
+            </button>
+          )}
         </div>
+
+        {pendingInvitationsNode}
 
         <DismissibleNoticePanel
           storageKey="nairascout_seller_setup_notice_v1"
@@ -268,8 +510,8 @@ export default function SellerHubView({
         <div className="-mx-4 px-4 sm:mx-0 sm:px-0 overflow-x-auto no-scrollbar scrollbar-none [&::-webkit-scrollbar]:hidden [-ms-overflow-style:none] [scrollbar-width:none] pb-1 text-xs font-medium">
           <div className="flex items-center gap-2 w-max">
             {[
-              { step: 1, label: '1. Seller Type' },
-              { step: 2, label: '2. Business Profile' },
+              { step: 1, label: '1. Classification' },
+              { step: 2, label: '2. Seller & Legal Profile' },
               { step: 3, label: '3. Verification Docs' },
               { step: 4, label: '4. Plan & Terms' },
             ].map((s) => (
@@ -296,44 +538,38 @@ export default function SellerHubView({
           {wizardStep === 1 && (
             <div className="space-y-4">
               <h2 className="font-sans text-lg font-bold text-foreground">
-                Step 1: Choose Seller Type
+                Step 1: Choose Seller Classification
               </h2>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <button
-                  type="button"
-                  onClick={() => setSellerType('INDIVIDUAL')}
-                  className={`p-4 text-left rounded-2xl border cursor-pointer transition-colors ${
-                    sellerType === 'INDIVIDUAL'
-                      ? 'border-foreground bg-accent'
-                      : 'border-border bg-background hover:bg-muted/50'
-                  }`}
-                >
-                  <p className="font-sans font-bold text-foreground">Individual Seller</p>
-                  <p className="text-xs text-muted-foreground mt-1">
-                    For sole merchants and independent artisans selling under verified personal KYC.
-                  </p>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setSellerType('BUSINESS')}
-                  className={`p-4 text-left rounded-2xl border cursor-pointer transition-colors ${
-                    sellerType === 'BUSINESS'
-                      ? 'border-foreground bg-accent'
-                      : 'border-border bg-background hover:bg-muted/50'
-                  }`}
-                >
-                  <p className="font-sans font-bold text-foreground">Business Seller</p>
-                  <p className="text-xs text-muted-foreground mt-1">
-                    For registered CAC entities with business verification and Growth Plus team accounts.
-                  </p>
-                </button>
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                {(['INDIVIDUAL', 'BUSINESS_NAME', 'LLC'] as SellerClassification[]).map((cls) => {
+                  const spec = SELLER_CLASSIFICATION_DOC_REQUIREMENTS[cls];
+                  const selected = sellerClassification === cls;
+                  return (
+                    <button
+                      key={cls}
+                      type="button"
+                      onClick={() => {
+                        setSellerClassification(cls);
+                        setDocumentType(spec.acceptedDocTypes[0].value);
+                      }}
+                      className={`p-4 text-left rounded-2xl border cursor-pointer transition-colors ${
+                        selected
+                          ? 'border-2 border-[#5C7C5D] bg-[#F2F6F2] dark:bg-[#1F2E24]'
+                          : 'border-border bg-background hover:bg-muted/50'
+                      }`}
+                    >
+                      <p className="font-sans text-sm font-bold text-foreground">{spec.label}</p>
+                      <p className="text-xs text-muted-foreground mt-1">{spec.summary}</p>
+                    </button>
+                  );
+                })}
               </div>
               <button
                 type="button"
                 onClick={() => setWizardStep(2)}
                 className="px-5 py-2.5 text-xs font-semibold text-primary-foreground bg-primary border border-primary-border rounded-xl hover:bg-primary/90 cursor-pointer"
               >
-                Continue to Profile Details
+                Continue to Seller &amp; Legal Profile
               </button>
             </div>
           )}
@@ -341,7 +577,7 @@ export default function SellerHubView({
           {wizardStep === 2 && (
             <div className="space-y-4">
               <h2 className="font-sans text-lg font-bold text-foreground">
-                Step 2: Seller &amp; Business Details
+                Step 2: {classDocSpec.label} Details
               </h2>
 
               <div className="flex flex-col sm:flex-row sm:items-center gap-4 p-4 rounded-xl border border-border bg-muted/40">
@@ -410,9 +646,42 @@ export default function SellerHubView({
                 </div>
               </div>
 
+              {sellerClassification === 'INDIVIDUAL' && (
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-xs font-medium text-muted-foreground mb-1">
+                      Legal First Name
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      value={legalFirstName}
+                      onChange={(e) => setLegalFirstName(e.target.value)}
+                      placeholder="Legal first name as on ID"
+                      className="w-full px-3 py-2 text-sm bg-background text-foreground border border-input rounded-xl"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-medium text-muted-foreground mb-1">
+                      Legal Last Name
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      value={legalLastName}
+                      onChange={(e) => setLegalLastName(e.target.value)}
+                      placeholder="Legal surname as on ID"
+                      className="w-full px-3 py-2 text-sm bg-background text-foreground border border-input rounded-xl"
+                    />
+                  </div>
+                </div>
+              )}
+
               <div>
                 <label className="block text-xs font-medium text-muted-foreground mb-1">
-                  Storefront / Seller Name
+                  {sellerClassification === 'INDIVIDUAL'
+                    ? 'Storefront / Seller Display Name'
+                    : 'Registered Business Name'}
                 </label>
                 <input
                   type="text"
@@ -423,6 +692,7 @@ export default function SellerHubView({
                   className="w-full px-3 py-2 text-sm bg-background text-foreground border border-input rounded-xl"
                 />
               </div>
+
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label className="block text-xs font-medium text-muted-foreground mb-1">
@@ -431,7 +701,7 @@ export default function SellerHubView({
                   <select
                     value={bizCat}
                     onChange={(e) => setBizCat(e.target.value)}
-                    className="w-full pl-3.5 pr-10 py-2 text-sm border border-input rounded-xl bg-background text-foreground"
+                    className="w-full px-[14px] py-2 text-sm border border-input rounded-xl bg-background text-foreground"
                   >
                     {activeCategoryNames.map((catName) => (
                       <option key={catName} value={catName}>
@@ -440,27 +710,131 @@ export default function SellerHubView({
                     ))}
                   </select>
                 </div>
-                {sellerType === 'BUSINESS' && (
+                {sellerClassification !== 'INDIVIDUAL' && (
                   <div>
                     <label className="block text-xs font-medium text-muted-foreground mb-1">
-                      CAC Registration Number
+                      {sellerClassification === 'LLC'
+                        ? 'CAC RC Registration Number'
+                        : 'CAC Business Name Number'}
                     </label>
                     <input
                       type="text"
+                      required
                       value={bizReg}
                       onChange={(e) => setBizReg(e.target.value)}
-                      placeholder="RC-123456 or BN-..."
+                      placeholder={sellerClassification === 'LLC' ? 'RC-123456' : 'BN-123456'}
                       className="w-full px-3 py-2 text-sm font-sans bg-background text-foreground border border-input rounded-xl"
                     />
                   </div>
                 )}
               </div>
+
+              {sellerClassification !== 'INDIVIDUAL' && (
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-xs font-medium text-muted-foreground mb-1">
+                      Business Contact Email
+                    </label>
+                    <input
+                      type="email"
+                      required
+                      value={bizEmail}
+                      onChange={(e) => setBizEmail(e.target.value)}
+                      placeholder="orders@yourbusiness.ng"
+                      className="w-full px-3 py-2 text-sm bg-background text-foreground border border-input rounded-xl"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-medium text-muted-foreground mb-1">
+                      Business Contact Phone
+                    </label>
+                    <input
+                      type="tel"
+                      required
+                      value={bizPhone}
+                      onChange={(e) => setBizPhone(e.target.value)}
+                      placeholder="+2348000000000"
+                      className="w-full px-3 py-2 text-sm bg-background text-foreground border border-input rounded-xl"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-medium text-muted-foreground mb-1">
+                      Authorised Representative Name{' '}
+                      {sellerClassification === 'LLC' ? '(Required)' : '(Optional)'}
+                    </label>
+                    <input
+                      type="text"
+                      required={sellerClassification === 'LLC'}
+                      value={authRepName}
+                      onChange={(e) => setAuthRepName(e.target.value)}
+                      placeholder="Director / Authorised Signatory"
+                      className="w-full px-3 py-2 text-sm bg-background text-foreground border border-input rounded-xl"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-medium text-muted-foreground mb-1">
+                      Authorised Rep Contact
+                    </label>
+                    <input
+                      type="text"
+                      value={authRepContact}
+                      onChange={(e) => setAuthRepContact(e.target.value)}
+                      placeholder="Rep phone or email"
+                      className="w-full px-3 py-2 text-sm bg-background text-foreground border border-input rounded-xl"
+                    />
+                  </div>
+                </div>
+              )}
+
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div>
+                  <label className="block text-xs font-medium text-muted-foreground mb-1">
+                    Country
+                  </label>
+                  <input
+                    type="text"
+                    value={country}
+                    onChange={(e) => setCountry(e.target.value)}
+                    className="w-full px-3 py-2 text-sm bg-background text-foreground border border-input rounded-xl"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-muted-foreground mb-1">
+                    State
+                  </label>
+                  <select
+                    value={sellerState}
+                    onChange={(e) => setSellerState(e.target.value)}
+                    className="w-full px-[14px] py-2 text-sm border border-input rounded-xl bg-background text-foreground"
+                  >
+                    {availableStates.map((st) => (
+                      <option key={st} value={st}>
+                        {st}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-muted-foreground mb-1">
+                    LGA
+                  </label>
+                  <input
+                    type="text"
+                    value={sellerLga}
+                    onChange={(e) => setSellerLga(e.target.value)}
+                    placeholder="e.g. Ikeja, Eti-Osa"
+                    className="w-full px-3 py-2 text-sm bg-background text-foreground border border-input rounded-xl"
+                  />
+                </div>
+              </div>
+
               <div>
                 <label className="block text-xs font-medium text-muted-foreground mb-1">
                   Business / Fulfilment Address
                 </label>
                 <input
                   type="text"
+                  required={sellerClassification !== 'INDIVIDUAL'}
                   value={bizAddr}
                   onChange={(e) => setBizAddr(e.target.value)}
                   placeholder="Street, City, State"
@@ -491,15 +865,37 @@ export default function SellerHubView({
           {wizardStep === 3 && (
             <div className="space-y-4">
               <h2 className="font-sans text-lg font-bold text-foreground">
-                Step 3: Upload Verification Documents
+                Step 3: Upload Verification Documents ({classDocSpec.label})
               </h2>
               <p className="text-xs text-muted-foreground">
-                Stored securely in encrypted verification storage and inspected via short-lived
-                signed links by Verification Officers.
+                Minimum required: <strong className="text-foreground">{classDocSpec.minimumRequiredDocs}</strong>{' '}
+                Bank details cannot satisfy Seller KYC.
               </p>
+
+              <div>
+                <label
+                  htmlFor="wizard-doc-type"
+                  className="block text-xs font-medium text-muted-foreground mb-1"
+                >
+                  Document Type
+                </label>
+                <select
+                  id="wizard-doc-type"
+                  value={documentType}
+                  onChange={(e) => setDocumentType(e.target.value as VerificationDocumentType)}
+                  className="w-full px-[14px] py-2 text-sm border border-input rounded-xl bg-background text-foreground"
+                >
+                  {classDocSpec.acceptedDocTypes.map((dt) => (
+                    <option key={dt.value} value={dt.value}>
+                      {dt.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
               <div>
                 <label className="block text-xs font-medium text-muted-foreground mb-1">
-                  Select Government ID / CAC Certificate File
+                  Select Evidence File (PDF, JPG, PNG)
                 </label>
                 <input
                   type="file"
@@ -515,9 +911,22 @@ export default function SellerHubView({
                 <p className="mt-1 text-xs font-sans text-success">
                   {docFile
                     ? `Document ready for submission (${docFilename})`
-                    : 'Upload Government ID or CAC Certificate (PDF, JPG, PNG)'}
+                    : 'Upload clear ID or CAC certificate'}
                 </p>
               </div>
+
+              <div className="p-3.5 rounded-xl border border-border bg-muted/40 text-xs text-muted-foreground space-y-1">
+                <p className="font-semibold text-foreground">Verification SLA Targets</p>
+                <p>
+                  Initial review within{' '}
+                  <strong>{VERIFICATION_SLA_TARGETS.initialReviewBusinessDays} business days</strong>{' '}
+                  (escalated: <strong>{VERIFICATION_SLA_TARGETS.escalatedReviewBusinessDays} business days</strong>).
+                  Up to <strong>{VERIFICATION_SLA_TARGETS.maxResubmissionsPerApplication}</strong>{' '}
+                  resubmissions permitted; appeals accepted within{' '}
+                  <strong>{VERIFICATION_SLA_TARGETS.appealWindowDays} days</strong>.
+                </p>
+              </div>
+
               <button
                 type="button"
                 onClick={() => setWizardStep(4)}
@@ -542,12 +951,17 @@ export default function SellerHubView({
                       type="button"
                       onClick={() => setWizardPlan(pid)}
                       className={`p-3 text-left rounded-xl border cursor-pointer ${
-                        wizardPlan === pid ? 'border-foreground bg-accent' : 'border-border bg-background'
+                        wizardPlan === pid
+                          ? 'border-2 border-[#5C7C5D] bg-[#F2F6F2] dark:bg-[#1F2E24]'
+                          : 'border-border bg-background'
                       }`}
                     >
                       <p className="text-xs font-bold text-foreground">{p.name}</p>
                       <p className="font-numeric text-xs text-success mt-1 tabular-nums">
                         {p.monthlyPriceKobo === 0 ? 'Free' : `${formatWholeNaira(p.monthlyPriceKobo)}/mo`}
+                      </p>
+                      <p className="text-[10px] text-muted-foreground mt-0.5">
+                        {p.maxActiveListings} active · {p.monthlyPublications}/mo
                       </p>
                     </button>
                   );
@@ -567,13 +981,25 @@ export default function SellerHubView({
                 </span>
               </label>
 
-              <button
-                type="submit"
-                disabled={submitting || !termsAccepted}
-                className="w-full py-2.5 px-4 text-xs font-semibold text-primary-foreground bg-primary border border-primary-border rounded-xl hover:bg-primary/90 disabled:opacity-45 cursor-pointer"
-              >
-                {submitting ? 'Activating Seller Role...' : 'Submit & Activate Seller Role'}
-              </button>
+              <div className="flex flex-wrap items-center gap-3">
+                {onSaveSellerDraft && (
+                  <button
+                    type="button"
+                    disabled={draftSaving}
+                    onClick={handleSaveDraftClick}
+                    className="px-4 py-2.5 text-xs font-semibold border border-border bg-background hover:bg-muted text-foreground rounded-xl cursor-pointer disabled:opacity-50"
+                  >
+                    {draftSaving ? 'Saving...' : 'Save Draft'}
+                  </button>
+                )}
+                <button
+                  type="submit"
+                  disabled={submitting || !termsAccepted}
+                  className="flex-1 py-2.5 px-4 text-xs font-semibold text-primary-foreground bg-primary border border-primary-border rounded-xl hover:bg-primary/90 disabled:opacity-45 cursor-pointer"
+                >
+                  {submitting ? 'Activating Seller Role...' : 'Submit & Activate Seller Role'}
+                </button>
+              </div>
             </div>
           )}
         </form>
@@ -609,6 +1035,10 @@ export default function SellerHubView({
     setSubmitting(false);
   };
 
+  const latestSellerVerif = scout.verifications.find(
+    (v) => v.category === 'SELLER' || v.category === 'BUSINESS'
+  );
+
   // Dedicated Seller Setup status page when user already submitted Seller activation
   if (viewMode === 'setup') {
     return (
@@ -618,6 +1048,8 @@ export default function SellerHubView({
             Seller Setup &amp; Verification Status
           </h1>
         </div>
+
+        {pendingInvitationsNode}
 
         <div className="bg-card border border-border rounded-2xl p-6 space-y-4">
           <div className="flex items-center gap-3.5">
@@ -642,11 +1074,46 @@ export default function SellerHubView({
                 {sellerProfile.sellerName}
               </p>
               <p className="text-xs text-muted-foreground">
-                Seller Status: {sellerProfile.sellerStatus} · Verification:{' '}
-                {scout.sellerVerificationStatus}
+                Classification: {SELLER_CLASSIFICATION_DOC_REQUIREMENTS[sellerProfile.sellerClassification]?.label || sellerProfile.sellerClassification} · Seller:{' '}
+                {sellerProfile.sellerStatus} · Verification: {scout.sellerVerificationStatus}
               </p>
             </div>
           </div>
+
+          {latestSellerVerif && (
+            <div className="p-3.5 rounded-xl border border-border bg-muted/40 text-xs space-y-1">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="font-semibold text-foreground">
+                  Latest Application ({latestSellerVerif.documentType || latestSellerVerif.category})
+                </span>
+                <span className="font-numeric text-muted-foreground tabular-nums">
+                  Resubmissions: {latestSellerVerif.resubmissionCount} /{' '}
+                  {VERIFICATION_SLA_TARGETS.maxResubmissionsPerApplication}
+                </span>
+              </div>
+              {latestSellerVerif.slaDueAt &&
+                (latestSellerVerif.status === 'SUBMITTED' ||
+                  latestSellerVerif.status === 'UNDER_REVIEW') && (
+                  <p className="text-muted-foreground">
+                    SLA Review Target: {latestSellerVerif.slaDueAt.slice(0, 10)} (
+                    {latestSellerVerif.escalatedAt
+                      ? `${VERIFICATION_SLA_TARGETS.escalatedReviewBusinessDays}bd escalated`
+                      : `${VERIFICATION_SLA_TARGETS.initialReviewBusinessDays}bd target`}
+                    )
+                  </p>
+                )}
+              {latestSellerVerif.rejectionCategory && (
+                <p className="font-semibold text-destructive">
+                  Rejection Category: {latestSellerVerif.rejectionCategory}
+                </p>
+              )}
+              {latestSellerVerif.reviewerNotes && (
+                <p className="text-muted-foreground">
+                  Reviewer Note: {latestSellerVerif.reviewerNotes}
+                </p>
+              )}
+            </div>
+          )}
 
           <p className="text-sm text-muted-foreground leading-relaxed">
             {canPublishNow
@@ -674,7 +1141,10 @@ export default function SellerHubView({
               href="/settings?tab=verification"
               className="px-4 py-2 text-xs font-semibold rounded-xl border border-border bg-card text-foreground hover:bg-muted"
             >
-              Review Verification Records
+              {scout.sellerVerificationStatus === 'REJECTED' ||
+              scout.sellerVerificationStatus === 'REVOKED'
+                ? 'Resubmit or Appeal (14d Window)'
+                : 'Review Verification Records'}
             </Link>
           </div>
         </div>
@@ -685,6 +1155,16 @@ export default function SellerHubView({
   const showProfileAndStats = viewMode === 'all' || viewMode === 'hub';
   const showListingsSection = viewMode === 'all' || viewMode === 'listings';
   const showOrdersSection = viewMode === 'all' || viewMode === 'orders';
+
+  const startEditListing = (lst: ProductListing) => {
+    setEditingListingId(lst.id);
+    setEditTitle(lst.title);
+    setEditCategory(lst.category);
+    setEditPriceNaira(String(Math.round(lst.priceKobo / 100)));
+    setEditDeliveryNaira(String(Math.round(lst.deliveryFeeKobo / 100)));
+    setEditStock(String(lst.stock));
+    setEditDescription(lst.description);
+  };
 
   const listingsSectionNode = (
     <section className="space-y-4">
@@ -715,58 +1195,198 @@ export default function SellerHubView({
             No listings yet. Create a product draft using the Create Listing wizard.
           </div>
         ) : (
-          snapshot.sellerListings.map((lst) => (
-            <div
-              key={lst.id}
-              className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
-            >
-              <div>
-                <p className="font-sans text-xs text-muted-foreground">
-                  {lst.id} · {lst.category} ·{' '}
-                  <span
-                    className={
-                      lst.status === 'PUBLISHED'
-                        ? 'text-success font-semibold'
-                        : 'text-amber-600 dark:text-amber-400 font-semibold'
-                    }
-                  >
-                    {lst.status}
-                  </span>
-                </p>
-                <p className="font-sans text-sm font-semibold text-foreground mt-0.5">
-                  {lst.title}
-                </p>
-                <p className="font-numeric text-xs text-muted-foreground mt-0.5 tabular-nums">
-                  {formatWholeNaira(lst.priceKobo)} · {lst.stock} in stock ·{' '}
-                  {lst.imageUrls?.length || 1} image{(lst.imageUrls?.length || 1) === 1 ? '' : 's'}
-                  {lst.videoLinks && lst.videoLinks.length > 0
-                    ? ` · ${lst.videoLinks.length} video${lst.videoLinks.length === 1 ? '' : 's'}`
-                    : ''}
-                </p>
-              </div>
+          snapshot.sellerListings.map((lst) => {
+            const isEditing = editingListingId === lst.id;
+            const statusClass =
+              lst.status === 'PUBLISHED'
+                ? 'bg-[#F2F6F2] text-[#2E5339] dark:bg-[#1F2E24] dark:text-[#6E9470]'
+                : lst.status === 'SUSPENDED'
+                  ? 'bg-destructive/10 text-destructive'
+                  : lst.status === 'WITHDRAWN' || lst.status === 'EXPIRED'
+                    ? 'bg-muted text-muted-foreground'
+                    : 'bg-amber-500/15 text-amber-700 dark:text-amber-300';
 
-              {lst.status === 'DRAFT' && (
-                <button
-                  type="button"
-                  disabled={!canPublishNow}
-                  title={
-                    canPublishNow
-                      ? 'Publish listing to Marketplace'
-                      : 'SELLER verification must be VERIFIED and Seller status ACTIVE before publishing'
-                  }
-                  onClick={() => onPublishListing(lst.id)}
-                  className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-primary-foreground bg-primary border border-primary-border rounded-xl hover:bg-primary/90 disabled:opacity-45 shrink-0 cursor-pointer"
-                >
-                  {canPublishNow ? (
-                    <ShieldCheck className="w-3.5 h-3.5" aria-hidden="true" />
-                  ) : (
-                    <Lock className="w-3.5 h-3.5" aria-hidden="true" />
-                  )}
-                  Publish Listing
-                </button>
-              )}
-            </div>
-          ))
+            return (
+              <div key={lst.id} className="p-4 space-y-3">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <div>
+                    <div className="flex flex-wrap items-center gap-2 text-xs">
+                      <span className="text-muted-foreground">
+                        {lst.id} · {lst.category}
+                      </span>
+                      <span className={`px-2 py-0.5 rounded-md font-semibold ${statusClass}`}>
+                        {lst.status}
+                      </span>
+                      {lst.status === 'PUBLISHED' && (
+                        <span className="font-numeric text-muted-foreground tabular-nums">
+                          {lst.daysRemaining}d left
+                        </span>
+                      )}
+                    </div>
+                    <p className="font-sans text-sm font-semibold text-foreground mt-1">
+                      {lst.title}
+                    </p>
+                    <p className="font-numeric text-xs text-muted-foreground mt-0.5 tabular-nums">
+                      {formatWholeNaira(lst.priceKobo)} (+{formatWholeNaira(lst.deliveryFeeKobo)} delivery) ·{' '}
+                      {lst.stock} in stock · {lst.imageUrls?.length || 1} image
+                      {(lst.imageUrls?.length || 1) === 1 ? '' : 's'}
+                      {lst.videoLinks && lst.videoLinks.length > 0
+                        ? ` · ${lst.videoLinks.length} video${lst.videoLinks.length === 1 ? '' : 's'}`
+                        : ''}
+                    </p>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2 shrink-0">
+                    {onUpdateListing && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          isEditing ? setEditingListingId(null) : startEditListing(lst)
+                        }
+                        className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-semibold border border-border rounded-xl text-foreground hover:bg-muted cursor-pointer"
+                      >
+                        <Pencil className="w-3.5 h-3.5" aria-hidden="true" />
+                        {isEditing ? 'Close Edit' : 'Edit'}
+                      </button>
+                    )}
+
+                    {lst.status === 'PUBLISHED' && onWithdrawListing && (
+                      <button
+                        type="button"
+                        onClick={() => onWithdrawListing(lst.id)}
+                        className="px-3 py-1.5 text-xs font-semibold border border-destructive/30 text-destructive rounded-xl hover:bg-destructive/10 cursor-pointer"
+                      >
+                        Withdraw
+                      </button>
+                    )}
+
+                    {(lst.status === 'DRAFT' ||
+                      lst.status === 'EXPIRED' ||
+                      lst.status === 'WITHDRAWN' ||
+                      lst.status === 'SUSPENDED') && (
+                      <button
+                        type="button"
+                        disabled={!canPublishNow}
+                        title={
+                          canPublishNow
+                            ? 'Publish listing to Marketplace (consumes 1 monthly publication)'
+                            : 'SELLER verification must be VERIFIED and Seller status ACTIVE before publishing'
+                        }
+                        onClick={() => onPublishListing(lst.id)}
+                        className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-primary-foreground bg-primary border border-primary-border rounded-xl hover:bg-primary/90 disabled:opacity-45 cursor-pointer"
+                      >
+                        {canPublishNow ? (
+                          <ShieldCheck className="w-3.5 h-3.5" aria-hidden="true" />
+                        ) : (
+                          <Lock className="w-3.5 h-3.5" aria-hidden="true" />
+                        )}
+                        {lst.status === 'DRAFT'
+                          ? 'Publish Listing'
+                          : lst.status === 'SUSPENDED'
+                            ? 'Reactivate'
+                            : 'Republish'}
+                      </button>
+                    )}
+                  </div>
+                </div>
+
+                {isEditing && onUpdateListing && (
+                  <form
+                    onSubmit={async (e) => {
+                      e.preventDefault();
+                      setSubmitting(true);
+                      const ok = await onUpdateListing(lst.id, {
+                        title: editTitle,
+                        category: editCategory,
+                        priceNaira: Number(editPriceNaira),
+                        deliveryFeeNaira: Number(editDeliveryNaira),
+                        stock: Number(editStock),
+                        description: editDescription,
+                      });
+                      setSubmitting(false);
+                      if (ok) setEditingListingId(null);
+                    }}
+                    className="p-4 rounded-xl border border-border bg-muted/40 space-y-3"
+                  >
+                    <p className="text-[11px] font-semibold text-foreground">
+                      Edit Listing Details (Edits do not consume a monthly publication slot)
+                    </p>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      <input
+                        type="text"
+                        required
+                        value={editTitle}
+                        onChange={(e) => setEditTitle(e.target.value)}
+                        placeholder="Product title"
+                        className="px-3 py-2 text-xs bg-background text-foreground border border-input rounded-xl"
+                      />
+                      <select
+                        value={editCategory}
+                        onChange={(e) => setEditCategory(e.target.value)}
+                        className="px-[14px] py-2 text-xs bg-background text-foreground border border-input rounded-xl"
+                      >
+                        {activeCategoryNames.map((c) => (
+                          <option key={c} value={c}>
+                            {c}
+                          </option>
+                        ))}
+                      </select>
+                      <input
+                        type="number"
+                        min={500}
+                        required
+                        value={editPriceNaira}
+                        onChange={(e) => setEditPriceNaira(e.target.value)}
+                        placeholder="Unit price (₦)"
+                        className="px-3 py-2 text-xs font-numeric tabular-nums bg-background text-foreground border border-input rounded-xl"
+                      />
+                      <input
+                        type="number"
+                        min={0}
+                        required
+                        value={editDeliveryNaira}
+                        onChange={(e) => setEditDeliveryNaira(e.target.value)}
+                        placeholder="Delivery fee (₦)"
+                        className="px-3 py-2 text-xs font-numeric tabular-nums bg-background text-foreground border border-input rounded-xl"
+                      />
+                      <input
+                        type="number"
+                        min={0}
+                        required
+                        value={editStock}
+                        onChange={(e) => setEditStock(e.target.value)}
+                        placeholder="Stock count"
+                        className="px-3 py-2 text-xs font-numeric tabular-nums bg-background text-foreground border border-input rounded-xl"
+                      />
+                    </div>
+                    <textarea
+                      rows={2}
+                      required
+                      value={editDescription}
+                      onChange={(e) => setEditDescription(e.target.value)}
+                      className="w-full px-3 py-2 text-xs bg-background text-foreground border border-input rounded-xl"
+                    />
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="submit"
+                        disabled={submitting}
+                        className="px-4 py-2 text-xs font-semibold rounded-xl bg-[#2E5339] text-white dark:bg-[#3A6B49] hover:opacity-90 cursor-pointer"
+                      >
+                        {submitting ? 'Saving...' : 'Save Changes'}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setEditingListingId(null)}
+                        className="px-3 py-2 text-xs text-muted-foreground cursor-pointer"
+                      >
+                        Cancel
+                      </button>
+                    </div>
+                  </form>
+                )}
+              </div>
+            );
+          })
         )}
       </div>
     </section>
@@ -914,6 +1534,90 @@ export default function SellerHubView({
       )}
 
       {/* Mandatory Verification & Lifecycle Gate Banner */}
+      {pendingInvitationsNode}
+
+      {sellerProfile.isStorePaused && (
+        <div className="bg-amber-500/10 border border-amber-500/30 rounded-2xl p-4 flex flex-wrap items-center justify-between gap-3">
+          <div className="text-xs text-amber-900 dark:text-amber-200 space-y-0.5">
+            <p className="font-semibold">Storefront Paused</p>
+            <p>
+              Your storefront and listings are temporarily hidden from Marketplace feed &amp; search,
+              and new checkouts are paused. Existing paid orders remain open for fulfilment.
+            </p>
+          </div>
+          {onToggleStorePause && sellerProfile.sellerStatus === 'ACTIVE' && (
+            <button
+              type="button"
+              onClick={() => onToggleStorePause(false)}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-xl bg-[#2E5339] text-white dark:bg-[#3A6B49] cursor-pointer shrink-0"
+            >
+              <Play className="w-3.5 h-3.5" aria-hidden="true" />
+              Resume Store
+            </button>
+          )}
+        </div>
+      )}
+
+      {sellerProfile.subscriptionStatus === 'GRACE_PERIOD' && (
+        <div className="bg-destructive/10 border border-destructive/30 rounded-2xl p-4 flex flex-wrap items-center justify-between gap-3 text-xs text-destructive">
+          <div>
+            <p className="font-semibold">7-Day Subscription Renewal Grace Period Active</p>
+            <p className="mt-0.5">
+              {sellerProfile.gracePeriodEndsAt
+                ? `Renew before ${sellerProfile.gracePeriodEndsAt.slice(0, 10)} to prevent automatic Starter downgrade and suspension of excess listings.`
+                : 'Renew now to prevent automatic downgrade.'}
+            </p>
+          </div>
+          {onManageSubscription && (
+            <button
+              type="button"
+              onClick={() =>
+                onManageSubscription({ operation: 'renew', planId: scout.sellerPlan })
+              }
+              className="px-3.5 py-2 text-xs font-semibold rounded-xl bg-destructive text-destructive-foreground cursor-pointer shrink-0"
+            >
+              Renew Plan Now
+            </button>
+          )}
+        </div>
+      )}
+
+      {sellerProfile.cancelAtPeriodEnd && (
+        <div className="bg-muted/60 border border-border rounded-2xl p-4 flex flex-wrap items-center justify-between gap-3 text-xs text-foreground">
+          <div>
+            <p className="font-semibold">Subscription Cancellation Scheduled</p>
+            <p className="text-muted-foreground mt-0.5">
+              Your {currentPlan.name} capacity remains active until{' '}
+              {sellerProfile.subscriptionExpiresAt?.slice(0, 10) || 'end of cycle'}.
+            </p>
+          </div>
+          {onManageSubscription && (
+            <button
+              type="button"
+              onClick={() => onManageSubscription({ operation: 'reactivate' })}
+              className="px-3.5 py-2 text-xs font-semibold rounded-xl bg-[#2E5339] text-white dark:bg-[#3A6B49] cursor-pointer shrink-0"
+            >
+              Keep Plan (Undo Cancel)
+            </button>
+          )}
+        </div>
+      )}
+
+      {sellerProfile.scheduledDowngradePlan && (
+        <div className="bg-muted/60 border border-border rounded-2xl p-4 text-xs text-foreground">
+          <p className="font-semibold">
+            Scheduled Downgrade → {sellerProfile.scheduledDowngradePlan}
+          </p>
+          <p className="text-muted-foreground mt-0.5">
+            Takes effect at end of current billing cycle (
+            {sellerProfile.subscriptionExpiresAt?.slice(0, 10) || 'cycle end'}).{' '}
+            {sellerProfile.scheduledDowngradeRetainedIds?.length
+              ? `${sellerProfile.scheduledDowngradeRetainedIds.length} retained listing(s) selected.`
+              : ''}
+          </p>
+        </div>
+      )}
+
       {!canPublishNow && (
         <div className="bg-amber-500/10 border border-amber-500/30 rounded-2xl p-4 flex items-start gap-3">
           <AlertTriangle
@@ -991,9 +1695,12 @@ export default function SellerHubView({
               </p>
             )}
 
-            {/* 1. Business Name + Seller Type */}
+            {/* 1. Business Name + Classification */}
             <p className="font-sans text-lg md:text-xl font-bold text-foreground">
-              {sellerProfile.sellerName} ({sellerProfile.sellerType})
+              {sellerProfile.sellerName} (
+              {SELLER_CLASSIFICATION_DOC_REQUIREMENTS[sellerProfile.sellerClassification]?.label ||
+                sellerProfile.sellerType}
+              )
             </p>
 
             {/* 2. Seller Status & Verification Status Badges Side-by-Side */}
@@ -1010,17 +1717,44 @@ export default function SellerHubView({
               >
                 Verification: {scout.sellerVerificationStatus}
               </span>
+              {sellerProfile.isStorePaused && (
+                <span className="inline-flex items-center px-2.5 py-0.5 rounded-md bg-amber-500/15 border border-amber-500/30 font-sans text-xs font-semibold text-amber-800 dark:text-amber-300">
+                  Paused
+                </span>
+              )}
             </div>
 
             {/* 3. Subscription Plan Badge */}
             <div>
               <span className="inline-flex items-center px-2.5 py-0.5 rounded-md bg-card text-muted-foreground border border-border font-sans text-xs font-medium">
                 Plan: {currentPlan.name} ({sellerProfile.subscriptionStatus})
+                {sellerProfile.subscriptionExpiresAt
+                  ? ` · Expires ${sellerProfile.subscriptionExpiresAt.slice(0, 10)}`
+                  : ''}
               </span>
             </div>
 
-            {/* 4. Close Seller Capabilities Button */}
-            <div>
+            {/* 4. Store Pause / Resume & Close Seller Capabilities Buttons */}
+            <div className="flex flex-wrap items-center gap-2.5">
+              {onToggleStorePause && sellerProfile.sellerStatus === 'ACTIVE' && (
+                <button
+                  type="button"
+                  onClick={() => onToggleStorePause(!sellerProfile.isStorePaused)}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-xl border border-border bg-card text-foreground hover:bg-muted cursor-pointer"
+                >
+                  {sellerProfile.isStorePaused ? (
+                    <>
+                      <Play className="w-3.5 h-3.5" aria-hidden="true" />
+                      Resume Store
+                    </>
+                  ) : (
+                    <>
+                      <Pause className="w-3.5 h-3.5" aria-hidden="true" />
+                      Pause Store
+                    </>
+                  )}
+                </button>
+              )}
               <Link
                 href="/settings/closure"
                 className="inline-flex items-center justify-center px-3.5 py-2 text-xs font-semibold rounded-xl bg-destructive text-destructive-foreground hover:bg-destructive/90"
@@ -1148,18 +1882,154 @@ export default function SellerHubView({
 
           {subTab === 'plans' && (
             <div className="space-y-6">
-              <div className="bg-card border border-border rounded-2xl p-5 flex items-start gap-3">
-                <Store className="w-5 h-5 text-foreground shrink-0 mt-0.5" aria-hidden="true" />
-                <p className="text-sm text-muted-foreground">
-                  Seller subscriptions purchase Seller listing, video, and operational capacity.
-                  Subscriptions are strictly separate from the referral commission programme.
-                </p>
+              <div className="bg-card border border-border rounded-2xl p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                <div className="flex items-start gap-3">
+                  <Store className="w-5 h-5 text-foreground shrink-0 mt-0.5" aria-hidden="true" />
+                  <p className="text-sm text-muted-foreground">
+                    Seller subscriptions purchase Seller listing, video, and operational capacity.
+                    Subscriptions are strictly separate from the referral commission programme.
+                  </p>
+                </div>
+                {onManageSubscription && currentPlan.monthlyPriceKobo > 0 && (
+                  <div className="flex flex-wrap items-center gap-2 shrink-0">
+                    <button
+                      type="button"
+                      disabled={submitting}
+                      onClick={async () => {
+                        setSubmitting(true);
+                        await onManageSubscription({ operation: 'renew', planId: scout.sellerPlan });
+                        setSubmitting(false);
+                      }}
+                      className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-xl bg-[#2E5339] text-white dark:bg-[#3A6B49] hover:opacity-90 cursor-pointer"
+                    >
+                      <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
+                      Manual Renew
+                    </button>
+                    {sellerProfile.cancelAtPeriodEnd ? (
+                      <button
+                        type="button"
+                        disabled={submitting}
+                        onClick={async () => {
+                          setSubmitting(true);
+                          await onManageSubscription({ operation: 'reactivate' });
+                          setSubmitting(false);
+                        }}
+                        className="px-3.5 py-2 text-xs font-semibold rounded-xl border border-border text-foreground hover:bg-muted cursor-pointer"
+                      >
+                        Reactivate Auto-Renew
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        disabled={submitting}
+                        onClick={async () => {
+                          setSubmitting(true);
+                          await onManageSubscription({ operation: 'cancel' });
+                          setSubmitting(false);
+                        }}
+                        className="px-3.5 py-2 text-xs font-semibold rounded-xl border border-destructive/30 text-destructive hover:bg-destructive/10 cursor-pointer"
+                      >
+                        Cancel at Period End
+                      </button>
+                    )}
+                  </div>
+                )}
               </div>
+
+              {downgradeTargetPlan && (
+                <div className="bg-card border-2 border-[#5C7C5D] rounded-2xl p-5 space-y-4">
+                  <div>
+                    <h3 className="font-sans text-base font-bold text-foreground">
+                      Schedule Downgrade to {SELLER_PLANS[downgradeTargetPlan].name}
+                    </h3>
+                    <p className="text-xs text-muted-foreground mt-0.5">
+                      Choose up to{' '}
+                      <strong>{SELLER_PLANS[downgradeTargetPlan].maxActiveListings}</strong>{' '}
+                      published listing(s) to retain when the downgrade applies at cycle end. Excess
+                      published listings will become SUSPENDED (eligible for reactivation later).
+                    </p>
+                  </div>
+                  <div className="space-y-2 max-h-56 overflow-y-auto">
+                    {snapshot.sellerListings
+                      .filter((l) => l.status === 'PUBLISHED')
+                      .map((l) => {
+                        const checked = retainedIds.includes(l.id);
+                        const limit = SELLER_PLANS[downgradeTargetPlan].maxActiveListings;
+                        const disabledChoice = !checked && retainedIds.length >= limit;
+                        return (
+                          <label
+                            key={l.id}
+                            className={`flex items-center justify-between gap-3 p-2.5 rounded-xl border text-xs ${
+                              checked
+                                ? 'border-[#5C7C5D] bg-[#F2F6F2] dark:bg-[#1F2E24]'
+                                : 'border-border bg-background'
+                            } ${disabledChoice ? 'opacity-50' : 'cursor-pointer'}`}
+                          >
+                            <span className="font-medium text-foreground truncate">{l.title}</span>
+                            <input
+                              type="checkbox"
+                              disabled={disabledChoice}
+                              checked={checked}
+                              onChange={(e) => {
+                                setRetainedIds((prev) =>
+                                  e.target.checked
+                                    ? [...prev, l.id].slice(0, limit)
+                                    : prev.filter((id) => id !== l.id)
+                                );
+                              }}
+                              className="accent-foreground shrink-0"
+                            />
+                          </label>
+                        );
+                      })}
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      disabled={submitting}
+                      onClick={async () => {
+                        if (!onManageSubscription) return;
+                        setSubmitting(true);
+                        const ok = await onManageSubscription({
+                          operation: 'schedule_downgrade',
+                          planId: downgradeTargetPlan,
+                          retainedListingIds: retainedIds,
+                        });
+                        setSubmitting(false);
+                        if (ok) setDowngradeTargetPlan(null);
+                      }}
+                      className="px-4 py-2 text-xs font-semibold rounded-xl bg-[#2E5339] text-white dark:bg-[#3A6B49] cursor-pointer"
+                    >
+                      Confirm Scheduled Downgrade
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setDowngradeTargetPlan(null)}
+                      className="px-3 py-2 text-xs text-muted-foreground cursor-pointer"
+                    >
+                      Cancel
+                    </button>
+                  </div>
+                </div>
+              )}
 
               <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
                 {(['starter', 'traction', 'growth', 'sprawl'] as SellerPlanId[]).map((planId) => {
                   const plan = SELLER_PLANS[planId];
                   const isCurrent = scout.sellerPlan === planId;
+                  const isUpgrade = PLAN_ORDER_INDEX[planId] > PLAN_ORDER_INDEX[scout.sellerPlan];
+                  const isDowngrade = PLAN_ORDER_INDEX[planId] < PLAN_ORDER_INDEX[scout.sellerPlan];
+                  const proration =
+                    isUpgrade && currentPlan.monthlyPriceKobo > 0
+                      ? calculateProratedUpgradeKobo({
+                          currentPlan: planIdToEnum(scout.sellerPlan),
+                          targetPlan: plan.enumPlan,
+                          subscriptionExpiresAt: sellerProfile.subscriptionExpiresAt
+                            ? new Date(sellerProfile.subscriptionExpiresAt)
+                            : null,
+                        })
+                      : null;
+
                   return (
                     <div
                       key={planId}
@@ -1185,6 +2055,12 @@ export default function SellerHubView({
                             ? 'Free'
                             : `${formatWholeNaira(plan.monthlyPriceKobo)}/mo`}
                         </p>
+                        {proration && (
+                          <p className="mt-1 font-numeric text-[11px] font-semibold text-[#2E5339] dark:text-[#6E9470] tabular-nums">
+                            Prorated upgrade today: {formatKoboToNaira(proration.chargeKobo)} (
+                            {proration.remainingDays}d remaining)
+                          </p>
+                        )}
 
                         <ul className="mt-5 pt-4 border-t border-border space-y-2.5 text-xs">
                           <li className="flex items-center gap-2 text-foreground">
@@ -1262,19 +2138,86 @@ export default function SellerHubView({
 
                       <button
                         type="button"
-                        disabled={isCurrent}
-                        onClick={() => onSelectPlan(planId)}
+                        disabled={isCurrent || submitting}
+                        onClick={async () => {
+                          if (isDowngrade && onManageSubscription) {
+                            const pubIds = snapshot.sellerListings
+                              .filter((l) => l.status === 'PUBLISHED')
+                              .slice(0, plan.maxActiveListings)
+                              .map((l) => l.id);
+                            setRetainedIds(pubIds);
+                            setDowngradeTargetPlan(planId);
+                            return;
+                          }
+                          if (onManageSubscription) {
+                            setSubmitting(true);
+                            await onManageSubscription({
+                              operation: currentPlan.monthlyPriceKobo === 0 ? 'purchase' : 'upgrade',
+                              planId,
+                            });
+                            setSubmitting(false);
+                          } else {
+                            await onSelectPlan(planId);
+                          }
+                        }}
                         className={`w-full py-2.5 px-4 text-xs font-semibold rounded-xl transition-colors cursor-pointer ${
                           isCurrent
                             ? 'bg-muted text-muted-foreground cursor-default'
                             : 'bg-primary text-primary-foreground border border-primary-border hover:bg-primary/90'
                         }`}
                       >
-                        {isCurrent ? 'Active Plan' : `Switch to ${plan.name}`}
+                        {isCurrent
+                          ? 'Active Plan'
+                          : isDowngrade
+                            ? `Schedule Downgrade → ${plan.name}`
+                            : isUpgrade
+                              ? `Upgrade to ${plan.name}`
+                              : `Switch to ${plan.name}`}
                       </button>
                     </div>
                   );
                 })}
+              </div>
+
+              {/* Subscription Billing History (Separate from Commission Ledger) */}
+              <div className="bg-card border border-border rounded-2xl p-5 space-y-3">
+                <h3 className="font-sans text-base font-bold text-foreground">
+                  Subscription Billing History ({scout.subscriptionTransactions?.length ?? 0})
+                </h3>
+                {!scout.subscriptionTransactions || scout.subscriptionTransactions.length === 0 ? (
+                  <p className="text-xs text-muted-foreground">
+                    No subscription billing transactions recorded yet.
+                  </p>
+                ) : (
+                  <div className="divide-y divide-border">
+                    {scout.subscriptionTransactions.map((tx) => (
+                      <div
+                        key={tx.id}
+                        className="py-3 first:pt-0 last:pb-0 flex flex-wrap items-center justify-between gap-2 text-xs"
+                      >
+                        <div>
+                          <p className="font-semibold text-foreground">
+                            {tx.operation} · {tx.fromPlan} → {tx.toPlan}
+                          </p>
+                          <p className="text-muted-foreground mt-0.5">
+                            {tx.createdAt.slice(0, 10)} · {tx.paymentProvider}
+                            {tx.paymentReference ? ` · Ref: ${tx.paymentReference}` : ''}
+                          </p>
+                        </div>
+                        <div className="text-right font-numeric tabular-nums">
+                          <p className="font-bold text-foreground">
+                            {formatKoboToNaira(tx.amountKobo)}
+                          </p>
+                          {tx.proratedCreditKobo > 0 && (
+                            <p className="text-[11px] text-success">
+                              Credit: {formatKoboToNaira(tx.proratedCreditKobo)}
+                            </p>
+                          )}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
               </div>
 
               {/* NS-UI-323 B.4.2: Clean text link container directly underneath Growth Plus card */}
@@ -1316,30 +2259,158 @@ export default function SellerHubView({
                 <div className="grid grid-cols-1 lg:grid-cols-12 gap-8">
                   <div className="lg:col-span-7 bg-card border border-border rounded-2xl divide-y divide-border overflow-hidden">
                     <div className="p-4 flex items-center justify-between text-xs bg-muted/50">
-                      <span className="font-semibold text-foreground">Active Team Members</span>
+                      <span className="font-semibold text-foreground">
+                        Team Seats &amp; Invitations
+                      </span>
                       <span className="font-numeric font-semibold text-foreground px-2.5 py-1 rounded-full bg-background border border-border tabular-nums">
                         Seats Used: {delegatedSeatsUsed} / {SPRAWL_MAX_TEAM_SEATS}
                       </span>
                     </div>
-                    {scout.teamMembers.map((m) => (
-                      <div key={m.id} className="p-4 flex items-center justify-between gap-4">
-                        <UserIdentityRow
-                          displayName={m.displayName}
-                          username={m.username}
-                          size="sm"
-                          subtitle={`${SELLER_TEAM_ROLE_LABELS[m.role]?.label || m.role} (${m.role}) · ${m.email}`}
-                        />
-                        {m.role !== 'BUSINESS_OWNER' && (
-                          <button
-                            type="button"
-                            onClick={() => onManageTeam({ operation: 'revoke', memberId: m.id })}
-                            className="px-3 py-1.5 text-xs font-medium text-destructive border border-destructive/30 rounded-lg cursor-pointer"
-                          >
-                            Revoke
-                          </button>
-                        )}
-                      </div>
-                    ))}
+                    {scout.teamMembers.map((m) => {
+                      const isEditingPerms = editingMemberId === m.id;
+                      return (
+                        <div key={m.id} className="p-4 space-y-3">
+                          <div className="flex flex-wrap items-center justify-between gap-3">
+                            <div className="space-y-1 min-w-0">
+                              <UserIdentityRow
+                                displayName={m.displayName}
+                                username={m.username}
+                                size="sm"
+                                subtitle={`${SELLER_TEAM_ROLE_LABELS[m.role]?.label || m.role} (${m.role}) · ${m.email}`}
+                              />
+                              <span
+                                className={`inline-block px-2 py-0.5 rounded-md text-[10px] font-semibold ${
+                                  m.status === 'ACTIVE'
+                                    ? 'bg-[#F2F6F2] text-[#2E5339] dark:bg-[#1F2E24] dark:text-[#6E9470]'
+                                    : m.status === 'INVITED'
+                                      ? 'bg-amber-500/15 text-amber-700 dark:text-amber-300'
+                                      : 'bg-muted text-muted-foreground'
+                                }`}
+                              >
+                                {m.status}
+                              </span>
+                            </div>
+                            {m.role !== 'BUSINESS_OWNER' && m.status !== 'REVOKED' && (
+                              <div className="flex items-center gap-2 shrink-0">
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    if (isEditingPerms) {
+                                      setEditingMemberId(null);
+                                      return;
+                                    }
+                                    setEditingMemberId(m.id);
+                                    setEditMemberRole(
+                                      m.role as Exclude<SellerTeamRole, 'BUSINESS_OWNER'>
+                                    );
+                                    setEditMemberPerms({
+                                      ...m.permissions,
+                                      canManageBilling: false,
+                                    });
+                                  }}
+                                  className="px-3 py-1.5 text-xs font-medium border border-border rounded-lg text-foreground hover:bg-muted cursor-pointer"
+                                >
+                                  {isEditingPerms ? 'Close' : 'Permissions'}
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => onManageTeam({ operation: 'revoke', memberId: m.id })}
+                                  className="px-3 py-1.5 text-xs font-medium text-destructive border border-destructive/30 rounded-lg cursor-pointer"
+                                >
+                                  Revoke
+                                </button>
+                              </div>
+                            )}
+                          </div>
+
+                          {isEditingPerms && (
+                            <div className="p-3 rounded-xl border border-border bg-muted/40 space-y-2.5 text-xs">
+                              <select
+                                aria-label="Edit Team Member Role"
+                                value={editMemberRole}
+                                onChange={(e) => {
+                                  const val = e.target.value as Exclude<
+                                    SellerTeamRole,
+                                    'BUSINESS_OWNER'
+                                  >;
+                                  setEditMemberRole(val);
+                                  setEditMemberPerms({
+                                    ...SELLER_TEAM_ROLE_PERMISSIONS[val],
+                                    canManageBilling: false,
+                                  });
+                                }}
+                                className="w-full px-[14px] py-2 text-xs border border-input rounded-xl bg-background text-foreground"
+                              >
+                                {ALL_SELLER_TEAM_ROLES.filter((r) => r !== 'BUSINESS_OWNER').map(
+                                  (r) => (
+                                    <option key={r} value={r}>
+                                      {SELLER_TEAM_ROLE_LABELS[r].label}
+                                    </option>
+                                  )
+                                )}
+                              </select>
+                              <div className="grid grid-cols-2 gap-1.5 text-muted-foreground">
+                                {(
+                                  [
+                                    ['canManageListings', 'Manage Listings'],
+                                    ['canManageOrders', 'Manage Orders'],
+                                    ['canViewAnalytics', 'View Analytics'],
+                                    ['canManageTeam', 'Manage Team'],
+                                    ['canManageBilling', 'Billing (Owner Only)'],
+                                  ] as const
+                                ).map(([k, lbl]) => {
+                                  const locked = k === 'canManageBilling';
+                                  return (
+                                    <label
+                                      key={k}
+                                      className={`flex items-center gap-1.5 ${
+                                        locked ? 'opacity-50 cursor-not-allowed' : 'cursor-pointer'
+                                      }`}
+                                    >
+                                      <input
+                                        type="checkbox"
+                                        disabled={locked}
+                                        checked={locked ? false : editMemberPerms[k]}
+                                        onChange={(e) => {
+                                          if (locked) return;
+                                          setEditMemberPerms((p) => ({
+                                            ...p,
+                                            [k]: e.target.checked,
+                                          }));
+                                        }}
+                                        className="accent-foreground"
+                                      />
+                                      <span>{lbl}</span>
+                                    </label>
+                                  );
+                                })}
+                              </div>
+                              <button
+                                type="button"
+                                disabled={submitting}
+                                onClick={async () => {
+                                  setSubmitting(true);
+                                  const ok = await onManageTeam({
+                                    operation: 'update_permissions',
+                                    memberId: m.id,
+                                    role: editMemberRole,
+                                    permissions: {
+                                      ...editMemberPerms,
+                                      canManageBilling: false,
+                                    },
+                                  });
+                                  setSubmitting(false);
+                                  if (ok) setEditingMemberId(null);
+                                }}
+                                className="px-3.5 py-1.5 text-xs font-semibold rounded-xl bg-[#2E5339] text-white dark:bg-[#3A6B49] cursor-pointer"
+                              >
+                                Save Permissions
+                              </button>
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })}
                   </div>
 
                   <div className="lg:col-span-5 bg-card border border-border rounded-2xl p-5 space-y-4">

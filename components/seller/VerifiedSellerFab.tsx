@@ -353,7 +353,7 @@ export function VerifiedSellerFab({
                     : subView === 'camera-preview'
                       ? 'Camera Preview'
                       : subView === 'images-preview'
-                        ? 'Selected Photos'
+                        ? `Selected Photos (${selectedImages.length}/${MAX_LISTING_IMAGES})`
                         : 'Video Link / Clip'}
                 </p>
                 <button
@@ -401,7 +401,7 @@ export function VerifiedSellerFab({
                     <div className="min-w-0">
                       <p className="text-xs font-bold text-foreground">Image uploader</p>
                       <p className="text-[11px] text-muted-foreground">
-                        Pick photos from device memory
+                        Pick up to {MAX_LISTING_IMAGES} photos from device memory
                       </p>
                     </div>
                   </button>

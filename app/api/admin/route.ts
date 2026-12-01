@@ -113,6 +113,11 @@ export async function POST(req: NextRequest) {
     const action = String(body?.action || '');
 
     if (action === 'review_verification') {
+      const rawRejCat = body.rejectionCategory ? String(body.rejectionCategory) : null;
+      const rejectionCategory =
+        rawRejCat === 'CORRECTABLE' || rawRejCat === 'PROHIBITED_INELIGIBLE'
+          ? rawRejCat
+          : null;
       const updated = await adminReviewVerification(identity.userId, {
         verificationId: String(body.verificationId || ''),
         decision: body.decision as
@@ -120,8 +125,11 @@ export async function POST(req: NextRequest) {
           | 'VERIFIED'
           | 'REJECTED'
           | 'ACTION_REQUIRED'
+          | 'REVOKED'
           | 'APPROVED',
         reviewerNotes: String(body.reviewerNotes || ''),
+        rejectionCategory,
+        escalate: Boolean(body.escalate),
       });
       return NextResponse.json({
         ok: true,

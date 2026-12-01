@@ -35,6 +35,12 @@ import type {
   VerificationCategory,
 } from '@/lib/nairascout-store';
 import {
+  SELLER_CLASSIFICATION_DOC_REQUIREMENTS,
+  VERIFICATION_SLA_TARGETS,
+  type SellerClassification,
+  type VerificationDocumentType,
+} from '@/lib/seller-plans';
+import {
   DEFAULT_LISTING_CATEGORIES_SEED,
   NIGERIAN_STATES_SEED,
 } from '@/lib/constants/nigeria-and-categories';
@@ -173,8 +179,9 @@ export default function SettingsView({ initialSnapshot, initialTab }: SettingsVi
   );
   const [muteReferrals, setMuteReferrals] = useState<boolean>(scout?.muteReferrals || false);
 
-  // Verification submission fields
+  // Verification submission fields (NS-SEL-025..045)
   const [verifCat, setVerifCat] = useState<VerificationCategory>('IDENTITY');
+  const [verifDocType, setVerifDocType] = useState<VerificationDocumentType>('NIN');
   const [docName, setDocName] = useState('national-id-nin.pdf');
   const [docFile, setDocFile] = useState<File | null>(null);
   const [bankSummary, setBankSummary] = useState(scout?.bankSummary || '');
@@ -1664,10 +1671,17 @@ export default function SettingsView({ initialSnapshot, initialTab }: SettingsVi
                     }
                     targetPath = `verification-docs/${objectKey}`;
                   }
+                  const sellerClass: SellerClassification =
+                    scout.sellerProfile?.sellerClassification ??
+                    (scout.sellerProfile?.sellerType === 'BUSINESS'
+                      ? 'BUSINESS_NAME'
+                      : 'INDIVIDUAL');
                   await patchSettings(
                     {
                       section: 'verification',
                       category: verifCat,
+                      documentType: verifCat === 'PAYOUT_BANK' ? 'PAYOUT_BANK' : verifDocType,
+                      classification: verifCat === 'IDENTITY' ? 'INDIVIDUAL' : sellerClass,
                       evidencePaths: [targetPath],
                       bankSummary: verifCat === 'PAYOUT_BANK' ? bankSummary : undefined,
                     },
@@ -1697,6 +1711,31 @@ export default function SettingsView({ initialSnapshot, initialTab }: SettingsVi
               <h2 className="font-sans text-lg font-bold text-foreground">
                 Submit Verification Details
               </h2>
+
+              <div className="p-3.5 rounded-xl border border-border bg-muted/40 text-xs text-muted-foreground space-y-1">
+                <p className="font-semibold text-foreground">
+                  Review Service Levels &amp; Resubmission Policy
+                </p>
+                <p>
+                  Initial &amp; follow-up reviews target{' '}
+                  <strong className="text-foreground">
+                    {VERIFICATION_SLA_TARGETS.initialReviewBusinessDays} business days
+                  </strong>{' '}
+                  (escalated reviews:{' '}
+                  <strong className="text-foreground">
+                    {VERIFICATION_SLA_TARGETS.escalatedReviewBusinessDays} business days
+                  </strong>
+                  ). Up to{' '}
+                  <strong className="text-foreground">
+                    {VERIFICATION_SLA_TARGETS.maxResubmissionsPerApplication} resubmissions
+                  </strong>{' '}
+                  per application; appeals may be filed within{' '}
+                  <strong className="text-foreground">
+                    {VERIFICATION_SLA_TARGETS.appealWindowDays} calendar days
+                  </strong>
+                  .
+                </p>
+              </div>
 
               {verifCat === 'PAYOUT_BANK' &&
                 formatRemainingCooldown(scout.withdrawalCooldownUntil) && (
@@ -1743,7 +1782,26 @@ export default function SettingsView({ initialSnapshot, initialTab }: SettingsVi
                       <button
                         key={opt.value}
                         type="button"
-                        onClick={() => setVerifCat(opt.value)}
+                        onClick={() => {
+                          setVerifCat(opt.value);
+                          if (opt.value === 'IDENTITY') {
+                            setVerifDocType('NIN');
+                          } else if (opt.value === 'PAYOUT_BANK') {
+                            setVerifDocType('PAYOUT_BANK');
+                          } else if (opt.value === 'BUSINESS') {
+                            setVerifDocType(
+                              scout.sellerProfile?.sellerClassification === 'LLC'
+                                ? 'CAC_INCORPORATION'
+                                : 'CAC_BN'
+                            );
+                          } else {
+                            const sClass = scout.sellerProfile?.sellerClassification ?? 'INDIVIDUAL';
+                            setVerifDocType(
+                              SELLER_CLASSIFICATION_DOC_REQUIREMENTS[sClass].acceptedDocTypes[0]
+                                ?.value ?? 'NIN'
+                            );
+                          }
+                        }}
                         aria-pressed={selected}
                         className={`text-left rounded-xl p-3.5 flex items-start justify-between gap-2.5 transition-all cursor-pointer ${
                           selected
@@ -1768,6 +1826,43 @@ export default function SettingsView({ initialSnapshot, initialTab }: SettingsVi
                   })}
                 </div>
               </div>
+
+              {verifCat !== 'PAYOUT_BANK' && (() => {
+                const activeDocClassification: SellerClassification =
+                  verifCat === 'IDENTITY'
+                    ? 'INDIVIDUAL'
+                    : verifCat === 'BUSINESS'
+                      ? scout.sellerProfile?.sellerClassification === 'LLC'
+                        ? 'LLC'
+                        : 'BUSINESS_NAME'
+                      : (scout.sellerProfile?.sellerClassification ?? 'INDIVIDUAL');
+                const docSpec = SELLER_CLASSIFICATION_DOC_REQUIREMENTS[activeDocClassification];
+                return (
+                  <div className="space-y-1.5">
+                    <label
+                      htmlFor="verif-doc-type"
+                      className="block text-xs font-medium text-muted-foreground"
+                    >
+                      Document Type ({docSpec.label})
+                    </label>
+                    <select
+                      id="verif-doc-type"
+                      value={verifDocType}
+                      onChange={(e) => setVerifDocType(e.target.value as VerificationDocumentType)}
+                      className="w-full px-[14px] py-2 text-sm bg-background text-foreground border border-input rounded-xl"
+                    >
+                      {docSpec.acceptedDocTypes.map((dt) => (
+                        <option key={dt.value} value={dt.value}>
+                          {dt.label}
+                        </option>
+                      ))}
+                    </select>
+                    <p className="text-[11px] text-muted-foreground">
+                      Required: {docSpec.minimumRequiredDocs} Bank details cannot substitute for KYC.
+                    </p>
+                  </div>
+                );
+              })()}
 
               {verifCat === 'PAYOUT_BANK' && (
                 <div>
@@ -1834,58 +1929,102 @@ export default function SettingsView({ initialSnapshot, initialTab }: SettingsVi
                     No verification submissions yet. Submit Identity or Bank details above.
                   </p>
                 ) : (
-                  scout.verifications.map((v) => (
-                    <div key={v.id} className="py-3.5 first:pt-0 space-y-1.5">
-                      <div className="flex items-center justify-between text-xs">
-                        <span className="font-sans font-semibold text-foreground">{v.category}</span>
-                        <span
-                          className={`font-sans font-semibold ${
-                            v.status === 'VERIFIED'
-                              ? 'text-success'
-                              : v.status === 'REJECTED' || v.status === 'REVOKED'
-                                ? 'text-destructive'
-                                : 'text-amber-600 dark:text-amber-400'
-                          }`}
-                        >
-                          {v.status}
-                        </span>
-                      </div>
-                      {v.reviewerNotes && (
-                        <p className="text-xs text-muted-foreground">
-                          Reviewer Note: {v.reviewerNotes}
-                        </p>
-                      )}
-                      <div className="flex items-center justify-between gap-2">
-                        <p className="font-sans text-[11px] text-muted-foreground">
-                          {v.evidencePaths.length > 0
-                            ? v.evidencePaths
-                                .map((p) => {
-                                  const fileName = p.split('/').pop();
-                                  return fileName && !fileName.includes('seller-kyc-')
-                                    ? fileName
-                                    : 'Document uploaded';
-                                })
-                                .join(', ')
-                            : 'Direct check'}
-                        </p>
-                        {(v.status === 'REJECTED' || v.status === 'REVOKED') && (
-                          <button
-                            type="button"
-                            onClick={() =>
-                              setAppealTarget({
-                                targetType: 'VERIFICATION',
-                                targetRecordId: v.id,
-                                label: `${v.category} verification (${v.status})`,
-                              })
-                            }
-                            className="text-xs font-semibold text-success hover:underline cursor-pointer"
+                  scout.verifications.map((v) => {
+                    const appealMs = v.reviewedAt
+                      ? Date.now() - new Date(v.reviewedAt).getTime()
+                      : 0;
+                    const appealExpired =
+                      Boolean(v.reviewedAt) &&
+                      appealMs > VERIFICATION_SLA_TARGETS.appealWindowDays * 24 * 60 * 60 * 1000;
+                    return (
+                      <div key={v.id} className="py-3.5 first:pt-0 space-y-1.5">
+                        <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="font-sans font-semibold text-foreground">
+                              {v.category}
+                              {v.documentType ? ` · ${v.documentType}` : ''}
+                            </span>
+                            {v.classification && v.category !== 'IDENTITY' && (
+                              <span className="px-2 py-0.5 rounded-md bg-muted text-[10px] font-medium text-muted-foreground">
+                                {v.classification}
+                              </span>
+                            )}
+                            <span className="font-numeric text-[11px] text-muted-foreground tabular-nums">
+                              Resubmissions: {v.resubmissionCount} /{' '}
+                              {VERIFICATION_SLA_TARGETS.maxResubmissionsPerApplication}
+                            </span>
+                          </div>
+                          <span
+                            className={`font-sans font-semibold px-2 py-0.5 rounded-md ${
+                              v.status === 'VERIFIED'
+                                ? 'bg-[#F2F6F2] text-[#2E5339] dark:bg-[#1F2E24] dark:text-[#6E9470]'
+                                : v.status === 'REJECTED' || v.status === 'REVOKED'
+                                  ? 'bg-destructive/10 text-destructive'
+                                  : v.status === 'ACTION_REQUIRED'
+                                    ? 'bg-amber-500/15 text-amber-700 dark:text-amber-300'
+                                    : 'text-amber-600 dark:text-amber-400'
+                            }`}
                           >
-                            Appeal Decision
-                          </button>
+                            {v.status}
+                          </span>
+                        </div>
+                        {v.rejectionCategory && (
+                          <p className="text-[11px] font-semibold text-destructive">
+                            Outcome Classification:{' '}
+                            {v.rejectionCategory === 'CORRECTABLE'
+                              ? 'Correctable Issue (Resubmit corrected docs)'
+                              : 'Prohibited / Ineligible Activity'}
+                          </p>
                         )}
+                        {v.slaDueAt &&
+                          (v.status === 'SUBMITTED' || v.status === 'UNDER_REVIEW') && (
+                            <p className="text-[11px] text-muted-foreground">
+                              Target Review By: {v.slaDueAt.slice(0, 10)}
+                              {v.escalatedAt ? ' (Escalated · 5bd SLA)' : ' (2bd SLA)'}
+                            </p>
+                          )}
+                        {v.reviewerNotes && (
+                          <p className="text-xs text-muted-foreground">
+                            Reviewer Note: {v.reviewerNotes}
+                          </p>
+                        )}
+                        <div className="flex items-center justify-between gap-2">
+                          <p className="font-sans text-[11px] text-muted-foreground">
+                            {v.evidencePaths.length > 0
+                              ? v.evidencePaths
+                                  .map((p) => {
+                                    const fileName = p.split('/').pop();
+                                    return fileName && !fileName.includes('seller-kyc-')
+                                      ? fileName
+                                      : 'Document uploaded';
+                                  })
+                                  .join(', ')
+                              : 'Direct check'}
+                          </p>
+                          {(v.status === 'REJECTED' || v.status === 'REVOKED') &&
+                            (appealExpired ? (
+                              <span className="text-[11px] text-muted-foreground">
+                                {VERIFICATION_SLA_TARGETS.appealWindowDays}-day appeal window closed
+                              </span>
+                            ) : (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setAppealTarget({
+                                    targetType: 'VERIFICATION',
+                                    targetRecordId: v.id,
+                                    label: `${v.category} verification (${v.status})`,
+                                  })
+                                }
+                                className="text-xs font-semibold text-success hover:underline cursor-pointer"
+                              >
+                                Appeal Decision ({VERIFICATION_SLA_TARGETS.appealWindowDays}d window)
+                              </button>
+                            ))}
+                        </div>
                       </div>
-                    </div>
-                  ))
+                    );
+                  })
                 )}
               </div>
 

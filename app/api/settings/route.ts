@@ -11,10 +11,12 @@ import {
   getNairaScoutSnapshot,
   InvitationPolicy,
   manageRelationshipForActor,
+  SellerClassification,
   submitGovernanceAppealForActor,
   submitVerificationEvidence,
   updateProfileAndPrivacy,
   VerificationCategory,
+  VerificationDocumentType,
 } from '@/lib/nairascout-store';
 import { createSupabaseServerClient } from '@/lib/supabase/server';
 
@@ -66,8 +68,17 @@ export async function PATCH(req: NextRequest) {
         operation: 'unblock',
       });
     } else if (section === 'verification') {
+      const rawClass = body.classification ? String(body.classification) : undefined;
+      const classification: SellerClassification | undefined =
+        rawClass === 'INDIVIDUAL' || rawClass === 'BUSINESS_NAME' || rawClass === 'LLC'
+          ? rawClass
+          : undefined;
       await submitVerificationEvidence(identity.userId, {
         category: body.category as VerificationCategory,
+        documentType: body.documentType
+          ? (String(body.documentType) as VerificationDocumentType)
+          : undefined,
+        classification,
         evidencePaths: Array.isArray(body.evidencePaths)
           ? body.evidencePaths.map(String)
           : [],

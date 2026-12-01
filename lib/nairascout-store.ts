@@ -43,6 +43,7 @@ import {
   assertRecentReauthentication,
   assertReferralBatchValid,
   assertWithdrawalNotInCooldown,
+  getEffectivePlanEntitlements,
   normalizeAdminRole,
   normalizeTeamRole,
   toPublicScoutProfileDTO,
@@ -86,10 +87,12 @@ import {
 import {
   commissionLedgerEntries,
   ensureCommerceTables,
+  listingPublicationEvents,
   marketplaceOrders,
   notifications,
   productListings,
   productReferralEvents,
+  sellerSubscriptionTransactions,
   supportCases,
 } from './db/commerce-schema';
 
@@ -142,16 +145,33 @@ import {
   type HelpAudienceRole,
 } from './constants/foundation-content';
 import {
+  calculateProratedUpgradeKobo,
+  SELLER_CLASSIFICATION_DOC_REQUIREMENTS,
   SELLER_PLANS,
+  SellerClassification,
   SellerPlanId,
   SellerPlanSpec,
+  VERIFICATION_SLA_TARGETS,
+  VerificationDocumentType,
   planEnumToId,
   planIdToEnum,
 } from './seller-plans';
 import { createSupabaseAdminClient, isSupabaseConfigured } from './supabase/server';
 
-export { SELLER_PLANS, planEnumToId, planIdToEnum };
-export type { SellerPlanId, SellerPlanSpec };
+export {
+  SELLER_PLANS,
+  SELLER_CLASSIFICATION_DOC_REQUIREMENTS,
+  VERIFICATION_SLA_TARGETS,
+  calculateProratedUpgradeKobo,
+  planEnumToId,
+  planIdToEnum,
+};
+export type {
+  SellerClassification,
+  SellerPlanId,
+  SellerPlanSpec,
+  VerificationDocumentType,
+};
 
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -163,6 +183,44 @@ function getExpiryDays(): number {
   const raw = Number(process.env.SCOUTS_LIST_INVITATION_EXPIRY_DAYS || '14');
   return Number.isFinite(raw) && raw > 0 ? raw : 14;
 }
+
+// NS-SEL-070: Africa/Lagos calendar month key ('YYYY-MM') for monthly publication quotas
+export function getLagosBillingMonth(date: Date = new Date()): string {
+  try {
+    const parts = new Intl.DateTimeFormat('en-CA', {
+      timeZone: 'Africa/Lagos',
+      year: 'numeric',
+      month: '2-digit',
+    }).formatToParts(date);
+    const y = parts.find((p) => p.type === 'year')?.value ?? String(date.getUTCFullYear());
+    const m = parts.find((p) => p.type === 'month')?.value ?? String(date.getUTCMonth() + 1).padStart(2, '0');
+    return `${y}-${m}`;
+  } catch {
+    const lagos = new Date(date.getTime() + 60 * 60 * 1000);
+    return `${lagos.getUTCFullYear()}-${String(lagos.getUTCMonth() + 1).padStart(2, '0')}`;
+  }
+}
+
+// NS-SEL-035: Add Nigerian business days for Verification SLA targets
+function addBusinessDays(from: Date, businessDays: number): Date {
+  const result = new Date(from.getTime());
+  let remaining = Math.max(0, Math.floor(businessDays));
+  while (remaining > 0) {
+    result.setUTCDate(result.getUTCDate() + 1);
+    const day = result.getUTCDay();
+    if (day !== 0 && day !== 6) {
+      remaining -= 1;
+    }
+  }
+  return result;
+}
+
+const PLAN_TIER_ORDER: Record<SubscriptionPlan, number> = {
+  STARTER: 0,
+  TRACTION: 1,
+  GROWTH: 2,
+  SPRAWL: 3,
+};
 
 export type VerificationCategory =
   | 'CONTACT'
@@ -177,6 +235,13 @@ export interface SellerProfileRecord {
   id: string;
   ownerUserId: string;
   sellerType: 'INDIVIDUAL' | 'BUSINESS';
+  sellerClassification: SellerClassification;
+  legalFirstName?: string | null;
+  legalLastName?: string | null;
+  country: string;
+  sellerState?: string | null;
+  authorisedRepName?: string | null;
+  authorisedRepContact?: string | null;
   sellerName: string;
   logoUrl?: string | null;
   description: string | null;
@@ -185,11 +250,46 @@ export interface SellerProfileRecord {
   businessAddress: string | null;
   businessContactEmail: string | null;
   businessContactPhone: string | null;
+  isStorePaused: boolean;
+  storePausedAt?: string | null;
   sellerStatus: SellerStatus;
   sellerLga?: string | null;
   subscriptionPlan: SubscriptionPlan;
   subscriptionStatus: SubscriptionStatus;
+  subscriptionStartedAt?: string | null;
+  subscriptionExpiresAt?: string | null;
+  gracePeriodEndsAt?: string | null;
+  cancelAtPeriodEnd: boolean;
+  scheduledDowngradePlan?: SubscriptionPlan | null;
+  scheduledDowngradeRetainedIds?: string[];
   termsAcceptedAt: string;
+  createdAt: string;
+}
+
+export interface SellerSubscriptionTransactionDTO {
+  id: string;
+  sellerProfileId: string;
+  operation: string;
+  fromPlan: string;
+  toPlan: string;
+  amountKobo: number;
+  proratedCreditKobo: number;
+  paymentProvider: string;
+  paymentReference: string | null;
+  status: string;
+  notes: string | null;
+  billingPeriodStart: string | null;
+  billingPeriodEnd: string | null;
+  createdAt: string;
+}
+
+export interface PendingTeamInvitationDTO {
+  memberId: string;
+  sellerProfileId: string;
+  sellerName: string;
+  role: SellerTeamRole;
+  permissions: SellerTeamPermissions;
+  invitedByHandle: string | null;
   createdAt: string;
 }
 
@@ -273,8 +373,14 @@ export interface VerificationRecord {
   userId: string;
   sellerProfileId: string | null;
   category: VerificationCategory;
+  classification?: SellerClassification;
+  documentType?: string | null;
   status: VerificationStatus;
   evidencePaths: string[];
+  resubmissionCount: number;
+  rejectionCategory?: string | null;
+  escalatedAt?: string | null;
+  slaDueAt?: string | null;
   reviewerNotes: string | null;
   reviewedBy: string | null;
   submittedAt: string | null;
@@ -304,7 +410,7 @@ export interface ProductListing {
   sellerLga?: string | null;
   hasActiveSellerBadge: boolean;
   isSellerVerified: boolean;
-  status: 'DRAFT' | 'PUBLISHED' | 'EXPIRED';
+  status: 'DRAFT' | 'PUBLISHED' | 'EXPIRED' | 'WITHDRAWN' | 'SUSPENDED';
   imageSeed: string;
   imageUrl: string;
   imageUrls: string[];
@@ -535,6 +641,7 @@ export interface ActiveScoutDTO {
   bankSummary: string;
   isSeller: boolean;
   sellerProfile: SellerProfileRecord | null;
+  sellerRegistrationDraft: Record<string, unknown> | null;
   sellerVerificationStatus: VerificationStatus;
   verifications: VerificationRecord[];
   teamMembers: Array<
@@ -544,6 +651,8 @@ export interface ActiveScoutDTO {
       email: string;
     }
   >;
+  pendingTeamInvitations: PendingTeamInvitationDTO[];
+  subscriptionTransactions: SellerSubscriptionTransactionDTO[];
   adminRole: AdminRole | null;
   sellerPlan: SellerPlanId;
   activeRestrictions: ActiveRestrictionDTO[];
@@ -1620,7 +1729,27 @@ export async function getNairaScoutSnapshot(
     getPublishedPlatformPolicies(),
   ]);
 
-  const allSellers = await db.select().from(sellerProfiles);
+  const rawSellers = await db.select().from(sellerProfiles);
+  // NS-SEL-110..125: Deterministic grace period, scheduled downgrade & expiry reconciliation
+  const nowCheck = new Date();
+  let didReconcile = false;
+  for (const s of rawSellers) {
+    const expPassed =
+      s.subscriptionExpiresAt &&
+      s.subscriptionExpiresAt.getTime() <= nowCheck.getTime() &&
+      (s.subscriptionStatus === 'ACTIVE' || s.subscriptionStatus === 'CANCELLATION_SCHEDULED');
+    const gracePassed =
+      s.subscriptionStatus === 'GRACE_PERIOD' &&
+      s.gracePeriodEndsAt &&
+      s.gracePeriodEndsAt.getTime() <= nowCheck.getTime();
+    if (expPassed || gracePassed) {
+      await db.transaction(async (tx) => {
+        await reconcileSellerSubscriptionLifecycleTx(tx, s);
+      });
+      didReconcile = true;
+    }
+  }
+  const allSellers = didReconcile ? await db.select().from(sellerProfiles) : rawSellers;
   const sellerById = new Map(allSellers.map((s) => [s.id, s]));
   const allVerifs = await db.select().from(verificationRecords);
 
@@ -1633,6 +1762,7 @@ export async function getNairaScoutSnapshot(
       sellerLogoUrl: sp?.logoUrl ?? null,
       hasActiveSellerBadge: normalizeSellerStatus(sp?.sellerStatus) === 'ACTIVE',
       isSellerVerified: normalizeVerificationStatus(sellerVerif?.status) === 'VERIFIED',
+      isStorePaused: Boolean(sp?.isStorePaused),
     };
   };
 
@@ -1686,43 +1816,51 @@ export async function getNairaScoutSnapshot(
     }
   }
 
-  const publishedProducts: ProductListing[] = publishedRows.map((p) => {
-    const flags = getSellerFlags(p.sellerProfileId);
-    const cleanedImages = sanitizeListingImageUrls(p.imageUrls);
-    const resolvedImages = cleanedImages.length > 0 ? cleanedImages : p.imageUrl ? [p.imageUrl] : [];
-    const cleanedVideos = sanitizeStoredVideoLinks(p.videoLinks);
-    return {
-      id: p.id,
-      productId: p.productId,
-      title: p.title,
-      description: p.description,
-      category: p.category,
-      priceKobo: Number(p.priceKobo),
-      deliveryFeeKobo: Number(p.deliveryFeeKobo),
-      stock: p.stock,
-      sellerScoutId: p.sellerScoutId,
-      sellerProfileId: p.sellerProfileId,
-      sellerName: p.sellerName,
-      sellerCity: p.sellerCity,
-      sellerLga: p.sellerLga ?? sellerById.get(p.sellerProfileId)?.sellerLga ?? null,
-      ...flags,
-      status: p.status as ProductListing['status'],
-      imageSeed: p.imageSeed,
-      imageUrl: resolvedImages[0] || p.imageUrl,
-      imageUrls: resolvedImages,
-      videoLinks: cleanedVideos,
-      daysRemaining: p.daysRemaining,
-      specifications: p.specifications,
-      returnPolicy: p.returnPolicy,
-      warranty: p.warranty,
-      impressions: p.impressions,
-      referralShares: p.referralShares,
-      unitsSold: unitsSoldByListingId.get(p.id) ?? 0,
-      createdAt: p.createdAt.toISOString(),
-      publishedAt: p.publishedAt?.toISOString() ?? null,
-      variants: extractProductVariants(p.specifications, resolvedImages),
-    };
-  });
+  // NS-SEL-155: Only expose PUBLISHED listings from ACTIVE, VERIFIED, unpaused Seller stores
+  const publishedProducts: ProductListing[] = publishedRows
+    .filter((p) => {
+      const flags = getSellerFlags(p.sellerProfileId);
+      return flags.hasActiveSellerBadge && flags.isSellerVerified && !flags.isStorePaused;
+    })
+    .map((p) => {
+      const flags = getSellerFlags(p.sellerProfileId);
+      const cleanedImages = sanitizeListingImageUrls(p.imageUrls);
+      const resolvedImages = cleanedImages.length > 0 ? cleanedImages : p.imageUrl ? [p.imageUrl] : [];
+      const cleanedVideos = sanitizeStoredVideoLinks(p.videoLinks);
+      return {
+        id: p.id,
+        productId: p.productId,
+        title: p.title,
+        description: p.description,
+        category: p.category,
+        priceKobo: Number(p.priceKobo),
+        deliveryFeeKobo: Number(p.deliveryFeeKobo),
+        stock: p.stock,
+        sellerScoutId: p.sellerScoutId,
+        sellerProfileId: p.sellerProfileId,
+        sellerName: p.sellerName,
+        sellerCity: p.sellerCity,
+        sellerLga: p.sellerLga ?? sellerById.get(p.sellerProfileId)?.sellerLga ?? null,
+        sellerLogoUrl: flags.sellerLogoUrl,
+        hasActiveSellerBadge: flags.hasActiveSellerBadge,
+        isSellerVerified: flags.isSellerVerified,
+        status: p.status as ProductListing['status'],
+        imageSeed: p.imageSeed,
+        imageUrl: resolvedImages[0] || p.imageUrl,
+        imageUrls: resolvedImages,
+        videoLinks: cleanedVideos,
+        daysRemaining: p.daysRemaining,
+        specifications: p.specifications,
+        returnPolicy: p.returnPolicy,
+        warranty: p.warranty,
+        impressions: p.impressions,
+        referralShares: p.referralShares,
+        unitsSold: unitsSoldByListingId.get(p.id) ?? 0,
+        createdAt: p.createdAt.toISOString(),
+        publishedAt: p.publishedAt?.toISOString() ?? null,
+        variants: extractProductVariants(p.specifications, resolvedImages),
+      };
+    });
 
   const allScouts = await db.select().from(scoutProfiles);
   const allUsers = await db.select().from(users);
@@ -1813,15 +1951,21 @@ export async function getNairaScoutSnapshot(
     return getNairaScoutSnapshot(null, referralEventQuery);
   }
 
-  const myVerifs = allVerifs
+  const myVerifs: VerificationRecord[] = allVerifs
     .filter((v) => v.userId === viewerUserId)
     .map((v) => ({
       id: v.id,
       userId: v.userId,
       sellerProfileId: v.sellerProfileId,
       category: v.category as VerificationCategory,
+      classification: (v.classification as SellerClassification) || 'INDIVIDUAL',
+      documentType: v.documentType ?? null,
       status: normalizeVerificationStatus(v.status),
       evidencePaths: v.evidencePaths,
+      resubmissionCount: Number(v.resubmissionCount ?? 0),
+      rejectionCategory: v.rejectionCategory ?? null,
+      escalatedAt: v.escalatedAt?.toISOString() ?? null,
+      slaDueAt: v.slaDueAt?.toISOString() ?? null,
       reviewerNotes: v.reviewerNotes,
       reviewedBy: v.reviewedBy,
       submittedAt: v.submittedAt?.toISOString() ?? null,
@@ -1834,6 +1978,15 @@ export async function getNairaScoutSnapshot(
         id: sellerProfileRow.id,
         ownerUserId: sellerProfileRow.ownerUserId,
         sellerType: sellerProfileRow.sellerType,
+        sellerClassification:
+          (sellerProfileRow.sellerClassification as SellerClassification) ||
+          (sellerProfileRow.sellerType === 'BUSINESS' ? 'BUSINESS_NAME' : 'INDIVIDUAL'),
+        legalFirstName: sellerProfileRow.legalFirstName ?? null,
+        legalLastName: sellerProfileRow.legalLastName ?? null,
+        country: sellerProfileRow.country || 'Nigeria',
+        sellerState: sellerProfileRow.sellerState ?? viewerScout.locationState ?? null,
+        authorisedRepName: sellerProfileRow.authorisedRepName ?? null,
+        authorisedRepContact: sellerProfileRow.authorisedRepContact ?? null,
         sellerName: sellerProfileRow.sellerName,
         logoUrl: sellerProfileRow.logoUrl ?? null,
         description: sellerProfileRow.description,
@@ -1842,10 +1995,20 @@ export async function getNairaScoutSnapshot(
         businessAddress: sellerProfileRow.businessAddress,
         businessContactEmail: sellerProfileRow.businessContactEmail,
         businessContactPhone: sellerProfileRow.businessContactPhone,
+        isStorePaused: Boolean(sellerProfileRow.isStorePaused),
+        storePausedAt: sellerProfileRow.storePausedAt?.toISOString() ?? null,
         sellerStatus: normalizeSellerStatus(sellerProfileRow.sellerStatus),
         sellerLga: sellerProfileRow.sellerLga ?? viewerScout.locationLga ?? null,
         subscriptionPlan: sellerProfileRow.subscriptionPlan as SubscriptionPlan,
         subscriptionStatus: normalizeSubscriptionStatus(sellerProfileRow.subscriptionStatus),
+        subscriptionStartedAt: sellerProfileRow.subscriptionStartedAt?.toISOString() ?? null,
+        subscriptionExpiresAt: sellerProfileRow.subscriptionExpiresAt?.toISOString() ?? null,
+        gracePeriodEndsAt: sellerProfileRow.gracePeriodEndsAt?.toISOString() ?? null,
+        cancelAtPeriodEnd: Boolean(sellerProfileRow.cancelAtPeriodEnd),
+        scheduledDowngradePlan: (sellerProfileRow.scheduledDowngradePlan as SubscriptionPlan | null) ?? null,
+        scheduledDowngradeRetainedIds: Array.isArray(sellerProfileRow.scheduledDowngradeRetainedIds)
+          ? sellerProfileRow.scheduledDowngradeRetainedIds
+          : [],
         termsAcceptedAt: sellerProfileRow.termsAcceptedAt.toISOString(),
         createdAt: sellerProfileRow.createdAt.toISOString(),
       }
@@ -1860,6 +2023,7 @@ export async function getNairaScoutSnapshot(
     : [];
 
   const sellerListings: ProductListing[] = sellerListingRows.map((p) => {
+    const flags = getSellerFlags(p.sellerProfileId);
     const cleanedImages = sanitizeListingImageUrls(p.imageUrls);
     const resolvedImages = cleanedImages.length > 0 ? cleanedImages : p.imageUrl ? [p.imageUrl] : [];
     const cleanedVideos = sanitizeStoredVideoLinks(p.videoLinks);
@@ -1877,7 +2041,9 @@ export async function getNairaScoutSnapshot(
       sellerName: p.sellerName,
       sellerCity: p.sellerCity,
       sellerLga: p.sellerLga ?? sellerProfile?.sellerLga ?? null,
-      ...getSellerFlags(p.sellerProfileId),
+      sellerLogoUrl: flags.sellerLogoUrl,
+      hasActiveSellerBadge: flags.hasActiveSellerBadge,
+      isSellerVerified: flags.isSellerVerified,
       status: p.status as ProductListing['status'],
       imageSeed: p.imageSeed,
       imageUrl: resolvedImages[0] || p.imageUrl,
@@ -1919,6 +2085,52 @@ export async function getNairaScoutSnapshot(
       displayName: scoutByUserId.get(m.userId)?.displayName || 'Team Member',
       email: userById.get(m.userId)?.email || '',
     }));
+
+  const myPendingTeamRows = await db
+    .select()
+    .from(sellerTeamMembers)
+    .where(
+      and(
+        eq(sellerTeamMembers.userId, viewerUserId),
+        eq(sellerTeamMembers.status, 'INVITED')
+      )
+    );
+
+  const pendingTeamInvitations: PendingTeamInvitationDTO[] = myPendingTeamRows.map((m) => ({
+    memberId: m.id,
+    sellerProfileId: m.sellerProfileId,
+    sellerName: sellerById.get(m.sellerProfileId)?.sellerName || 'Seller Store',
+    role: normalizeTeamRole(m.role),
+    permissions: m.permissions,
+    invitedByHandle: m.invitedBy ? scoutByUserId.get(m.invitedBy)?.username || null : null,
+    createdAt: m.createdAt.toISOString(),
+  }));
+
+  const subscriptionTransactions: SellerSubscriptionTransactionDTO[] = sellerProfile
+    ? (
+        await db
+          .select()
+          .from(sellerSubscriptionTransactions)
+          .where(eq(sellerSubscriptionTransactions.sellerProfileId, sellerProfile.id))
+          .orderBy(desc(sellerSubscriptionTransactions.createdAt))
+          .limit(25)
+      ).map((t) => ({
+        id: t.id,
+        sellerProfileId: t.sellerProfileId,
+        operation: t.operation,
+        fromPlan: t.fromPlan,
+        toPlan: t.toPlan,
+        amountKobo: Number(t.amountKobo),
+        proratedCreditKobo: Number(t.proratedCreditKobo),
+        paymentProvider: t.paymentProvider,
+        paymentReference: t.paymentReference ?? null,
+        status: t.status,
+        notes: t.notes ?? null,
+        billingPeriodStart: t.billingPeriodStart?.toISOString() ?? null,
+        billingPeriodEnd: t.billingPeriodEnd?.toISOString() ?? null,
+        createdAt: t.createdAt.toISOString(),
+      }))
+    : [];
 
   const kycVerified = myVerifs.some((v) => v.category === 'IDENTITY' && v.status === 'VERIFIED');
   const bankVerified = myVerifs.some((v) => v.category === 'PAYOUT_BANK' && v.status === 'VERIFIED');
@@ -2028,9 +2240,12 @@ export async function getNairaScoutSnapshot(
     bankSummary: payoutBankRec?.reviewerNotes || (bankVerified ? 'Verified Naira Account' : 'Not submitted'),
     isSeller: Boolean(sellerProfile),
     sellerProfile,
+    sellerRegistrationDraft: (viewerUser.sellerRegistrationDraft as Record<string, unknown> | null) ?? null,
     sellerVerificationStatus: authCtx.seller?.sellerVerificationStatus ?? 'NOT_STARTED',
     verifications: myVerifs,
     teamMembers,
+    pendingTeamInvitations,
+    subscriptionTransactions,
     adminRole: authCtx.adminRole ?? null,
     sellerPlan: sellerProfile ? planEnumToId(sellerProfile.subscriptionPlan) : 'starter',
     activeRestrictions: authCtx.activeRestrictions,
@@ -2280,12 +2495,24 @@ export async function getNairaScoutSnapshot(
     .where(eq(supportCases.userId, viewerUserId))
     .orderBy(desc(supportCases.createdAt));
 
-  const monthStart = new Date();
-  monthStart.setDate(1);
-  monthStart.setHours(0, 0, 0, 0);
-  const monthlyPublicationsUsed = sellerListingRows.filter(
-    (l) => l.publishedAt && l.publishedAt >= monthStart
-  ).length;
+  const lagosMonth = getLagosBillingMonth();
+  let monthlyPublicationsUsed = 0;
+  if (sellerProfile) {
+    const pubEventRows = await db
+      .select({ id: listingPublicationEvents.id })
+      .from(listingPublicationEvents)
+      .where(
+        and(
+          eq(listingPublicationEvents.sellerProfileId, sellerProfile.id),
+          eq(listingPublicationEvents.billingMonth, lagosMonth)
+        )
+      );
+    const legacyMonthStart = new Date(`${lagosMonth}-01T00:00:00+01:00`);
+    const legacyCount = sellerListingRows.filter(
+      (l) => l.publishedAt && l.publishedAt >= legacyMonthStart
+    ).length;
+    monthlyPublicationsUsed = Math.max(pubEventRows.length, legacyCount);
+  }
 
   return {
     authenticated: true,
@@ -2388,6 +2615,35 @@ export async function createOrderFromCheckout(
     const product = listingRows[0];
     if (!product) {
       throw new AuthorizationError('Published product listing not found.', 404, 'LISTING_NOT_FOUND');
+    }
+
+    // NS-SEL-155: Enforce Seller storefront availability (ACTIVE, VERIFIED, and unpaused) on checkout
+    const [sellerRow] = await tx
+      .select()
+      .from(sellerProfiles)
+      .where(eq(sellerProfiles.id, product.sellerProfileId))
+      .limit(1);
+    const [sellerVerif] = await tx
+      .select({ status: verificationRecords.status })
+      .from(verificationRecords)
+      .where(
+        and(
+          eq(verificationRecords.sellerProfileId, product.sellerProfileId),
+          eq(verificationRecords.category, 'SELLER')
+        )
+      )
+      .limit(1);
+    if (
+      !sellerRow ||
+      normalizeSellerStatus(sellerRow.sellerStatus) !== 'ACTIVE' ||
+      sellerRow.isStorePaused ||
+      normalizeVerificationStatus(sellerVerif?.status) !== 'VERIFIED'
+    ) {
+      throw new AuthorizationError(
+        'This Seller storefront is currently paused or inactive for new orders.',
+        409,
+        'SELLER_STORE_UNAVAILABLE'
+      );
     }
 
     const qty = Math.max(1, Math.min(product.stock, Math.floor(input.quantity || 1)));
@@ -3204,11 +3460,325 @@ export async function reportAbuseForActor(
 // SELLER ONBOARDING, DRAFTS, VERIFICATION GATE & TEAM MANAGEMENT
 // ============================================================================
 
-// NS-SEL-001 & NS-VER-001: Seller capability activation & SELLER verification initiation
+// NS-SEL-110..125: Deterministic grace period, scheduled downgrade & expiry reconciliation
+async function reconcileSellerSubscriptionLifecycleTx(
+  tx: NairaScoutDb | DbTransactionClient,
+  seller: typeof sellerProfiles.$inferSelect
+): Promise<typeof sellerProfiles.$inferSelect> {
+  const now = new Date();
+  const currentPlan = seller.subscriptionPlan as SubscriptionPlan;
+  const currentStatus = normalizeSubscriptionStatus(seller.subscriptionStatus);
+
+  const suspendExcessListingsAndSeats = async (targetPlan: SubscriptionPlan, reason: string) => {
+    const targetSpec = SELLER_PLANS[planEnumToId(targetPlan)];
+    const published = await tx
+      .select()
+      .from(productListings)
+      .where(
+        and(
+          eq(productListings.sellerProfileId, seller.id),
+          eq(productListings.status, 'PUBLISHED')
+        )
+      )
+      .orderBy(desc(productListings.publishedAt), desc(productListings.createdAt));
+
+    if (published.length > targetSpec.maxActiveListings) {
+      const retainedPref = Array.isArray(seller.scheduledDowngradeRetainedIds)
+        ? seller.scheduledDowngradeRetainedIds
+        : [];
+      const retainedSet = new Set<string>();
+      for (const id of retainedPref) {
+        if (published.some((l) => l.id === id) && retainedSet.size < targetSpec.maxActiveListings) {
+          retainedSet.add(id);
+        }
+      }
+      for (const l of published) {
+        if (retainedSet.size >= targetSpec.maxActiveListings) break;
+        retainedSet.add(l.id);
+      }
+      const toSuspend = published.filter((l) => !retainedSet.has(l.id)).map((l) => l.id);
+      if (toSuspend.length > 0) {
+        await tx
+          .update(productListings)
+          .set({ status: 'SUSPENDED' })
+          .where(inArray(productListings.id, toSuspend));
+      }
+    }
+
+    if (targetPlan !== 'SPRAWL') {
+      await tx
+        .update(sellerTeamMembers)
+        .set({ status: 'REVOKED', revokedAt: now })
+        .where(
+          and(
+            eq(sellerTeamMembers.sellerProfileId, seller.id),
+            inArray(sellerTeamMembers.status, ['ACTIVE', 'INVITED']),
+            sql`${sellerTeamMembers.role} <> 'BUSINESS_OWNER'`
+          )
+        );
+    }
+
+    await tx.insert(auditLogs).values({
+      actorId: null,
+      affectedUserId: seller.ownerUserId,
+      action: 'SELLER_SUBSCRIPTION_RECONCILED',
+      entityType: 'seller_profiles',
+      entityId: seller.id,
+      previousValue: { subscriptionPlan: currentPlan, subscriptionStatus: currentStatus },
+      newValue: { subscriptionPlan: targetPlan },
+      reason,
+    });
+  };
+
+  if (
+    (currentStatus === 'ACTIVE' || currentStatus === 'CANCELLATION_SCHEDULED') &&
+    seller.subscriptionExpiresAt &&
+    seller.subscriptionExpiresAt.getTime() <= now.getTime()
+  ) {
+    if (seller.scheduledDowngradePlan) {
+      const targetPlan = seller.scheduledDowngradePlan as SubscriptionPlan;
+      const nextPeriodEnd =
+        targetPlan === 'STARTER' ? null : new Date(now.getTime() + 30 * 24 * 60 * 60 * 1000);
+      await suspendExcessListingsAndSeats(
+        targetPlan,
+        `Scheduled downgrade to ${targetPlan} applied at billing period end`
+      );
+      const [updated] = await tx
+        .update(sellerProfiles)
+        .set({
+          subscriptionPlan: targetPlan,
+          subscriptionStatus: 'ACTIVE',
+          subscriptionStartedAt: now,
+          subscriptionExpiresAt: nextPeriodEnd,
+          gracePeriodEndsAt: null,
+          cancelAtPeriodEnd: false,
+          scheduledDowngradePlan: null,
+          scheduledDowngradeRetainedIds: [],
+          updatedAt: now,
+        })
+        .where(eq(sellerProfiles.id, seller.id))
+        .returning();
+
+      await tx.insert(sellerSubscriptionTransactions).values({
+        sellerProfileId: seller.id,
+        actorUserId: seller.ownerUserId,
+        operation: 'DOWNGRADE_APPLIED',
+        fromPlan: currentPlan,
+        toPlan: targetPlan,
+        amountKobo: 0,
+        status: 'COMPLETED',
+        notes: `Scheduled downgrade from ${currentPlan} to ${targetPlan} took effect.`,
+        billingPeriodStart: now,
+        billingPeriodEnd: nextPeriodEnd,
+      });
+      await tx.insert(notifications).values({
+        userId: seller.ownerUserId,
+        category: 'SUBSCRIPTION',
+        title: `Plan Changed to ${SELLER_PLANS[planEnumToId(targetPlan)].name}`,
+        body: `Your scheduled plan change to ${SELLER_PLANS[planEnumToId(targetPlan)].name} is now active.`,
+        actionUrl: '/seller/hub',
+        isRead: false,
+      });
+      return updated ?? seller;
+    }
+
+    if (seller.cancelAtPeriodEnd || currentStatus === 'CANCELLATION_SCHEDULED') {
+      await suspendExcessListingsAndSeats('STARTER', 'Cancelled subscription period ended; downgraded to Starter');
+      const [updated] = await tx
+        .update(sellerProfiles)
+        .set({
+          subscriptionPlan: 'STARTER',
+          subscriptionStatus: 'EXPIRED',
+          subscriptionExpiresAt: null,
+          gracePeriodEndsAt: null,
+          cancelAtPeriodEnd: false,
+          scheduledDowngradePlan: null,
+          scheduledDowngradeRetainedIds: [],
+          updatedAt: now,
+        })
+        .where(eq(sellerProfiles.id, seller.id))
+        .returning();
+
+      await tx.insert(sellerSubscriptionTransactions).values({
+        sellerProfileId: seller.id,
+        actorUserId: seller.ownerUserId,
+        operation: 'GRACE_EXPIRED',
+        fromPlan: currentPlan,
+        toPlan: 'STARTER',
+        amountKobo: 0,
+        status: 'COMPLETED',
+        notes: 'Cancelled paid cycle ended; storefront reverted to Starter.',
+      });
+      return updated ?? seller;
+    }
+
+    if (currentPlan !== 'STARTER') {
+      const graceEnd = new Date(seller.subscriptionExpiresAt.getTime() + 7 * 24 * 60 * 60 * 1000);
+      if (graceEnd.getTime() > now.getTime()) {
+        const [updated] = await tx
+          .update(sellerProfiles)
+          .set({
+            subscriptionStatus: 'GRACE_PERIOD',
+            gracePeriodEndsAt: graceEnd,
+            updatedAt: now,
+          })
+          .where(eq(sellerProfiles.id, seller.id))
+          .returning();
+
+        await tx.insert(notifications).values({
+          userId: seller.ownerUserId,
+          category: 'SUBSCRIPTION',
+          title: 'Subscription Entered 7-Day Grace Period',
+          body: `Your ${SELLER_PLANS[planEnumToId(currentPlan)].name} plan renewal is due. Existing listings remain live until ${graceEnd.toISOString().slice(0, 10)}.`,
+          actionUrl: '/seller/hub',
+          isRead: false,
+        });
+        return updated ?? seller;
+      }
+      // Both expiry and 7-day grace period already elapsed
+      await suspendExcessListingsAndSeats('STARTER', '7-day subscription grace period expired');
+      const [updated] = await tx
+        .update(sellerProfiles)
+        .set({
+          subscriptionPlan: 'STARTER',
+          subscriptionStatus: 'EXPIRED',
+          subscriptionExpiresAt: null,
+          gracePeriodEndsAt: null,
+          cancelAtPeriodEnd: false,
+          scheduledDowngradePlan: null,
+          scheduledDowngradeRetainedIds: [],
+          updatedAt: now,
+        })
+        .where(eq(sellerProfiles.id, seller.id))
+        .returning();
+      return updated ?? seller;
+    }
+  }
+
+  if (
+    currentStatus === 'GRACE_PERIOD' &&
+    seller.gracePeriodEndsAt &&
+    seller.gracePeriodEndsAt.getTime() <= now.getTime()
+  ) {
+    await suspendExcessListingsAndSeats('STARTER', '7-day subscription grace period expired');
+    const [updated] = await tx
+      .update(sellerProfiles)
+      .set({
+        subscriptionPlan: 'STARTER',
+        subscriptionStatus: 'EXPIRED',
+        subscriptionExpiresAt: null,
+        gracePeriodEndsAt: null,
+        cancelAtPeriodEnd: false,
+        scheduledDowngradePlan: null,
+        scheduledDowngradeRetainedIds: [],
+        updatedAt: now,
+      })
+      .where(eq(sellerProfiles.id, seller.id))
+      .returning();
+
+    await tx.insert(sellerSubscriptionTransactions).values({
+      sellerProfileId: seller.id,
+      actorUserId: seller.ownerUserId,
+      operation: 'GRACE_EXPIRED',
+      fromPlan: currentPlan,
+      toPlan: 'STARTER',
+      amountKobo: 0,
+      status: 'COMPLETED',
+      notes: '7-day grace period elapsed without renewal; reverted to Starter.',
+    });
+    await tx.insert(notifications).values({
+      userId: seller.ownerUserId,
+      category: 'SUBSCRIPTION',
+      title: 'Subscription Grace Period Ended',
+      body: 'Your paid plan reverted to Starter. Excess active listings have been suspended and can be reactivated upon renewal or upgrade.',
+      actionUrl: '/seller/hub',
+      isRead: false,
+    });
+    return updated ?? seller;
+  }
+
+  return seller;
+}
+
+// NS-SEL-011: Save and resume partial Seller registration draft across sessions
+export async function saveSellerRegistrationDraft(
+  actorUserId: string,
+  draft: Record<string, unknown> | null
+): Promise<{ savedAt: string | null }> {
+  const db = requireDb();
+  await ensureTablesReady(db);
+  const ctx = await loadDbAuthContext(actorUserId);
+  assertAccountOperational(ctx);
+
+  const now = new Date();
+  const payload = draft ? { ...draft, updatedAt: now.toISOString() } : null;
+  await db
+    .update(users)
+    .set({
+      sellerRegistrationDraft: payload,
+      updatedAt: now,
+    })
+    .where(eq(users.id, actorUserId));
+
+  return { savedAt: payload ? now.toISOString() : null };
+}
+
+function mapSellerProfileRecord(
+  seller: typeof sellerProfiles.$inferSelect
+): SellerProfileRecord {
+  return {
+    id: seller.id,
+    ownerUserId: seller.ownerUserId,
+    sellerType: seller.sellerType,
+    sellerClassification:
+      (seller.sellerClassification as SellerClassification) ||
+      (seller.sellerType === 'BUSINESS' ? 'BUSINESS_NAME' : 'INDIVIDUAL'),
+    legalFirstName: seller.legalFirstName ?? null,
+    legalLastName: seller.legalLastName ?? null,
+    country: seller.country || 'Nigeria',
+    sellerState: seller.sellerState ?? null,
+    authorisedRepName: seller.authorisedRepName ?? null,
+    authorisedRepContact: seller.authorisedRepContact ?? null,
+    sellerName: seller.sellerName,
+    logoUrl: seller.logoUrl ?? null,
+    description: seller.description,
+    businessCategory: seller.businessCategory,
+    businessRegNumber: seller.businessRegNumber,
+    businessAddress: seller.businessAddress,
+    businessContactEmail: seller.businessContactEmail,
+    businessContactPhone: seller.businessContactPhone,
+    isStorePaused: Boolean(seller.isStorePaused),
+    storePausedAt: seller.storePausedAt?.toISOString() ?? null,
+    sellerStatus: normalizeSellerStatus(seller.sellerStatus),
+    sellerLga: seller.sellerLga ?? null,
+    subscriptionPlan: seller.subscriptionPlan as SubscriptionPlan,
+    subscriptionStatus: normalizeSubscriptionStatus(seller.subscriptionStatus),
+    subscriptionStartedAt: seller.subscriptionStartedAt?.toISOString() ?? null,
+    subscriptionExpiresAt: seller.subscriptionExpiresAt?.toISOString() ?? null,
+    gracePeriodEndsAt: seller.gracePeriodEndsAt?.toISOString() ?? null,
+    cancelAtPeriodEnd: Boolean(seller.cancelAtPeriodEnd),
+    scheduledDowngradePlan: (seller.scheduledDowngradePlan as SubscriptionPlan | null) ?? null,
+    scheduledDowngradeRetainedIds: Array.isArray(seller.scheduledDowngradeRetainedIds)
+      ? seller.scheduledDowngradeRetainedIds
+      : [],
+    termsAcceptedAt: seller.termsAcceptedAt.toISOString(),
+    createdAt: seller.createdAt.toISOString(),
+  };
+}
+
+// NS-SEL-001, NS-SEL-010..035 & NS-VER-001: Seller capability activation & classification-aware verification initiation
 export async function activateSellerOnboarding(
   actorUserId: string,
   input: {
-    sellerType: 'INDIVIDUAL' | 'BUSINESS';
+    sellerType?: 'INDIVIDUAL' | 'BUSINESS';
+    sellerClassification?: SellerClassification;
+    legalFirstName?: string;
+    legalLastName?: string;
+    country?: string;
+    sellerState?: string;
+    sellerLga?: string;
+    authorisedRepName?: string;
+    authorisedRepContact?: string;
     sellerName: string;
     logoUrl?: string | null;
     description: string;
@@ -3218,6 +3788,7 @@ export async function activateSellerOnboarding(
     businessContactEmail?: string;
     businessContactPhone?: string;
     planId: SellerPlanId;
+    documentType?: VerificationDocumentType | string;
     evidencePaths: string[];
     termsAccepted: boolean;
   }
@@ -3235,6 +3806,57 @@ export async function activateSellerOnboarding(
     throw new AuthorizationError('Seller capabilities are already activated on this account.', 409, 'SELLER_EXISTS');
   }
 
+  const classification: SellerClassification =
+    input.sellerClassification === 'LLC' ||
+    input.sellerClassification === 'BUSINESS_NAME' ||
+    input.sellerClassification === 'INDIVIDUAL'
+      ? input.sellerClassification
+      : input.sellerType === 'BUSINESS'
+        ? 'BUSINESS_NAME'
+        : 'INDIVIDUAL';
+  const resolvedSellerType: 'INDIVIDUAL' | 'BUSINESS' =
+    classification === 'INDIVIDUAL' ? 'INDIVIDUAL' : 'BUSINESS';
+
+  const sellerNameTrimmed = input.sellerName.trim();
+  const legalFirstName = input.legalFirstName?.trim() || null;
+  const legalLastName = input.legalLastName?.trim() || null;
+  const derivedIndividualName = [legalFirstName, legalLastName].filter(Boolean).join(' ').trim();
+  const resolvedSellerName = sellerNameTrimmed || derivedIndividualName;
+  if (!resolvedSellerName) {
+    throw new AuthorizationError(
+      classification === 'INDIVIDUAL'
+        ? 'Legal first and last name (or store display name) are required.'
+        : 'Registered Business Name is required.',
+      400,
+      'SELLER_NAME_REQUIRED'
+    );
+  }
+  if (classification !== 'INDIVIDUAL' && !input.businessRegNumber?.trim()) {
+    throw new AuthorizationError(
+      classification === 'LLC'
+        ? 'CAC Registration Number (RC) is required for Limited Liability Companies.'
+        : 'CAC Business Name Registration Number (BN) is required for registered businesses.',
+      400,
+      'BUSINESS_REG_NUMBER_REQUIRED'
+    );
+  }
+  if (classification === 'LLC' && !input.authorisedRepName?.trim()) {
+    throw new AuthorizationError(
+      'Authorised Representative name is required for Limited Liability Companies.',
+      400,
+      'AUTHORISED_REP_REQUIRED'
+    );
+  }
+
+  const docType = (input.documentType || (classification === 'INDIVIDUAL' ? 'NIN' : classification === 'LLC' ? 'CAC_INCORPORATION' : 'CAC_BN')).trim();
+  if (docType === 'PAYOUT_BANK') {
+    throw new AuthorizationError(
+      'Bank account details cannot be used to satisfy Seller identity or business verification.',
+      400,
+      'BANK_CANNOT_VERIFY_SELLER'
+    );
+  }
+
   const cleanLogoUrl =
     typeof input.logoUrl === 'string' &&
     (input.logoUrl.startsWith('https://') || input.logoUrl.startsWith('http://'))
@@ -3246,28 +3868,47 @@ export async function activateSellerOnboarding(
       ? input.evidencePaths
       : [`verification-docs/${actorUserId}/seller-kyc-${Date.now()}.pdf`];
   const now = new Date();
+  const slaDueAt = addBusinessDays(now, VERIFICATION_SLA_TARGETS.initialReviewBusinessDays);
+  const enumPlan = planIdToEnum(input.planId);
+  const periodEnd = enumPlan === 'STARTER' ? null : new Date(now.getTime() + 30 * 24 * 60 * 60 * 1000);
 
   return db.transaction(async (tx) => {
     const [seller] = await tx
       .insert(sellerProfiles)
       .values({
         ownerUserId: actorUserId,
-        sellerType: input.sellerType,
-        sellerName: input.sellerName.trim(),
+        sellerType: resolvedSellerType,
+        sellerClassification: classification,
+        legalFirstName,
+        legalLastName,
+        country: input.country?.trim() || 'Nigeria',
+        sellerState: input.sellerState?.trim() || null,
+        sellerLga: input.sellerLga?.trim() || null,
+        authorisedRepName: input.authorisedRepName?.trim() || null,
+        authorisedRepContact: input.authorisedRepContact?.trim() || null,
+        sellerName: resolvedSellerName,
         logoUrl: cleanLogoUrl,
         description: input.description.trim() || null,
         businessCategory: input.businessCategory,
         businessRegNumber:
-          input.sellerType === 'BUSINESS' ? input.businessRegNumber?.trim() || null : null,
+          resolvedSellerType === 'BUSINESS' ? input.businessRegNumber?.trim() || null : null,
         businessAddress: input.businessAddress?.trim() || null,
         businessContactEmail: input.businessContactEmail?.trim() || ctx.email,
         businessContactPhone: input.businessContactPhone?.trim() || null,
+        isStorePaused: false,
         sellerStatus: 'ACTIVATION_PENDING',
-        subscriptionPlan: planIdToEnum(input.planId),
+        subscriptionPlan: enumPlan,
         subscriptionStatus: 'ACTIVE',
+        subscriptionStartedAt: now,
+        subscriptionExpiresAt: periodEnd,
         termsAcceptedAt: now,
       })
       .returning();
+
+    await tx
+      .update(users)
+      .set({ sellerRegistrationDraft: null, updatedAt: now })
+      .where(eq(users.id, actorUserId));
 
     await tx.insert(sellerTeamMembers).values({
       sellerProfileId: seller.id,
@@ -3281,27 +3922,59 @@ export async function activateSellerOnboarding(
       userId: actorUserId,
       sellerProfileId: seller.id,
       category: 'SELLER',
+      classification,
+      documentType: docType,
       status: 'SUBMITTED',
       evidencePaths: cleanPaths,
+      resubmissionCount: 0,
+      automatedStatus: 'PENDING_AUTOMATED_AND_OFFICER_CHECK',
+      slaDueAt,
       submittedAt: now,
     });
 
     await tx.insert(verificationRecords).values({
       userId: actorUserId,
       category: 'IDENTITY',
+      classification,
+      documentType: docType,
       status: 'SUBMITTED',
       evidencePaths: cleanPaths,
+      resubmissionCount: 0,
+      automatedStatus: 'PENDING_AUTOMATED_AND_OFFICER_CHECK',
+      slaDueAt,
       submittedAt: now,
     });
 
-    if (input.sellerType === 'BUSINESS') {
+    if (resolvedSellerType === 'BUSINESS') {
       await tx.insert(verificationRecords).values({
         userId: actorUserId,
         sellerProfileId: seller.id,
         category: 'BUSINESS',
+        classification,
+        documentType: docType,
         status: 'SUBMITTED',
         evidencePaths: cleanPaths,
+        resubmissionCount: 0,
+        automatedStatus: 'PENDING_AUTOMATED_AND_OFFICER_CHECK',
+        slaDueAt,
         submittedAt: now,
+      });
+    }
+
+    if (enumPlan !== 'STARTER') {
+      const planSpec = SELLER_PLANS[input.planId];
+      await tx.insert(sellerSubscriptionTransactions).values({
+        sellerProfileId: seller.id,
+        actorUserId,
+        operation: 'PURCHASE',
+        fromPlan: 'STARTER',
+        toPlan: enumPlan,
+        amountKobo: planSpec.monthlyPriceKobo,
+        paymentProvider: 'INITIAL_SETUP',
+        status: 'COMPLETED',
+        notes: `Initial Seller setup on ${planSpec.name} plan`,
+        billingPeriodStart: now,
+        billingPeriodEnd: periodEnd,
       });
     }
 
@@ -3313,33 +3986,28 @@ export async function activateSellerOnboarding(
       entityId: seller.id,
       newValue: {
         sellerType: seller.sellerType,
+        sellerClassification: classification,
+        documentType: docType,
         sellerStatus: 'ACTIVATION_PENDING',
         subscriptionPlan: seller.subscriptionPlan,
+        slaDueAt: slaDueAt.toISOString(),
       },
     });
 
-    return {
-      id: seller.id,
-      ownerUserId: seller.ownerUserId,
-      sellerType: seller.sellerType,
-      sellerName: seller.sellerName,
-      logoUrl: seller.logoUrl ?? null,
-      description: seller.description,
-      businessCategory: seller.businessCategory,
-      businessRegNumber: seller.businessRegNumber,
-      businessAddress: seller.businessAddress,
-      businessContactEmail: seller.businessContactEmail,
-      businessContactPhone: seller.businessContactPhone,
-      sellerStatus: normalizeSellerStatus(seller.sellerStatus),
-      subscriptionPlan: seller.subscriptionPlan as SubscriptionPlan,
-      subscriptionStatus: normalizeSubscriptionStatus(seller.subscriptionStatus),
-      termsAcceptedAt: seller.termsAcceptedAt.toISOString(),
-      createdAt: seller.createdAt.toISOString(),
-    };
+    await tx.insert(notifications).values({
+      userId: actorUserId,
+      category: 'TRUST',
+      title: 'Seller Application & Verification Received',
+      body: `Your ${SELLER_CLASSIFICATION_DOC_REQUIREMENTS[classification].label} application is queued for review. Initial review target: ${VERIFICATION_SLA_TARGETS.initialReviewBusinessDays} business days.`,
+      actionUrl: '/seller/setup',
+      isRead: false,
+    });
+
+    return mapSellerProfileRecord(seller);
   });
 }
 
-// NS-SEL-002 & NS-SEL-006: Create Seller draft product listing with multi-image and plan-capped video links
+// NS-SEL-002 & NS-SEL-006: Create Seller draft product listing with multi-image (max 6) and plan-capped video links
 export async function createSellerDraftListing(
   actorUserId: string,
   input: {
@@ -3377,7 +4045,7 @@ export async function createSellerDraftListing(
     .from(sellerProfiles)
     .where(eq(sellerProfiles.id, ctx!.seller!.sellerProfileId))
     .limit(1);
-  const seller = sellerRows[0]!;
+  const seller = await reconcileSellerSubscriptionLifecycleTx(db, sellerRows[0]!);
   const ownerScoutRows = await db
     .select()
     .from(scoutProfiles)
@@ -3386,7 +4054,10 @@ export async function createSellerDraftListing(
   const ownerScout = ownerScoutRows[0];
 
   const planSpec = SELLER_PLANS[planEnumToId(seller.subscriptionPlan as SubscriptionPlan)];
-  const planEntitlements = SELLER_PLAN_ENTITLEMENTS[seller.subscriptionPlan as SubscriptionPlan];
+  const planEntitlements = getEffectivePlanEntitlements(
+    seller.subscriptionPlan as SubscriptionPlan,
+    normalizeSubscriptionStatus(seller.subscriptionStatus)
+  );
 
   const rawImageInputs = Array.isArray(input.imageUrls) ? input.imageUrls : [];
   if (rawImageInputs.length > MAX_LISTING_IMAGES) {
@@ -3446,7 +4117,7 @@ export async function createSellerDraftListing(
       sellerScoutId: seller.ownerUserId,
       sellerProfileId: seller.id,
       sellerName: seller.sellerName,
-      sellerCity: ownerScout?.locationState || 'Lagos',
+      sellerCity: seller.sellerState || ownerScout?.locationState || 'Lagos',
       sellerLga: seller.sellerLga ?? ownerScout?.locationLga ?? null,
       status: 'DRAFT',
       imageSeed: seed,
@@ -3493,7 +4164,171 @@ export async function createSellerDraftListing(
   };
 }
 
-// NS-SEL-003 & NS-VER-002: Publish Seller listing (enforces SELLER VERIFIED gate & subscription caps)
+// NS-SEL-074: Edit listing details (price, stock, copy, media) WITHOUT consuming monthly publication quota
+export async function updateSellerListingById(
+  actorUserId: string,
+  listingId: string,
+  patch: {
+    title?: string;
+    category?: string;
+    priceNaira?: number;
+    deliveryFeeNaira?: number;
+    stock?: number;
+    description?: string;
+    imageUrls?: string[];
+    videoLinks?: Array<string | { url: string; platform?: string }>;
+  }
+): Promise<ProductListing> {
+  const db = requireDb();
+  await ensureTablesReady(db);
+
+  const ctx = await loadDbAuthContext(actorUserId);
+  assertCanManageSellerDrafts(ctx);
+
+  const rows = await db
+    .select()
+    .from(productListings)
+    .where(eq(productListings.id, listingId))
+    .limit(1);
+  const existing = rows[0];
+  if (!existing) {
+    throw new AuthorizationError('Listing not found.', 404, 'LISTING_NOT_FOUND');
+  }
+  if (existing.sellerProfileId !== ctx!.seller!.sellerProfileId) {
+    throw new AuthorizationError('You do not own this listing.', 403, 'FORBIDDEN');
+  }
+
+  const sellerRows = await db
+    .select()
+    .from(sellerProfiles)
+    .where(eq(sellerProfiles.id, existing.sellerProfileId))
+    .limit(1);
+  const seller = sellerRows[0]!;
+  const entitlements = getEffectivePlanEntitlements(
+    seller.subscriptionPlan as SubscriptionPlan,
+    normalizeSubscriptionStatus(seller.subscriptionStatus)
+  );
+
+  let nextImages = sanitizeListingImageUrls(existing.imageUrls);
+  if (patch.imageUrls !== undefined) {
+    if (patch.imageUrls.length > MAX_LISTING_IMAGES) {
+      throw new AuthorizationError(
+        `A maximum of ${MAX_LISTING_IMAGES} images can be attached to a listing.`,
+        400,
+        'IMAGE_LIMIT_EXCEEDED'
+      );
+    }
+    const cleaned = sanitizeListingImageUrls(patch.imageUrls);
+    if (cleaned.length > 0) nextImages = cleaned;
+  }
+
+  let nextVideos = sanitizeStoredVideoLinks(existing.videoLinks);
+  if (patch.videoLinks !== undefined) {
+    const rawVideoEntries = patch.videoLinks
+      .map((v) => (typeof v === 'string' ? v.trim() : typeof v?.url === 'string' ? v.url.trim() : ''))
+      .filter(Boolean);
+    if (rawVideoEntries.length > entitlements.maxVideosPerListing) {
+      throw new AuthorizationError(
+        `Your plan allows up to ${entitlements.maxVideosPerListing} video link(s) per listing.`,
+        403,
+        'VIDEO_QUOTA_EXCEEDED'
+      );
+    }
+    const parsedVideos: ListingVideoLink[] = [];
+    for (const rawUrl of rawVideoEntries) {
+      const parsed = parseAndNormalizeVideoLink(rawUrl);
+      if (!parsed) {
+        throw new AuthorizationError(
+          `Invalid video link "${rawUrl}".`,
+          400,
+          'INVALID_VIDEO_URL'
+        );
+      }
+      parsedVideos.push(parsed);
+    }
+    nextVideos = parsedVideos;
+  }
+
+  const nextCategory = patch.category?.trim() || existing.category;
+  if (existing.status === 'PUBLISHED' && nextCategory !== existing.category && entitlements.maxCategories !== 'ALL') {
+    const published = await db
+      .select({ category: productListings.category })
+      .from(productListings)
+      .where(
+        and(
+          eq(productListings.sellerProfileId, existing.sellerProfileId),
+          eq(productListings.status, 'PUBLISHED')
+        )
+      );
+    const distinctCats = new Set(published.map((p) => p.category));
+    if (!distinctCats.has(nextCategory) && distinctCats.size >= entitlements.maxCategories) {
+      throw new AuthorizationError(
+        `Category limit (${entitlements.maxCategories}) reached for your current plan.`,
+        403,
+        'CATEGORY_LIMIT_REACHED'
+      );
+    }
+  }
+
+  const [updated] = await db
+    .update(productListings)
+    .set({
+      title: patch.title?.trim() || existing.title,
+      category: nextCategory,
+      description: patch.description?.trim() || existing.description,
+      priceKobo:
+        typeof patch.priceNaira === 'number' && Number.isFinite(patch.priceNaira)
+          ? Math.round(Math.max(500, patch.priceNaira) * 100)
+          : existing.priceKobo,
+      deliveryFeeKobo:
+        typeof patch.deliveryFeeNaira === 'number' && Number.isFinite(patch.deliveryFeeNaira)
+          ? Math.round(Math.max(0, patch.deliveryFeeNaira) * 100)
+          : existing.deliveryFeeKobo,
+      stock:
+        typeof patch.stock === 'number' && Number.isFinite(patch.stock)
+          ? Math.max(0, Math.round(patch.stock))
+          : existing.stock,
+      imageUrl: nextImages[0] || existing.imageUrl,
+      imageUrls: nextImages,
+      videoLinks: nextVideos,
+    })
+    .where(eq(productListings.id, existing.id))
+    .returning();
+
+  return {
+    id: updated.id,
+    productId: updated.productId,
+    title: updated.title,
+    description: updated.description,
+    category: updated.category,
+    priceKobo: Number(updated.priceKobo),
+    deliveryFeeKobo: Number(updated.deliveryFeeKobo),
+    stock: updated.stock,
+    sellerScoutId: updated.sellerScoutId,
+    sellerProfileId: updated.sellerProfileId,
+    sellerName: updated.sellerName,
+    sellerLogoUrl: seller.logoUrl ?? null,
+    sellerCity: updated.sellerCity,
+    sellerLga: updated.sellerLga ?? null,
+    hasActiveSellerBadge: normalizeSellerStatus(seller.sellerStatus) === 'ACTIVE',
+    isSellerVerified: normalizeVerificationStatus(ctx!.seller!.sellerVerificationStatus) === 'VERIFIED',
+    status: updated.status as ProductListing['status'],
+    imageSeed: updated.imageSeed,
+    imageUrl: updated.imageUrl,
+    imageUrls: sanitizeListingImageUrls(updated.imageUrls),
+    videoLinks: sanitizeStoredVideoLinks(updated.videoLinks),
+    daysRemaining: updated.daysRemaining,
+    specifications: updated.specifications,
+    returnPolicy: updated.returnPolicy,
+    warranty: updated.warranty,
+    impressions: updated.impressions,
+    referralShares: updated.referralShares,
+    createdAt: updated.createdAt.toISOString(),
+    publishedAt: updated.publishedAt ? updated.publishedAt.toISOString() : null,
+  };
+}
+
+// NS-SEL-003, NS-SEL-071 & NS-VER-002: Publish/Republish/Reactivate Seller listing (Africa/Lagos monthly quota)
 export async function publishSellerListingById(
   actorUserId: string,
   listingId: string
@@ -3501,8 +4336,8 @@ export async function publishSellerListingById(
   const db = requireDb();
   await ensureTablesReady(db);
 
-  const ctx = await loadDbAuthContext(actorUserId);
-  const sellerProfileId = ctx?.seller?.sellerProfileId;
+  const initialCtx = await loadDbAuthContext(actorUserId);
+  const sellerProfileId = initialCtx?.seller?.sellerProfileId;
 
   const listingRows = await db
     .select()
@@ -3517,79 +4352,267 @@ export async function publishSellerListingById(
     throw new AuthorizationError('You do not own this listing.', 403, 'FORBIDDEN');
   }
 
-  const sellerListings = await db
+  return db.transaction(async (tx) => {
+    const [sellerRow] = await tx
+      .select()
+      .from(sellerProfiles)
+      .where(eq(sellerProfiles.id, listing.sellerProfileId))
+      .limit(1);
+    if (sellerRow) {
+      await reconcileSellerSubscriptionLifecycleTx(tx, sellerRow);
+    }
+    const ctx = await loadDbAuthContext(actorUserId);
+
+    const sellerListings = await tx
+      .select()
+      .from(productListings)
+      .where(eq(productListings.sellerProfileId, listing.sellerProfileId));
+
+    const lagosMonth = getLagosBillingMonth();
+    const pubEvents = await tx
+      .select({ id: listingPublicationEvents.id })
+      .from(listingPublicationEvents)
+      .where(
+        and(
+          eq(listingPublicationEvents.sellerProfileId, listing.sellerProfileId),
+          eq(listingPublicationEvents.billingMonth, lagosMonth)
+        )
+      );
+    const legacyMonthStart = new Date(`${lagosMonth}-01T00:00:00+01:00`);
+    const legacyCount = sellerListings.filter(
+      (l) => l.publishedAt && l.publishedAt >= legacyMonthStart
+    ).length;
+    const pubsUsed = Math.max(pubEvents.length, legacyCount);
+
+    const activePublished = sellerListings.filter((p) => p.status === 'PUBLISHED');
+    const distinctCats = new Set(activePublished.map((p) => p.category));
+
+    if (listing.status === 'PUBLISHED') {
+      const cleanedImages = sanitizeListingImageUrls(listing.imageUrls);
+      const resolvedImages = cleanedImages.length > 0 ? cleanedImages : listing.imageUrl ? [listing.imageUrl] : [];
+      return {
+        id: listing.id,
+        productId: listing.productId,
+        title: listing.title,
+        description: listing.description,
+        category: listing.category,
+        priceKobo: Number(listing.priceKobo),
+        deliveryFeeKobo: Number(listing.deliveryFeeKobo),
+        stock: listing.stock,
+        sellerScoutId: listing.sellerScoutId,
+        sellerProfileId: listing.sellerProfileId,
+        sellerName: listing.sellerName,
+        sellerLogoUrl: sellerRow?.logoUrl ?? null,
+        sellerCity: listing.sellerCity,
+        sellerLga: listing.sellerLga ?? null,
+        hasActiveSellerBadge: true,
+        isSellerVerified: true,
+        status: 'PUBLISHED',
+        imageSeed: listing.imageSeed,
+        imageUrl: resolvedImages[0] || listing.imageUrl,
+        imageUrls: resolvedImages,
+        videoLinks: sanitizeStoredVideoLinks(listing.videoLinks),
+        daysRemaining: listing.daysRemaining,
+        specifications: listing.specifications,
+        returnPolicy: listing.returnPolicy,
+        warranty: listing.warranty,
+        impressions: listing.impressions,
+        referralShares: listing.referralShares,
+        createdAt: listing.createdAt.toISOString(),
+        publishedAt: listing.publishedAt?.toISOString() ?? null,
+      };
+    }
+
+    assertCanPublishListing(ctx, {
+      currentActiveListings: activePublished.length,
+      publicationsThisMonth: pubsUsed,
+      distinctCategoriesUsed: distinctCats.size,
+      isNewCategory: !distinctCats.has(listing.category),
+    });
+
+    const now = new Date();
+    const isRepublish = Boolean(listing.publishedAt);
+    const planAtPublish = ctx!.seller!.subscriptionPlan;
+    const planDuration = SELLER_PLANS[planEnumToId(planAtPublish)].listingDurationDays;
+
+    const [updated] = await tx
+      .update(productListings)
+      .set({
+        status: 'PUBLISHED',
+        publishedAt: now,
+        daysRemaining: planDuration,
+      })
+      .where(eq(productListings.id, listing.id))
+      .returning();
+
+    await tx.insert(listingPublicationEvents).values({
+      sellerProfileId: listing.sellerProfileId,
+      listingId: listing.id,
+      actorUserId,
+      billingMonth: lagosMonth,
+      eventType: isRepublish ? 'REPUBLISH' : 'FIRST_PUBLISH',
+      planAtPublish,
+    });
+
+    await tx.insert(auditLogs).values({
+      actorId: actorUserId,
+      affectedUserId: listing.sellerScoutId,
+      action: isRepublish ? 'LISTING_REPUBLISHED' : 'LISTING_PUBLISHED',
+      entityType: 'product_listings',
+      entityId: null,
+      previousValue: { status: listing.status },
+      newValue: {
+        listingId: listing.id,
+        status: 'PUBLISHED',
+        billingMonth: lagosMonth,
+        planAtPublish,
+      },
+    });
+
+    const cleanedImages = sanitizeListingImageUrls(updated.imageUrls);
+    const resolvedImages = cleanedImages.length > 0 ? cleanedImages : updated.imageUrl ? [updated.imageUrl] : [];
+
+    return {
+      id: updated.id,
+      productId: updated.productId,
+      title: updated.title,
+      description: updated.description,
+      category: updated.category,
+      priceKobo: Number(updated.priceKobo),
+      deliveryFeeKobo: Number(updated.deliveryFeeKobo),
+      stock: updated.stock,
+      sellerScoutId: updated.sellerScoutId,
+      sellerProfileId: updated.sellerProfileId,
+      sellerName: updated.sellerName,
+      sellerLogoUrl: sellerRow?.logoUrl ?? null,
+      sellerCity: updated.sellerCity,
+      sellerLga: updated.sellerLga ?? null,
+      hasActiveSellerBadge: true,
+      isSellerVerified: true,
+      status: 'PUBLISHED',
+      imageSeed: updated.imageSeed,
+      imageUrl: resolvedImages[0] || updated.imageUrl,
+      imageUrls: resolvedImages,
+      videoLinks: sanitizeStoredVideoLinks(updated.videoLinks),
+      daysRemaining: updated.daysRemaining,
+      specifications: updated.specifications,
+      returnPolicy: updated.returnPolicy,
+      warranty: updated.warranty,
+      impressions: updated.impressions,
+      referralShares: updated.referralShares,
+      createdAt: updated.createdAt.toISOString(),
+      publishedAt: updated.publishedAt ? updated.publishedAt.toISOString() : now.toISOString(),
+    };
+  });
+}
+
+// NS-SEL-073: Early Seller withdrawal of a published listing (never refunds monthly publication allowance)
+export async function withdrawSellerListingById(
+  actorUserId: string,
+  listingId: string
+): Promise<ProductListing> {
+  const db = requireDb();
+  await ensureTablesReady(db);
+
+  const ctx = await loadDbAuthContext(actorUserId);
+  assertCanManageSellerDrafts(ctx);
+
+  const rows = await db
     .select()
     .from(productListings)
-    .where(eq(productListings.sellerProfileId, listing.sellerProfileId));
-
-  const activePublished = sellerListings.filter((p) => p.status === 'PUBLISHED');
-  const distinctCats = new Set(activePublished.map((p) => p.category));
-  const monthStart = new Date();
-  monthStart.setDate(1);
-  monthStart.setHours(0, 0, 0, 0);
-  const pubsUsed = sellerListings.filter(
-    (l) => l.publishedAt && l.publishedAt >= monthStart
-  ).length;
-
-  assertCanPublishListing(ctx, {
-    currentActiveListings: activePublished.length,
-    publicationsThisMonth: pubsUsed,
-    distinctCategoriesUsed: distinctCats.size,
-    isNewCategory: !distinctCats.has(listing.category),
-  });
-
-  if (listing.status !== 'PUBLISHED') {
-    await db
-      .update(productListings)
-      .set({ status: 'PUBLISHED', publishedAt: new Date() })
-      .where(eq(productListings.id, listing.id));
+    .where(eq(productListings.id, listingId))
+    .limit(1);
+  const existing = rows[0];
+  if (!existing) {
+    throw new AuthorizationError('Listing not found.', 404, 'LISTING_NOT_FOUND');
+  }
+  if (existing.sellerProfileId !== ctx!.seller!.sellerProfileId) {
+    throw new AuthorizationError('You do not own this listing.', 403, 'FORBIDDEN');
+  }
+  if (existing.status !== 'PUBLISHED') {
+    throw new AuthorizationError(
+      'Only currently published listings can be withdrawn early.',
+      409,
+      'LISTING_NOT_PUBLISHED'
+    );
   }
 
-  const cleanedImages = sanitizeListingImageUrls(listing.imageUrls);
-  const resolvedImages = cleanedImages.length > 0 ? cleanedImages : listing.imageUrl ? [listing.imageUrl] : [];
-  const sellerRows = await db
-    .select({ logoUrl: sellerProfiles.logoUrl })
+  const [updated] = await db
+    .update(productListings)
+    .set({ status: 'WITHDRAWN', daysRemaining: 0 })
+    .where(eq(productListings.id, existing.id))
+    .returning();
+
+  await db.insert(auditLogs).values({
+    actorId: actorUserId,
+    affectedUserId: existing.sellerScoutId,
+    action: 'LISTING_WITHDRAWN',
+    entityType: 'product_listings',
+    entityId: null,
+    previousValue: { status: 'PUBLISHED' },
+    newValue: { listingId: existing.id, status: 'WITHDRAWN', publicationSlotRestored: false },
+  });
+
+  const [sellerRow] = await db
+    .select({ logoUrl: sellerProfiles.logoUrl, sellerStatus: sellerProfiles.sellerStatus })
     .from(sellerProfiles)
-    .where(eq(sellerProfiles.id, listing.sellerProfileId))
+    .where(eq(sellerProfiles.id, existing.sellerProfileId))
     .limit(1);
 
+  const cleanedImages = sanitizeListingImageUrls(updated.imageUrls);
+  const resolvedImages = cleanedImages.length > 0 ? cleanedImages : updated.imageUrl ? [updated.imageUrl] : [];
+
   return {
-    id: listing.id,
-    productId: listing.productId,
-    title: listing.title,
-    description: listing.description,
-    category: listing.category,
-    priceKobo: Number(listing.priceKobo),
-    deliveryFeeKobo: Number(listing.deliveryFeeKobo),
-    stock: listing.stock,
-    sellerScoutId: listing.sellerScoutId,
-    sellerProfileId: listing.sellerProfileId,
-    sellerName: listing.sellerName,
-    sellerLogoUrl: sellerRows[0]?.logoUrl ?? null,
-    sellerCity: listing.sellerCity,
-    sellerLga: listing.sellerLga ?? null,
-    hasActiveSellerBadge: true,
-    isSellerVerified: true,
-    status: 'PUBLISHED',
-    imageSeed: listing.imageSeed,
-    imageUrl: resolvedImages[0] || listing.imageUrl,
+    id: updated.id,
+    productId: updated.productId,
+    title: updated.title,
+    description: updated.description,
+    category: updated.category,
+    priceKobo: Number(updated.priceKobo),
+    deliveryFeeKobo: Number(updated.deliveryFeeKobo),
+    stock: updated.stock,
+    sellerScoutId: updated.sellerScoutId,
+    sellerProfileId: updated.sellerProfileId,
+    sellerName: updated.sellerName,
+    sellerLogoUrl: sellerRow?.logoUrl ?? null,
+    sellerCity: updated.sellerCity,
+    sellerLga: updated.sellerLga ?? null,
+    hasActiveSellerBadge: normalizeSellerStatus(sellerRow?.sellerStatus) === 'ACTIVE',
+    isSellerVerified: normalizeVerificationStatus(ctx!.seller!.sellerVerificationStatus) === 'VERIFIED',
+    status: 'WITHDRAWN',
+    imageSeed: updated.imageSeed,
+    imageUrl: resolvedImages[0] || updated.imageUrl,
     imageUrls: resolvedImages,
-    videoLinks: sanitizeStoredVideoLinks(listing.videoLinks),
-    daysRemaining: listing.daysRemaining,
-    specifications: listing.specifications,
-    returnPolicy: listing.returnPolicy,
-    warranty: listing.warranty,
-    impressions: listing.impressions,
-    referralShares: listing.referralShares,
-    createdAt: listing.createdAt.toISOString(),
-    publishedAt: listing.publishedAt
-      ? listing.publishedAt.toISOString()
-      : new Date().toISOString(),
+    videoLinks: sanitizeStoredVideoLinks(updated.videoLinks),
+    daysRemaining: updated.daysRemaining,
+    specifications: updated.specifications,
+    returnPolicy: updated.returnPolicy,
+    warranty: updated.warranty,
+    impressions: updated.impressions,
+    referralShares: updated.referralShares,
+    createdAt: updated.createdAt.toISOString(),
+    publishedAt: updated.publishedAt ? updated.publishedAt.toISOString() : null,
   };
 }
 
-export async function upgradeSellerPlanForActor(actorUserId: string, planId: SellerPlanId) {
+// NS-SEL-090..125: Prorated Upgrades, Renewals, Grace Period Recovery, Scheduled Downgrades & Cancellations
+export async function manageSellerSubscriptionForActor(
+  actorUserId: string,
+  input: {
+    operation: 'purchase' | 'renew' | 'upgrade' | 'schedule_downgrade' | 'cancel' | 'reactivate';
+    planId?: SellerPlanId;
+    retainedListingIds?: string[];
+    paymentReference?: string;
+    idempotencyKey?: string;
+  }
+): Promise<{
+  plan: SubscriptionPlan;
+  status: SubscriptionStatus;
+  chargedKobo: number;
+  creditAppliedKobo: number;
+}> {
   const db = requireDb();
+  await ensureTablesReady(db);
 
   const ctx = await loadDbAuthContext(actorUserId);
   assertAccountOperational(ctx);
@@ -3600,36 +4623,320 @@ export async function upgradeSellerPlanForActor(actorUserId: string, planId: Sel
     throw new AuthorizationError('Billing permission required.', 403, 'FORBIDDEN');
   }
 
-  const nextPlan = planIdToEnum(planId);
-  await db.transaction(async (tx) => {
+  return db.transaction(async (tx) => {
     const rows = await tx
       .select()
       .from(sellerProfiles)
       .where(eq(sellerProfiles.id, ctx.seller!.sellerProfileId))
       .limit(1);
-    const seller = rows[0]!;
-    const prevPlan = seller.subscriptionPlan;
-    const prevSubStatus = normalizeSubscriptionStatus(seller.subscriptionStatus);
-    if (prevSubStatus !== 'ACTIVE') {
-      try {
-        transitions.subscription(prevSubStatus, 'ACTIVE');
-      } catch (err) {
-        if (err instanceof InvalidTransitionError) {
-          throw new AuthorizationError(err.message, 409, 'INVALID_STATUS_TRANSITION');
-        }
-        throw err;
+    const seller = await reconcileSellerSubscriptionLifecycleTx(tx, rows[0]!);
+    const currentPlan = seller.subscriptionPlan as SubscriptionPlan;
+    const currentStatus = normalizeSubscriptionStatus(seller.subscriptionStatus);
+    const now = new Date();
+
+    if (input.idempotencyKey?.trim()) {
+      const existingTx = await tx
+        .select()
+        .from(sellerSubscriptionTransactions)
+        .where(
+          and(
+            eq(sellerSubscriptionTransactions.sellerProfileId, seller.id),
+            eq(sellerSubscriptionTransactions.idempotencyKey, input.idempotencyKey.trim())
+          )
+        )
+        .limit(1);
+      if (existingTx[0]) {
+        return {
+          plan: currentPlan,
+          status: currentStatus,
+          chargedKobo: Number(existingTx[0].amountKobo),
+          creditAppliedKobo: Number(existingTx[0].proratedCreditKobo),
+        };
       }
     }
+
+    const paymentRef =
+      input.paymentReference?.trim() ||
+      `SUB-${seller.id.slice(0, 6).toUpperCase()}-${Date.now().toString().slice(-6)}`;
+
+    if (input.operation === 'cancel') {
+      if (currentPlan === 'STARTER') {
+        throw new AuthorizationError('Starter is already free and does not require cancellation.', 400, 'STARTER_NO_CANCEL');
+      }
+      if (currentStatus === 'CANCELLATION_SCHEDULED') {
+        return { plan: currentPlan, status: 'CANCELLATION_SCHEDULED', chargedKobo: 0, creditAppliedKobo: 0 };
+      }
+      transitions.subscription(currentStatus, 'CANCELLATION_SCHEDULED');
+      await tx
+        .update(sellerProfiles)
+        .set({
+          subscriptionStatus: 'CANCELLATION_SCHEDULED',
+          cancelAtPeriodEnd: true,
+          updatedAt: now,
+        })
+        .where(eq(sellerProfiles.id, seller.id));
+      await tx.insert(sellerSubscriptionTransactions).values({
+        sellerProfileId: seller.id,
+        actorUserId,
+        operation: 'CANCEL',
+        fromPlan: currentPlan,
+        toPlan: currentPlan,
+        amountKobo: 0,
+        idempotencyKey: input.idempotencyKey?.trim() || null,
+        status: 'COMPLETED',
+        notes: 'Renewal cancelled; entitlements remain active until billing period end.',
+        billingPeriodEnd: seller.subscriptionExpiresAt,
+      });
+      await tx.insert(auditLogs).values({
+        actorId: actorUserId,
+        affectedUserId: seller.ownerUserId,
+        action: 'SELLER_SUBSCRIPTION_CANCEL_SCHEDULED',
+        entityType: 'seller_profiles',
+        entityId: seller.id,
+        previousValue: { subscriptionPlan: currentPlan, subscriptionStatus: currentStatus },
+        newValue: { subscriptionStatus: 'CANCELLATION_SCHEDULED', cancelAtPeriodEnd: true },
+      });
+      return { plan: currentPlan, status: 'CANCELLATION_SCHEDULED', chargedKobo: 0, creditAppliedKobo: 0 };
+    }
+
+    if (input.operation === 'reactivate') {
+      if (currentStatus !== 'CANCELLATION_SCHEDULED' && !seller.scheduledDowngradePlan) {
+        throw new AuthorizationError('No pending cancellation or scheduled downgrade to reverse.', 409, 'NOTHING_TO_REACTIVATE');
+      }
+      if (currentStatus !== 'ACTIVE') {
+        transitions.subscription(currentStatus, 'ACTIVE');
+      }
+      await tx
+        .update(sellerProfiles)
+        .set({
+          subscriptionStatus: 'ACTIVE',
+          cancelAtPeriodEnd: false,
+          scheduledDowngradePlan: null,
+          scheduledDowngradeRetainedIds: [],
+          updatedAt: now,
+        })
+        .where(eq(sellerProfiles.id, seller.id));
+      await tx.insert(sellerSubscriptionTransactions).values({
+        sellerProfileId: seller.id,
+        actorUserId,
+        operation: 'REACTIVATE',
+        fromPlan: currentPlan,
+        toPlan: currentPlan,
+        amountKobo: 0,
+        idempotencyKey: input.idempotencyKey?.trim() || null,
+        status: 'COMPLETED',
+        notes: 'Seller reversed scheduled cancellation/downgrade.',
+        billingPeriodEnd: seller.subscriptionExpiresAt,
+      });
+      return { plan: currentPlan, status: 'ACTIVE', chargedKobo: 0, creditAppliedKobo: 0 };
+    }
+
+    if (input.operation === 'schedule_downgrade') {
+      if (!input.planId) {
+        throw new AuthorizationError('Target plan is required for downgrade scheduling.', 400, 'PLAN_REQUIRED');
+      }
+      const targetPlan = planIdToEnum(input.planId);
+      if (PLAN_TIER_ORDER[targetPlan] >= PLAN_TIER_ORDER[currentPlan]) {
+        throw new AuthorizationError(
+          'Scheduled downgrade target must be a lower tier than your current plan.',
+          400,
+          'INVALID_DOWNGRADE_TARGET'
+        );
+      }
+      const targetSpec = SELLER_PLANS[input.planId];
+      const requestedRetained = Array.isArray(input.retainedListingIds)
+        ? Array.from(new Set(input.retainedListingIds.map(String)))
+        : [];
+      if (requestedRetained.length > targetSpec.maxActiveListings) {
+        throw new AuthorizationError(
+          `You can retain at most ${targetSpec.maxActiveListings} active listing(s) on the ${targetSpec.name} plan.`,
+          400,
+          'RETAINED_LISTINGS_EXCEED_CAP'
+        );
+      }
+
+      await tx
+        .update(sellerProfiles)
+        .set({
+          scheduledDowngradePlan: targetPlan,
+          scheduledDowngradeRetainedIds: requestedRetained,
+          cancelAtPeriodEnd: targetPlan === 'STARTER',
+          updatedAt: now,
+        })
+        .where(eq(sellerProfiles.id, seller.id));
+
+      await tx.insert(sellerSubscriptionTransactions).values({
+        sellerProfileId: seller.id,
+        actorUserId,
+        operation: 'SCHEDULE_DOWNGRADE',
+        fromPlan: currentPlan,
+        toPlan: targetPlan,
+        amountKobo: 0,
+        idempotencyKey: input.idempotencyKey?.trim() || null,
+        status: 'COMPLETED',
+        notes: `Downgrade to ${targetSpec.name} scheduled for period end (${seller.subscriptionExpiresAt?.toISOString().slice(0, 10) ?? 'next cycle'}).`,
+        billingPeriodEnd: seller.subscriptionExpiresAt,
+      });
+      await tx.insert(auditLogs).values({
+        actorId: actorUserId,
+        affectedUserId: seller.ownerUserId,
+        action: 'SELLER_SUBSCRIPTION_DOWNGRADE_SCHEDULED',
+        entityType: 'seller_profiles',
+        entityId: seller.id,
+        previousValue: { subscriptionPlan: currentPlan },
+        newValue: {
+          scheduledDowngradePlan: targetPlan,
+          retainedListingIds: requestedRetained,
+        },
+      });
+      return { plan: currentPlan, status: currentStatus, chargedKobo: 0, creditAppliedKobo: 0 };
+    }
+
+    if (input.operation === 'renew') {
+      const targetPlan = input.planId ? planIdToEnum(input.planId) : currentPlan;
+      if (targetPlan === 'STARTER') {
+        return { plan: 'STARTER', status: 'ACTIVE', chargedKobo: 0, creditAppliedKobo: 0 };
+      }
+      const targetSpec = SELLER_PLANS[planEnumToId(targetPlan)];
+      if (currentStatus !== 'ACTIVE') {
+        transitions.subscription(currentStatus, 'ACTIVE');
+      }
+      const baseDate =
+        seller.subscriptionExpiresAt && seller.subscriptionExpiresAt.getTime() > now.getTime()
+          ? seller.subscriptionExpiresAt
+          : now;
+      const nextExpiry = new Date(baseDate.getTime() + 30 * 24 * 60 * 60 * 1000);
+      await tx
+        .update(sellerProfiles)
+        .set({
+          subscriptionPlan: targetPlan,
+          subscriptionStatus: 'ACTIVE',
+          subscriptionStartedAt: seller.subscriptionStartedAt ?? now,
+          subscriptionExpiresAt: nextExpiry,
+          gracePeriodEndsAt: null,
+          cancelAtPeriodEnd: false,
+          scheduledDowngradePlan: null,
+          scheduledDowngradeRetainedIds: [],
+          updatedAt: now,
+        })
+        .where(eq(sellerProfiles.id, seller.id));
+
+      await tx.insert(sellerSubscriptionTransactions).values({
+        sellerProfileId: seller.id,
+        actorUserId,
+        operation: 'RENEW',
+        fromPlan: currentPlan,
+        toPlan: targetPlan,
+        amountKobo: targetSpec.monthlyPriceKobo,
+        paymentProvider: 'VERIFIED_CHECKOUT',
+        paymentReference: paymentRef,
+        idempotencyKey: input.idempotencyKey?.trim() || null,
+        status: 'COMPLETED',
+        notes: `Manual renewal of ${targetSpec.name} plan (30 days)`,
+        billingPeriodStart: baseDate,
+        billingPeriodEnd: nextExpiry,
+      });
+      await tx.insert(auditLogs).values({
+        actorId: actorUserId,
+        affectedUserId: seller.ownerUserId,
+        action: 'SELLER_SUBSCRIPTION_RENEWED',
+        entityType: 'seller_profiles',
+        entityId: seller.id,
+        previousValue: { subscriptionPlan: currentPlan, subscriptionStatus: currentStatus },
+        newValue: {
+          subscriptionPlan: targetPlan,
+          subscriptionStatus: 'ACTIVE',
+          amountKobo: targetSpec.monthlyPriceKobo,
+          nextExpiry: nextExpiry.toISOString(),
+        },
+      });
+      return {
+        plan: targetPlan,
+        status: 'ACTIVE',
+        chargedKobo: targetSpec.monthlyPriceKobo,
+        creditAppliedKobo: 0,
+      };
+    }
+
+    // 'purchase' or 'upgrade'
+    if (!input.planId) {
+      throw new AuthorizationError('Target plan is required.', 400, 'PLAN_REQUIRED');
+    }
+    const nextPlan = planIdToEnum(input.planId);
+    const targetSpec = SELLER_PLANS[input.planId];
+    if (PLAN_TIER_ORDER[nextPlan] < PLAN_TIER_ORDER[currentPlan] && currentStatus !== 'EXPIRED') {
+      throw new AuthorizationError(
+        'Lower-tier plan changes take effect at period end via schedule_downgrade.',
+        400,
+        'USE_SCHEDULE_DOWNGRADE'
+      );
+    }
+
+    if (currentStatus !== 'ACTIVE') {
+      transitions.subscription(currentStatus, 'ACTIVE');
+    }
+
+    const proration =
+      currentPlan !== 'STARTER' &&
+      currentPlan !== nextPlan &&
+      seller.subscriptionExpiresAt &&
+      seller.subscriptionExpiresAt.getTime() > now.getTime()
+        ? calculateProratedUpgradeKobo({
+            currentPlan,
+            targetPlan: nextPlan,
+            subscriptionExpiresAt: seller.subscriptionExpiresAt,
+            now,
+          })
+        : {
+            chargeKobo: targetSpec.monthlyPriceKobo,
+            remainingDays: 30,
+            totalDays: 30,
+            creditAppliedKobo: 0,
+          };
+
+    const preservedExpiry =
+      nextPlan === 'STARTER'
+        ? null
+        : currentPlan !== 'STARTER' &&
+            seller.subscriptionExpiresAt &&
+            seller.subscriptionExpiresAt.getTime() > now.getTime()
+          ? seller.subscriptionExpiresAt
+          : new Date(now.getTime() + 30 * 24 * 60 * 60 * 1000);
 
     await tx
       .update(sellerProfiles)
       .set({
         subscriptionPlan: nextPlan,
         subscriptionStatus: 'ACTIVE',
-        subscriptionExpiresAt: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000),
-        updatedAt: new Date(),
+        subscriptionStartedAt: seller.subscriptionStartedAt ?? now,
+        subscriptionExpiresAt: preservedExpiry,
+        gracePeriodEndsAt: null,
+        cancelAtPeriodEnd: false,
+        scheduledDowngradePlan: null,
+        scheduledDowngradeRetainedIds: [],
+        updatedAt: now,
       })
       .where(eq(sellerProfiles.id, seller.id));
+
+    await tx.insert(sellerSubscriptionTransactions).values({
+      sellerProfileId: seller.id,
+      actorUserId,
+      operation: currentPlan === 'STARTER' || currentStatus === 'EXPIRED' ? 'PURCHASE' : 'UPGRADE',
+      fromPlan: currentPlan,
+      toPlan: nextPlan,
+      amountKobo: proration.chargeKobo,
+      proratedCreditKobo: proration.creditAppliedKobo,
+      paymentProvider: 'VERIFIED_CHECKOUT',
+      paymentReference: paymentRef,
+      idempotencyKey: input.idempotencyKey?.trim() || null,
+      status: 'COMPLETED',
+      notes:
+        proration.creditAppliedKobo > 0
+          ? `Prorated upgrade to ${targetSpec.name} (${proration.remainingDays}/${proration.totalDays} days remaining)`
+          : `Subscribed to ${targetSpec.name} plan`,
+      billingPeriodStart: now,
+      billingPeriodEnd: preservedExpiry,
+    });
 
     await tx.insert(auditLogs).values({
       actorId: actorUserId,
@@ -3637,13 +4944,83 @@ export async function upgradeSellerPlanForActor(actorUserId: string, planId: Sel
       action: 'SELLER_SUBSCRIPTION_UPDATED',
       entityType: 'seller_profiles',
       entityId: seller.id,
-      previousValue: { subscriptionPlan: prevPlan, subscriptionStatus: prevSubStatus },
-      newValue: { subscriptionPlan: nextPlan, subscriptionStatus: 'ACTIVE' },
+      previousValue: { subscriptionPlan: currentPlan, subscriptionStatus: currentStatus },
+      newValue: {
+        subscriptionPlan: nextPlan,
+        subscriptionStatus: 'ACTIVE',
+        chargedKobo: proration.chargeKobo,
+        creditAppliedKobo: proration.creditAppliedKobo,
+      },
     });
+
+    return {
+      plan: nextPlan,
+      status: 'ACTIVE',
+      chargedKobo: proration.chargeKobo,
+      creditAppliedKobo: proration.creditAppliedKobo,
+    };
   });
 }
 
-// NS-ACC-014 & NS-SEL-004: Seller team seat management (Business Seller + Sprawl plan, strict max 5 active/invited seats)
+export async function upgradeSellerPlanForActor(actorUserId: string, planId: SellerPlanId) {
+  return manageSellerSubscriptionForActor(actorUserId, {
+    operation: 'upgrade',
+    planId,
+  });
+}
+
+// NS-SEL-155: Store pause / resume (hides listings from feed & blocks checkout while preserving existing orders)
+export async function toggleSellerStorePause(
+  actorUserId: string,
+  paused: boolean
+): Promise<{ isStorePaused: boolean }> {
+  const db = requireDb();
+  await ensureTablesReady(db);
+
+  const ctx = await loadDbAuthContext(actorUserId);
+  assertAccountOperational(ctx);
+  if (!ctx.seller) {
+    throw new AuthorizationError('Seller capabilities are not activated.', 403, 'NOT_A_SELLER');
+  }
+  if (ctx.seller.role !== 'BUSINESS_OWNER' && ctx.seller.role !== 'BUSINESS_ADMIN') {
+    throw new AuthorizationError(
+      'Only the Business Owner or Business Admin can pause or resume the storefront.',
+      403,
+      'FORBIDDEN'
+    );
+  }
+  if (ctx.seller.sellerStatus !== 'ACTIVE') {
+    throw new AuthorizationError(
+      `Storefront cannot be paused or resumed while Seller status is ${ctx.seller.sellerStatus}.`,
+      409,
+      'SELLER_NOT_ACTIVE'
+    );
+  }
+
+  const now = new Date();
+  await db
+    .update(sellerProfiles)
+    .set({
+      isStorePaused: paused,
+      storePausedAt: paused ? now : null,
+      updatedAt: now,
+    })
+    .where(eq(sellerProfiles.id, ctx.seller.sellerProfileId));
+
+  await db.insert(auditLogs).values({
+    actorId: actorUserId,
+    affectedUserId: actorUserId,
+    action: paused ? 'SELLER_STORE_PAUSED' : 'SELLER_STORE_RESUMED',
+    entityType: 'seller_profiles',
+    entityId: ctx.seller.sellerProfileId,
+    previousValue: { isStorePaused: !paused },
+    newValue: { isStorePaused: paused },
+  });
+
+  return { isStorePaused: paused };
+}
+
+// NS-ACC-014 & NS-SEL-004: Seller team seat management (Business Seller + Growth Plus plan, strict max 5 active/invited seats, invite acceptance & permission updates)
 export async function manageSellerTeamForActor(
   actorUserId: string,
   input:
@@ -3654,8 +5031,92 @@ export async function manageSellerTeamForActor(
         permissions?: Partial<SellerTeamPermissions>;
       }
     | { operation: 'revoke'; memberId: string }
+    | { operation: 'accept_invite' | 'decline_invite'; memberId: string }
+    | {
+        operation: 'update_permissions';
+        memberId: string;
+        role?: SellerTeamRole;
+        permissions?: Partial<SellerTeamPermissions>;
+      }
 ) {
   const db = requireDb();
+  await ensureTablesReady(db);
+
+  if (input.operation === 'accept_invite' || input.operation === 'decline_invite') {
+    const ctx = await loadDbAuthContext(actorUserId);
+    assertAccountOperational(ctx);
+    if (!isUuid(input.memberId)) {
+      throw new AuthorizationError('Team invitation not found.', 404, 'INVITE_NOT_FOUND');
+    }
+
+    const rows = await db
+      .select()
+      .from(sellerTeamMembers)
+      .where(
+        and(
+          eq(sellerTeamMembers.id, input.memberId),
+          eq(sellerTeamMembers.userId, actorUserId),
+          eq(sellerTeamMembers.status, 'INVITED')
+        )
+      )
+      .limit(1);
+    const invite = rows[0];
+    if (!invite) {
+      throw new AuthorizationError('Pending team invitation not found.', 404, 'INVITE_NOT_FOUND');
+    }
+
+    const now = new Date();
+    if (input.operation === 'decline_invite') {
+      await db
+        .update(sellerTeamMembers)
+        .set({ status: 'REVOKED', revokedAt: now })
+        .where(eq(sellerTeamMembers.id, invite.id));
+      await db.insert(auditLogs).values({
+        actorId: actorUserId,
+        affectedUserId: actorUserId,
+        action: 'SELLER_TEAM_INVITE_DECLINED',
+        entityType: 'seller_team_members',
+        entityId: invite.id,
+      });
+      return;
+    }
+
+    const [sellerRow] = await db
+      .select()
+      .from(sellerProfiles)
+      .where(eq(sellerProfiles.id, invite.sellerProfileId))
+      .limit(1);
+    if (!sellerRow) {
+      throw new AuthorizationError('Seller storefront no longer exists.', 404, 'SELLER_NOT_FOUND');
+    }
+    const reconciledSeller = await reconcileSellerSubscriptionLifecycleTx(db, sellerRow);
+    const ent = getEffectivePlanEntitlements(
+      reconciledSeller.subscriptionPlan as SubscriptionPlan,
+      normalizeSubscriptionStatus(reconciledSeller.subscriptionStatus)
+    );
+    if (!ent.teamAccountsAllowed) {
+      throw new AuthorizationError(
+        'This Seller no longer holds an active Growth Plus plan for team seats.',
+        403,
+        'SPRAWL_PLAN_REQUIRED'
+      );
+    }
+
+    await db
+      .update(sellerTeamMembers)
+      .set({ status: 'ACTIVE' })
+      .where(eq(sellerTeamMembers.id, invite.id));
+
+    await db.insert(auditLogs).values({
+      actorId: actorUserId,
+      affectedUserId: actorUserId,
+      action: 'SELLER_TEAM_INVITE_ACCEPTED',
+      entityType: 'seller_team_members',
+      entityId: invite.id,
+      newValue: { sellerProfileId: invite.sellerProfileId, role: invite.role },
+    });
+    return;
+  }
 
   const ctx = await loadDbAuthContext(actorUserId);
   assertCanManageSellerTeam(ctx, { operation: input.operation });
@@ -3701,6 +5162,61 @@ export async function manageSellerTeamForActor(
     return;
   }
 
+  if (input.operation === 'update_permissions') {
+    if (!isUuid(input.memberId)) {
+      throw new AuthorizationError('Team member not found.', 404, 'MEMBER_NOT_FOUND');
+    }
+    const rows = await db
+      .select()
+      .from(sellerTeamMembers)
+      .where(
+        and(
+          eq(sellerTeamMembers.id, input.memberId),
+          eq(sellerTeamMembers.sellerProfileId, sellerId)
+        )
+      )
+      .limit(1);
+    const target = rows[0];
+    if (!target || target.status === 'REVOKED') {
+      throw new AuthorizationError('Active or invited team member not found.', 404, 'MEMBER_NOT_FOUND');
+    }
+    if (target.role === 'BUSINESS_OWNER') {
+      throw new AuthorizationError('Cannot alter Business Owner permissions.', 403, 'OWNER_IMMUTABLE');
+    }
+    const nextRole = input.role ? normalizeTeamRole(input.role) : normalizeTeamRole(target.role);
+    if (nextRole === 'BUSINESS_OWNER') {
+      throw new AuthorizationError('Business ownership cannot be assigned through team edits.', 403, 'OWNER_TRANSFER_RESTRICTED');
+    }
+    const defaults = SELLER_TEAM_ROLE_PERMISSIONS[nextRole];
+    const nextPerms: SellerTeamPermissions = {
+      canManageListings: input.permissions?.canManageListings ?? (input.role ? defaults.canManageListings : target.permissions.canManageListings),
+      canManageOrders: input.permissions?.canManageOrders ?? (input.role ? defaults.canManageOrders : target.permissions.canManageOrders),
+      canViewAnalytics: input.permissions?.canViewAnalytics ?? (input.role ? defaults.canViewAnalytics : target.permissions.canViewAnalytics),
+      canManageBilling: false,
+      canManageTeam: input.permissions?.canManageTeam ?? (input.role ? defaults.canManageTeam : target.permissions.canManageTeam),
+    };
+
+    await db
+      .update(sellerTeamMembers)
+      .set({ role: nextRole, permissions: nextPerms })
+      .where(eq(sellerTeamMembers.id, target.id));
+
+    await db.insert(auditLogs).values({
+      actorId: actorUserId,
+      affectedUserId: target.userId,
+      action: 'SELLER_TEAM_PERMISSIONS_UPDATED',
+      entityType: 'seller_team_members',
+      entityId: target.id,
+      previousValue: { role: target.role, permissions: target.permissions },
+      newValue: { role: nextRole, permissions: nextPerms },
+    });
+    return;
+  }
+
+  if (input.operation !== 'invite') {
+    return;
+  }
+
   const normalizedRole = normalizeTeamRole(input.role);
   if (normalizedRole === 'BUSINESS_OWNER') {
     throw new AuthorizationError(
@@ -3710,7 +5226,7 @@ export async function manageSellerTeamForActor(
     );
   }
 
-  // NS-ACC-014: Enforce Sprawl Plan Max 5 Team Seats (ACTIVE or INVITED members excluding primary owner)
+  // NS-ACC-014: Enforce Growth Plus Plan Max 5 Team Seats (ACTIVE or INVITED members excluding primary owner)
   const currentMembers = await db
     .select()
     .from(sellerTeamMembers)
@@ -3762,14 +5278,7 @@ export async function manageSellerTeamForActor(
     canManageListings: input.permissions?.canManageListings ?? defaultPerms.canManageListings,
     canManageOrders: input.permissions?.canManageOrders ?? defaultPerms.canManageOrders,
     canViewAnalytics: input.permissions?.canViewAnalytics ?? defaultPerms.canViewAnalytics,
-    canManageBilling:
-      normalizedRole === 'BUSINESS_ADMIN' ||
-      normalizedRole === 'FINANCE_MANAGER' ||
-      normalizedRole === 'PRODUCT_MANAGER' ||
-      normalizedRole === 'ORDER_MANAGER' ||
-      normalizedRole === 'ANALYST_VIEWER'
-        ? false
-        : (input.permissions?.canManageBilling ?? defaultPerms.canManageBilling),
+    canManageBilling: false,
     canManageTeam: input.permissions?.canManageTeam ?? defaultPerms.canManageTeam,
   };
 
@@ -3780,20 +5289,30 @@ export async function manageSellerTeamForActor(
       userId: memberUser.id,
       role: normalizedRole,
       permissions: mergedPerms,
-      status: 'ACTIVE',
+      status: 'INVITED',
       invitedBy: actorUserId,
     })
     .returning();
 
+  await db.insert(notifications).values({
+    userId: memberUser.id,
+    category: 'SELLER_TEAM',
+    title: 'Seller Team Seat Invitation',
+    body: `You were invited as ${normalizedRole.replace(/_/g, ' ')} on a Growth Plus Seller storefront. Accept or decline from Seller Hub.`,
+    actionUrl: '/seller/hub',
+    isRead: false,
+  });
+
   await db.insert(auditLogs).values({
     actorId: actorUserId,
     affectedUserId: memberUser.id,
-    action: 'SELLER_TEAM_MEMBER_ADDED',
+    action: 'SELLER_TEAM_MEMBER_INVITED',
     entityType: 'seller_team_members',
     entityId: created.id,
     newValue: {
       role: normalizedRole,
       permissions: mergedPerms,
+      status: 'INVITED',
       seatsUsed: activeOrInvitedSeats + 1,
       seatCap: SPRAWL_MAX_TEAM_SEATS,
     },
@@ -4068,15 +5587,19 @@ export async function updateSellerLogoForActor(
   });
 }
 
+// NS-SEL-025..045: Verification submission with document-type checks, max 3 resubmissions & SLA due date
 export async function submitVerificationEvidence(
   actorUserId: string,
   input: {
     category: VerificationCategory;
+    documentType?: VerificationDocumentType | string;
+    classification?: SellerClassification;
     evidencePaths: string[];
     bankSummary?: string;
   }
 ): Promise<VerificationRecord> {
   const db = requireDb();
+  await ensureTablesReady(db);
 
   const ctx = await loadDbAuthContext(actorUserId);
   assertAccountOperational(ctx);
@@ -4086,6 +5609,12 @@ export async function submitVerificationEvidence(
     assertWithdrawalNotInCooldown(ctx);
     // NS-AUT-005: Require fresh reauthentication within 10 minutes before adding/editing payout bank destination
     assertRecentReauthentication(ctx);
+  } else if (input.documentType === 'PAYOUT_BANK') {
+    throw new AuthorizationError(
+      'Bank account details cannot be used to satisfy KYC, Identity, Business, or Seller verification.',
+      400,
+      'BANK_CANNOT_VERIFY_IDENTITY'
+    );
   }
 
   const sellerId =
@@ -4093,11 +5622,30 @@ export async function submitVerificationEvidence(
       ? ctx.seller?.sellerProfileId ?? null
       : null;
 
+  const classification: SellerClassification =
+    input.classification ??
+    ctx.seller?.sellerClassification ??
+    (ctx.seller?.sellerType === 'BUSINESS' ? 'BUSINESS_NAME' : 'INDIVIDUAL');
+
+  const resolvedDocType =
+    input.documentType?.trim() ||
+    (input.category === 'PAYOUT_BANK'
+      ? 'PAYOUT_BANK'
+      : classification === 'LLC'
+        ? 'CAC_INCORPORATION'
+        : classification === 'BUSINESS_NAME'
+          ? 'CAC_BN'
+          : 'NIN');
+
   const cleanPaths =
     input.evidencePaths.length > 0
       ? input.evidencePaths
       : [`verification-docs/${actorUserId}/${input.category.toLowerCase()}-${Date.now()}.pdf`];
   const now = new Date();
+  const slaDueAt = addBusinessDays(
+    now,
+    VERIFICATION_SLA_TARGETS.initialReviewBusinessDays
+  );
 
   const existing = await db
     .select()
@@ -4112,6 +5660,23 @@ export async function submitVerificationEvidence(
 
   if (existing[0]) {
     const prevNormalized = normalizeVerificationStatus(existing[0].status);
+    const isResubmission =
+      prevNormalized === 'REJECTED' ||
+      prevNormalized === 'ACTION_REQUIRED' ||
+      prevNormalized === 'EXPIRED' ||
+      prevNormalized === 'REVOKED';
+
+    if (
+      isResubmission &&
+      Number(existing[0].resubmissionCount ?? 0) >= VERIFICATION_SLA_TARGETS.maxResubmissionsPerApplication
+    ) {
+      throw new AuthorizationError(
+        `Maximum verification resubmissions (${VERIFICATION_SLA_TARGETS.maxResubmissionsPerApplication}) reached. Submit an independent appeal or contact Support.`,
+        409,
+        'MAX_RESUBMISSIONS_REACHED'
+      );
+    }
+
     if (prevNormalized !== 'SUBMITTED') {
       try {
         transitions.verification(prevNormalized, 'SUBMITTED');
@@ -4123,11 +5688,21 @@ export async function submitVerificationEvidence(
       }
     }
 
+    const nextResubCount = isResubmission
+      ? Number(existing[0].resubmissionCount ?? 0) + 1
+      : Number(existing[0].resubmissionCount ?? 0);
+
     const [updated] = await db
       .update(verificationRecords)
       .set({
+        classification,
+        documentType: resolvedDocType,
         status: 'SUBMITTED',
         evidencePaths: cleanPaths,
+        resubmissionCount: nextResubCount,
+        rejectionCategory: null,
+        automatedStatus: 'PENDING_AUTOMATED_AND_OFFICER_CHECK',
+        slaDueAt: addBusinessDays(now, VERIFICATION_SLA_TARGETS.followUpReviewBusinessDays),
         submittedAt: now,
         reviewerNotes:
           input.category === 'PAYOUT_BANK' && input.bankSummary?.trim()
@@ -4143,8 +5718,14 @@ export async function submitVerificationEvidence(
       userId: updated.userId,
       sellerProfileId: updated.sellerProfileId,
       category: updated.category as VerificationCategory,
+      classification: (updated.classification as SellerClassification) || 'INDIVIDUAL',
+      documentType: updated.documentType ?? null,
       status: normalizeVerificationStatus(updated.status),
       evidencePaths: updated.evidencePaths,
+      resubmissionCount: Number(updated.resubmissionCount ?? 0),
+      rejectionCategory: updated.rejectionCategory ?? null,
+      escalatedAt: updated.escalatedAt?.toISOString() ?? null,
+      slaDueAt: updated.slaDueAt?.toISOString() ?? null,
       reviewerNotes: updated.reviewerNotes,
       reviewedBy: updated.reviewedBy,
       submittedAt: updated.submittedAt?.toISOString() ?? null,
@@ -4158,8 +5739,13 @@ export async function submitVerificationEvidence(
       userId: actorUserId,
       sellerProfileId: sellerId,
       category: input.category,
+      classification,
+      documentType: resolvedDocType,
       status: 'SUBMITTED',
       evidencePaths: cleanPaths,
+      resubmissionCount: 0,
+      automatedStatus: 'PENDING_AUTOMATED_AND_OFFICER_CHECK',
+      slaDueAt,
       reviewerNotes:
         input.category === 'PAYOUT_BANK' && input.bankSummary?.trim()
           ? input.bankSummary.trim()
@@ -4173,8 +5759,14 @@ export async function submitVerificationEvidence(
     userId: created.userId,
     sellerProfileId: created.sellerProfileId,
     category: created.category as VerificationCategory,
+    classification: (created.classification as SellerClassification) || 'INDIVIDUAL',
+    documentType: created.documentType ?? null,
     status: normalizeVerificationStatus(created.status),
     evidencePaths: created.evidencePaths,
+    resubmissionCount: Number(created.resubmissionCount ?? 0),
+    rejectionCategory: created.rejectionCategory ?? null,
+    escalatedAt: created.escalatedAt?.toISOString() ?? null,
+    slaDueAt: created.slaDueAt?.toISOString() ?? null,
     reviewerNotes: created.reviewerNotes,
     reviewedBy: created.reviewedBy,
     submittedAt: created.submittedAt?.toISOString() ?? null,
@@ -4447,10 +6039,48 @@ export async function submitGovernanceAppealForActor(
       .from(verificationRecords)
       .where(eq(verificationRecords.id, input.targetRecordId))
       .limit(1);
-    if (!vRows[0] || vRows[0].userId !== actorUserId) {
+    const vRec = vRows[0];
+    if (!vRec || vRec.userId !== actorUserId) {
       throw new AuthorizationError('Verification record not found for your account.', 404, 'NOT_FOUND');
     }
-    originalReviewerId = vRows[0].reviewedBy;
+    const vStatus = normalizeVerificationStatus(vRec.status);
+    if (vStatus !== 'REJECTED' && vStatus !== 'REVOKED') {
+      throw new AuthorizationError(
+        'Formal verification appeals are available after a REJECTED or REVOKED decision.',
+        409,
+        'APPEAL_NOT_ELIGIBLE'
+      );
+    }
+    if (vRec.reviewedAt) {
+      const appealDeadlineMs =
+        vRec.reviewedAt.getTime() + VERIFICATION_SLA_TARGETS.appealWindowDays * 24 * 60 * 60 * 1000;
+      if (Date.now() > appealDeadlineMs) {
+        throw new AuthorizationError(
+          `The ${VERIFICATION_SLA_TARGETS.appealWindowDays}-day verification appeal window has elapsed.`,
+          409,
+          'APPEAL_WINDOW_EXPIRED'
+        );
+      }
+    }
+    const priorAppeals = await db
+      .select({ id: governanceAppeals.id, createdAt: governanceAppeals.createdAt })
+      .from(governanceAppeals)
+      .where(
+        and(
+          eq(governanceAppeals.appellantUserId, actorUserId),
+          eq(governanceAppeals.targetType, 'VERIFICATION'),
+          eq(governanceAppeals.targetRecordId, input.targetRecordId)
+        )
+      );
+    const decisionCutoff = vRec.reviewedAt?.getTime() ?? 0;
+    if (priorAppeals.some((a) => a.createdAt.getTime() >= decisionCutoff)) {
+      throw new AuthorizationError(
+        'You have already filed the maximum 1 formal appeal for this verification decision.',
+        409,
+        'APPEAL_ALREADY_FILED'
+      );
+    }
+    originalReviewerId = vRec.reviewedBy;
   } else if (input.targetType === 'RESTRICTION') {
     const rRows = await db
       .select()
@@ -4576,8 +6206,14 @@ export async function getAdminConsoleSnapshot(actorUserId: string) {
       userId: v.userId,
       sellerProfileId: v.sellerProfileId,
       category: v.category as VerificationCategory,
+      classification: (v.classification as SellerClassification) || 'INDIVIDUAL',
+      documentType: v.documentType ?? null,
       status: normalizeVerificationStatus(v.status),
       evidencePaths: v.evidencePaths,
+      resubmissionCount: Number(v.resubmissionCount ?? 0),
+      rejectionCategory: v.rejectionCategory ?? null,
+      escalatedAt: v.escalatedAt?.toISOString() ?? null,
+      slaDueAt: v.slaDueAt?.toISOString() ?? null,
       reviewerNotes: v.reviewerNotes,
       reviewedBy: v.reviewedBy,
       submittedAt: v.submittedAt?.toISOString() ?? null,
@@ -4588,6 +6224,7 @@ export async function getAdminConsoleSnapshot(actorUserId: string) {
       email: userMap.get(v.userId)?.email || '',
       sellerName: seller?.sellerName || null,
       sellerType: seller?.sellerType || null,
+      sellerClassification: seller?.sellerClassification || null,
       sellerStatus: seller ? normalizeSellerStatus(seller.sellerStatus) : null,
       sellerOwnerUserId: seller?.ownerUserId ?? v.userId,
     };
@@ -4608,9 +6245,14 @@ export async function getAdminConsoleSnapshot(actorUserId: string) {
       closedAt: u.closedAt?.toISOString() ?? null,
       sellerProfileId: seller?.id || null,
       sellerName: seller?.sellerName || null,
+      sellerClassification: seller?.sellerClassification || null,
+      isStorePaused: Boolean(seller?.isStorePaused),
       sellerStatus: seller ? normalizeSellerStatus(seller.sellerStatus) : null,
       subscriptionPlan: seller?.subscriptionPlan || null,
       subscriptionStatus: seller ? normalizeSubscriptionStatus(seller.subscriptionStatus) : null,
+      gracePeriodEndsAt: seller?.gracePeriodEndsAt?.toISOString() ?? null,
+      cancelAtPeriodEnd: Boolean(seller?.cancelAtPeriodEnd),
+      scheduledDowngradePlan: seller?.scheduledDowngradePlan || null,
       adminRole: adminMap.get(u.id) ?? null,
       hasPermanentAncestry: ancestrySet.has(u.id),
       ledgerEntriesCount: ledgerCount,
@@ -4741,13 +6383,15 @@ export async function getAdminConsoleSnapshot(actorUserId: string) {
   };
 }
 
-// NS-VER-003 & NS-GOV-001: Verification officer review with separation-of-duties and immutable audit trail
+// NS-VER-003, NS-SEL-040..046 & NS-GOV-001: Verification officer review with SLA escalation, rejection taxonomy, revocation & audit trail
 export async function adminReviewVerification(
   actorUserId: string,
   input: {
     verificationId: string;
-    decision: 'UNDER_REVIEW' | 'VERIFIED' | 'REJECTED' | 'ACTION_REQUIRED' | 'APPROVED';
+    decision: 'UNDER_REVIEW' | 'VERIFIED' | 'REJECTED' | 'ACTION_REQUIRED' | 'REVOKED' | 'APPROVED';
     reviewerNotes: string;
+    rejectionCategory?: 'CORRECTABLE' | 'PROHIBITED_INELIGIBLE' | null;
+    escalate?: boolean;
   }
 ) {
   const db = requireDb();
@@ -4760,7 +6404,8 @@ export async function adminReviewVerification(
     canonicalDecision !== 'UNDER_REVIEW' &&
     canonicalDecision !== 'VERIFIED' &&
     canonicalDecision !== 'REJECTED' &&
-    canonicalDecision !== 'ACTION_REQUIRED'
+    canonicalDecision !== 'ACTION_REQUIRED' &&
+    canonicalDecision !== 'REVOKED'
   ) {
     throw new AuthorizationError('Unsupported verification decision.', 400, 'INVALID_DECISION');
   }
@@ -4806,7 +6451,7 @@ export async function adminReviewVerification(
       if (prevStatus === 'SUBMITTED' && canonicalDecision !== 'UNDER_REVIEW') {
         transitions.verification('SUBMITTED', 'UNDER_REVIEW');
         transitions.verification('UNDER_REVIEW', canonicalDecision);
-      } else {
+      } else if (prevStatus !== canonicalDecision) {
         transitions.verification(prevStatus, canonicalDecision);
       }
     } catch (err) {
@@ -4819,12 +6464,31 @@ export async function adminReviewVerification(
     const now = new Date();
     const notes =
       input.reviewerNotes.trim() ||
-      (canonicalDecision === 'UNDER_REVIEW' ? 'Claimed for Verification Officer review' : '');
+      (input.escalate
+        ? 'Escalated for senior verification review (5 business days SLA)'
+        : canonicalDecision === 'UNDER_REVIEW'
+          ? 'Claimed for Verification Officer review'
+          : '');
+
+    const rejectionCategory =
+      canonicalDecision === 'REJECTED' || canonicalDecision === 'ACTION_REQUIRED'
+        ? input.rejectionCategory || 'CORRECTABLE'
+        : null;
+
+    const escalatedAt = input.escalate ? now : verif.escalatedAt;
+    const slaDueAt = input.escalate
+      ? addBusinessDays(now, VERIFICATION_SLA_TARGETS.escalatedReviewBusinessDays)
+      : canonicalDecision === 'UNDER_REVIEW'
+        ? verif.slaDueAt ?? addBusinessDays(now, VERIFICATION_SLA_TARGETS.initialReviewBusinessDays)
+        : null;
 
     const [updated] = await tx
       .update(verificationRecords)
       .set({
         status: canonicalDecision,
+        rejectionCategory,
+        escalatedAt,
+        slaDueAt,
         reviewerNotes: notes,
         reviewedBy: actorUserId,
         reviewedAt: now,
@@ -4835,7 +6499,7 @@ export async function adminReviewVerification(
 
     if (verif.category === 'SELLER' && sellerRow && canonicalDecision === 'VERIFIED') {
       const prevSellerStatus = normalizeSellerStatus(sellerRow.sellerStatus);
-      if (prevSellerStatus === 'ACTIVATION_PENDING') {
+      if (prevSellerStatus === 'ACTIVATION_PENDING' || prevSellerStatus === 'RESTRICTED') {
         transitions.seller(prevSellerStatus, 'ACTIVE');
         await tx
           .update(sellerProfiles)
@@ -4844,21 +6508,47 @@ export async function adminReviewVerification(
       }
     }
 
+    if (verif.category === 'SELLER' && sellerRow && canonicalDecision === 'REVOKED') {
+      const prevSellerStatus = normalizeSellerStatus(sellerRow.sellerStatus);
+      if (prevSellerStatus === 'ACTIVE' || prevSellerStatus === 'ACTIVATION_PENDING') {
+        await tx
+          .update(sellerProfiles)
+          .set({ sellerStatus: 'RESTRICTED', updatedAt: now })
+          .where(eq(sellerProfiles.id, sellerRow.id));
+      }
+      await tx
+        .update(productListings)
+        .set({ status: 'SUSPENDED' })
+        .where(
+          and(
+            eq(productListings.sellerProfileId, sellerRow.id),
+            eq(productListings.status, 'PUBLISHED')
+          )
+        );
+    }
+
     await tx.insert(auditLogs).values({
       actorId: actorUserId,
       affectedUserId: verif.userId,
-      action: `VERIFICATION_${canonicalDecision}`,
+      action: input.escalate ? 'VERIFICATION_ESCALATED' : `VERIFICATION_${canonicalDecision}`,
       entityType: 'verification_records',
       entityId: verif.id,
       previousValue: { status: prevStatus, category: verif.category },
-      newValue: { status: canonicalDecision, category: verif.category },
+      newValue: {
+        status: canonicalDecision,
+        category: verif.category,
+        rejectionCategory,
+        escalated: Boolean(input.escalate),
+      },
       reason: notes,
     });
 
     await tx.insert(notifications).values({
       userId: verif.userId,
       category: 'TRUST',
-      title: `${verif.category} verification ${canonicalDecision}`,
+      title: input.escalate
+        ? `${verif.category} verification escalated`
+        : `${verif.category} verification ${canonicalDecision}`,
       body: notes,
       actionUrl: '/settings',
       isRead: false,
@@ -6161,19 +7851,29 @@ export async function searchGlobalDirectory(
       .map((v) => v.sellerProfileId as string)
   );
 
-  const products: GlobalSearchProductHit[] = matchedProducts.map((p) => {
-    const seller = sellerById.get(p.sellerProfileId);
-    return {
-      id: p.id,
-      title: p.title,
-      category: p.category,
-      priceKobo: Number(p.priceKobo),
-      imageUrl: p.imageUrl,
-      sellerName: p.sellerName,
-      sellerCity: p.sellerCity,
-      sellerLogoUrl: seller?.logoUrl ?? null,
-    };
-  });
+  const products: GlobalSearchProductHit[] = matchedProducts
+    .filter((p) => {
+      const seller = sellerById.get(p.sellerProfileId);
+      return Boolean(
+        seller &&
+          normalizeSellerStatus(seller.sellerStatus) === 'ACTIVE' &&
+          !seller.isStorePaused &&
+          verifiedSellerIds.has(seller.id)
+      );
+    })
+    .map((p) => {
+      const seller = sellerById.get(p.sellerProfileId);
+      return {
+        id: p.id,
+        title: p.title,
+        category: p.category,
+        priceKobo: Number(p.priceKobo),
+        imageUrl: p.imageUrl,
+        sellerName: p.sellerName,
+        sellerCity: p.sellerCity,
+        sellerLogoUrl: seller?.logoUrl ?? null,
+      };
+    });
 
   const qLower = query.toLowerCase();
   const people: GlobalSearchPersonHit[] = allScoutsRows
@@ -7650,6 +9350,7 @@ export async function getPublicSellerProfile(sellerProfileId: string): Promise<{
   const sellerVerif = verifRows[0];
   const isVerified = normalizeVerificationStatus(sellerVerif?.status) === 'VERIFIED';
   const hasActiveSellerBadge = sellerStatus === 'ACTIVE';
+  const storefrontLive = hasActiveSellerBadge && isVerified && !sellerRow.isStorePaused;
 
   const unitsSoldByListingId = new Map<string, number>();
   let totalUnitsSold = 0;
@@ -7669,7 +9370,8 @@ export async function getPublicSellerProfile(sellerProfileId: string): Promise<{
     return valid.length > 0 ? valid : fallback ? [fallback] : [];
   };
 
-  const listings: ProductListing[] = listingRows.map((p) => {
+  const listings: ProductListing[] = storefrontLive
+    ? listingRows.map((p) => {
     const resolvedImages = cleanImages(p.imageUrls, p.imageUrl);
     return {
       id: p.id,
@@ -7704,7 +9406,8 @@ export async function getPublicSellerProfile(sellerProfileId: string): Promise<{
       publishedAt: p.publishedAt?.toISOString() ?? null,
       variants: [],
     };
-  });
+  })
+    : [];
 
   return {
     seller: {

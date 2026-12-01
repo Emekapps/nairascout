@@ -15,6 +15,7 @@ import {
   getNairaScoutSnapshot,
   inviteToScoutsListForActor,
   manageRelationshipForActor,
+  manageSellerSubscriptionForActor,
   markReferralEventOpenedForActor,
   OrderFulfilmentStatus,
   reportAbuseForActor,
@@ -24,6 +25,7 @@ import {
   submitGovernanceAppealForActor,
   submitSupportCaseForActor,
   SupportCase,
+  toggleSellerStorePause,
   upgradeSellerPlanForActor,
 } from '@/lib/nairascout-store';
 import {
@@ -186,8 +188,51 @@ export async function POST(req: NextRequest) {
     }
 
     if (action === 'update_seller_plan') {
-      await upgradeSellerPlanForActor(actorUserId, body.planId as SellerPlanId);
-      return NextResponse.json({ snapshot: await getNairaScoutSnapshot(actorUserId) });
+      const result = await upgradeSellerPlanForActor(actorUserId, body.planId as SellerPlanId);
+      return NextResponse.json({
+        subscription: result,
+        snapshot: await getNairaScoutSnapshot(actorUserId),
+      });
+    }
+
+    // NS-SEL-090..125: Prorated upgrades, renewals, grace recovery, scheduled downgrades & cancellation
+    if (action === 'manage_subscription') {
+      const op = String(body.operation || '');
+      if (
+        op !== 'purchase' &&
+        op !== 'renew' &&
+        op !== 'upgrade' &&
+        op !== 'schedule_downgrade' &&
+        op !== 'cancel' &&
+        op !== 'reactivate'
+      ) {
+        return NextResponse.json({ error: 'Invalid subscription operation.' }, { status: 400 });
+      }
+      const subscription = await manageSellerSubscriptionForActor(actorUserId, {
+        operation: op,
+        planId: body.planId ? (String(body.planId) as SellerPlanId) : undefined,
+        retainedListingIds: Array.isArray(body.retainedListingIds)
+          ? body.retainedListingIds.map(String)
+          : undefined,
+        paymentReference: body.paymentReference ? String(body.paymentReference) : undefined,
+        idempotencyKey: body.idempotencyKey ? String(body.idempotencyKey) : undefined,
+      });
+      return NextResponse.json({
+        ok: true,
+        subscription,
+        snapshot: await getNairaScoutSnapshot(actorUserId),
+      });
+    }
+
+    // NS-SEL-155: Store pause & resume toggle
+    if (action === 'toggle_store_pause') {
+      const paused = Boolean(body.paused);
+      const res = await toggleSellerStorePause(actorUserId, paused);
+      return NextResponse.json({
+        ok: true,
+        isStorePaused: res.isStorePaused,
+        snapshot: await getNairaScoutSnapshot(actorUserId),
+      });
     }
 
     if (action === 'submit_support') {

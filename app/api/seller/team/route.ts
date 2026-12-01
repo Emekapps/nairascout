@@ -48,6 +48,41 @@ export async function POST(req: NextRequest) {
         operation: 'revoke',
         memberId: String(body.memberId || ''),
       });
+    } else if (operation === 'accept_invite' || operation === 'decline_invite') {
+      await manageSellerTeamForActor(identity.userId, {
+        operation,
+        memberId: String(body.memberId || ''),
+      });
+    } else if (operation === 'update_permissions') {
+      const normalizedRole = body.role
+        ? normalizeTeamRole(String(body.role))
+        : undefined;
+      await manageSellerTeamForActor(identity.userId, {
+        operation: 'update_permissions',
+        memberId: String(body.memberId || ''),
+        role: normalizedRole,
+        permissions: body.permissions
+          ? {
+              canManageListings:
+                body.permissions.canManageListings !== undefined
+                  ? Boolean(body.permissions.canManageListings)
+                  : undefined,
+              canManageOrders:
+                body.permissions.canManageOrders !== undefined
+                  ? Boolean(body.permissions.canManageOrders)
+                  : undefined,
+              canViewAnalytics:
+                body.permissions.canViewAnalytics !== undefined
+                  ? Boolean(body.permissions.canViewAnalytics)
+                  : undefined,
+              canManageBilling: false,
+              canManageTeam:
+                body.permissions.canManageTeam !== undefined
+                  ? Boolean(body.permissions.canManageTeam)
+                  : undefined,
+            }
+          : undefined,
+      });
     } else {
       return NextResponse.json({ error: 'Unknown team operation.' }, { status: 400 });
     }

@@ -14,7 +14,7 @@ export interface VideoEmbedInfo {
   caption: string;
 }
 
-export const MAX_LISTING_IMAGES = 10;
+export const MAX_LISTING_IMAGES = 6;
 
 const YOUTUBE_HOSTS = new Set([
   'youtube.com',

@@ -31,7 +31,7 @@ export const productListings = pgTable('product_listings', {
   sellerName: text('seller_name').notNull(),
   sellerCity: text('seller_city').notNull(),
   sellerLga: text('seller_lga'),
-  status: text('status').default('DRAFT').notNull(), // 'DRAFT' | 'PUBLISHED' | 'EXPIRED'
+  status: text('status').default('DRAFT').notNull(), // 'DRAFT' | 'PUBLISHED' | 'EXPIRED' | 'WITHDRAWN' | 'SUSPENDED'
   imageSeed: text('image_seed').notNull(),
   imageUrl: text('image_url').notNull(),
   imageUrls: jsonb('image_urls').$type<string[]>().default([]).notNull(),
@@ -43,6 +43,8 @@ export const productListings = pgTable('product_listings', {
   impressions: integer('impressions').default(0).notNull(),
   referralShares: integer('referral_shares').default(0).notNull(),
   publishedAt: timestamp('published_at', { withTimezone: true }),
+  withdrawnAt: timestamp('withdrawn_at', { withTimezone: true }),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
   createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
 });
 
@@ -587,6 +589,60 @@ export async function ensureCommerceTables(
           ('AB', 'Abia', 'Aba South'),
           ('AB', 'Abia', 'Umuahia North')
         ON CONFLICT (state_code, lga_name) DO NOTHING;
+      `);
+      // NS-SEL-001..158: Part C & Module 6 Seller classification, verification SLA, store pause & subscription lifecycle
+      await executeSql(sql`
+        ALTER TABLE public.seller_profiles
+          ADD COLUMN IF NOT EXISTS seller_classification text NOT NULL DEFAULT 'INDIVIDUAL',
+          ADD COLUMN IF NOT EXISTS legal_first_name text,
+          ADD COLUMN IF NOT EXISTS legal_last_name text,
+          ADD COLUMN IF NOT EXISTS country text NOT NULL DEFAULT 'Nigeria',
+          ADD COLUMN IF NOT EXISTS seller_state text,
+          ADD COLUMN IF NOT EXISTS authorised_rep_name text,
+          ADD COLUMN IF NOT EXISTS authorised_rep_contact text,
+          ADD COLUMN IF NOT EXISTS is_store_paused boolean NOT NULL DEFAULT false,
+          ADD COLUMN IF NOT EXISTS grace_period_ends_at timestamptz,
+          ADD COLUMN IF NOT EXISTS cancel_at_period_end boolean NOT NULL DEFAULT false,
+          ADD COLUMN IF NOT EXISTS scheduled_downgrade_plan public.subscription_plan,
+          ADD COLUMN IF NOT EXISTS scheduled_downgrade_retained_listing_ids jsonb NOT NULL DEFAULT '[]'::jsonb,
+          ADD COLUMN IF NOT EXISTS registration_draft jsonb;
+      `);
+      await executeSql(sql`
+        ALTER TABLE public.verification_records
+          ADD COLUMN IF NOT EXISTS classification text,
+          ADD COLUMN IF NOT EXISTS document_type text,
+          ADD COLUMN IF NOT EXISTS rejection_category text,
+          ADD COLUMN IF NOT EXISTS resubmission_count integer NOT NULL DEFAULT 0,
+          ADD COLUMN IF NOT EXISTS sla_due_at timestamptz,
+          ADD COLUMN IF NOT EXISTS escalated_at timestamptz;
+      `);
+      await executeSql(sql`
+        ALTER TABLE public.product_listings
+          ADD COLUMN IF NOT EXISTS withdrawn_at timestamptz,
+          ADD COLUMN IF NOT EXISTS updated_at timestamptz NOT NULL DEFAULT now();
+      `);
+      await executeSql(sql`
+        CREATE TABLE IF NOT EXISTS public.seller_subscription_transactions (
+          id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+          seller_profile_id uuid NOT NULL REFERENCES public.seller_profiles(id) ON DELETE RESTRICT,
+          actor_user_id uuid NOT NULL REFERENCES public.users(id) ON DELETE RESTRICT,
+          transaction_type text NOT NULL,
+          from_plan public.subscription_plan,
+          to_plan public.subscription_plan NOT NULL,
+          amount_kobo bigint NOT NULL,
+          proration_credit_kobo bigint NOT NULL DEFAULT 0,
+          payment_reference text,
+          idempotency_key text NOT NULL,
+          status text NOT NULL DEFAULT 'COMPLETED',
+          cycle_start_at timestamptz,
+          cycle_end_at timestamptz,
+          notes text,
+          created_at timestamptz NOT NULL DEFAULT now()
+        );
+      `);
+      await executeSql(sql`
+        CREATE UNIQUE INDEX IF NOT EXISTS seller_sub_tx_idempotency_unique
+          ON public.seller_subscription_transactions(idempotency_key);
       `);
     })().catch((err) => {
       globalForDdl.__nsCommerceTablesReady = undefined;

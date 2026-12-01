@@ -774,9 +774,6 @@ font-style: normal;
   .h-\[33\.33vh\] {
     height: 33.33vh;
   }
-  .h-\[42px\] {
-    height: 42px;
-  }
   .h-\[44px\] {
     height: 44px;
   }
@@ -939,9 +936,6 @@ font-style: normal;
   .w-64 {
     width: calc(var(--spacing) * 64);
   }
-  .w-\[42px\] {
-    width: 42px;
-  }
   .w-\[44px\] {
     width: 44px;
   }
@@ -1065,9 +1059,6 @@ font-style: normal;
     --tw-translate-y: calc(calc(1/2 * 100%) * -1);
     translate: var(--tw-translate-x) var(--tw-translate-y);
   }
-  .scale-3d {
-    scale: var(--tw-scale-x) var(--tw-scale-y) var(--tw-scale-z);
-  }
   .rotate-90 {
     rotate: 90deg;
   }
@@ -1131,18 +1122,6 @@ font-style: normal;
     -webkit-appearance: none;
        -moz-appearance: none;
             appearance: none;
-  }
-  .columns-2 {
-    -moz-columns: 2;
-         columns: 2;
-  }
-  .columns-3 {
-    -moz-columns: 3;
-         columns: 3;
-  }
-  .columns-4 {
-    -moz-columns: 4;
-         columns: 4;
   }
   .grid-cols-1 {
     grid-template-columns: repeat(1, minmax(0, 1fr));
@@ -1431,6 +1410,9 @@ font-style: normal;
     --tw-border-style: dashed;
     border-style: dashed;
   }
+  .border-\[\#000000\] {
+    border-color: #000000;
+  }
   .border-\[\#2E5339\] {
     border-color: #2E5339;
   }
@@ -1448,9 +1430,6 @@ font-style: normal;
   }
   .border-\[\#5C7C5D\]\/50 {
     border-color: color-mix(in oklab, #5C7C5D 50%, transparent);
-  }
-  .border-\[\#6B4214\] {
-    border-color: #6B4214;
   }
   .border-\[\#C88A2B\]\/30 {
     border-color: color-mix(in oklab, #C88A2B 30%, transparent);
@@ -1574,9 +1553,6 @@ font-style: normal;
   }
   .bg-\[\#5C7C5D\]\/80 {
     background-color: color-mix(in oklab, #5C7C5D 80%, transparent);
-  }
-  .bg-\[\#6B4214\] {
-    background-color: #6B4214;
   }
   .bg-\[\#10B981\] {
     background-color: #10B981;
@@ -1820,6 +1796,9 @@ font-style: normal;
   }
   .bg-sidebar {
     background-color: var(--sidebar);
+  }
+  .bg-transparent {
+    background-color: transparent;
   }
   .bg-white {
     background-color: var(--color-white);
@@ -2173,8 +2152,8 @@ font-style: normal;
   .text-\[14px\] {
     font-size: 14px;
   }
-  .text-\[16px\] {
-    font-size: 16px;
+  .text-\[18px\] {
+    font-size: 18px;
   }
   .text-\[27px\] {
     font-size: 27px;
@@ -2183,9 +2162,17 @@ font-style: normal;
     --tw-leading: 16px;
     line-height: 16px;
   }
+  .leading-\[18px\] {
+    --tw-leading: 18px;
+    line-height: 18px;
+  }
   .leading-\[20px\] {
     --tw-leading: 20px;
     line-height: 20px;
+  }
+  .leading-\[24px\] {
+    --tw-leading: 24px;
+    line-height: 24px;
   }
   .leading-none {
     --tw-leading: 1;
@@ -2241,9 +2228,6 @@ font-style: normal;
   }
   .text-balance {
     text-wrap: balance;
-  }
-  .text-wrap {
-    text-wrap: wrap;
   }
   .whitespace-nowrap {
     white-space: nowrap;
@@ -2779,6 +2763,13 @@ font-style: normal;
       }
     }
   }
+  .hover\:bg-\[\#1A1A1A\] {
+    &:hover {
+      @media (hover: hover) {
+        background-color: #1A1A1A;
+      }
+    }
+  }
   .hover\:bg-\[\#1E241E\] {
     &:hover {
       @media (hover: hover) {
@@ -2797,13 +2788,6 @@ font-style: normal;
     &:hover {
       @media (hover: hover) {
         background-color: #23412C;
-      }
-    }
-  }
-  .hover\:bg-\[\#56340F\] {
-    &:hover {
-      @media (hover: hover) {
-        background-color: #56340F;
       }
     }
   }
@@ -3024,6 +3008,13 @@ font-style: normal;
     &:hover {
       @media (hover: hover) {
         text-decoration-line: underline;
+      }
+    }
+  }
+  .hover\:opacity-75 {
+    &:hover {
+      @media (hover: hover) {
+        opacity: 75%;
       }
     }
   }
@@ -3774,9 +3765,9 @@ font-style: normal;
       border-color: color-mix(in oklab, #6E9470 50%, transparent);
     }
   }
-  .dark\:border-\[\#8A5820\] {
+  .dark\:border-\[\#FFFFFF\] {
     &:where(.dark, .dark *) {
-      border-color: #8A5820;
+      border-color: #FFFFFF;
     }
   }
   .dark\:bg-\[\#1F2E24\] {
@@ -3804,11 +3795,6 @@ font-style: normal;
       background-color: color-mix(in oklab, #6E9470 80%, transparent);
     }
   }
-  .dark\:bg-\[\#8A5820\] {
-    &:where(.dark, .dark *) {
-      background-color: #8A5820;
-    }
-  }
   .dark\:bg-\[\#262E2A\] {
     &:where(.dark, .dark *) {
       background-color: #262E2A;
@@ -3822,6 +3808,11 @@ font-style: normal;
   .dark\:bg-\[\#222925\] {
     &:where(.dark, .dark *) {
       background-color: #222925;
+    }
+  }
+  .dark\:bg-\[\#FFFFFF\] {
+    &:where(.dark, .dark *) {
+      background-color: #FFFFFF;
     }
   }
   .dark\:bg-card {
@@ -3842,6 +3833,11 @@ font-style: normal;
   .dark\:fill-\[\#E0A13B\] {
     &:where(.dark, .dark *) {
       fill: #E0A13B;
+    }
+  }
+  .dark\:text-\[\#000000\] {
+    &:where(.dark, .dark *) {
+      color: #000000;
     }
   }
   .dark\:text-\[\#6E9470\] {
@@ -3927,11 +3923,11 @@ font-style: normal;
       }
     }
   }
-  .dark\:hover\:bg-\[\#754A1A\] {
+  .dark\:hover\:bg-\[\#E5E5E5\] {
     &:where(.dark, .dark *) {
       &:hover {
         @media (hover: hover) {
-          background-color: #754A1A;
+          background-color: #E5E5E5;
         }
       }
     }
@@ -3967,7 +3963,7 @@ font-style: normal;
   --primary: #6B4214;
   --primary-foreground: #FFFFFF;
   --primary-border: #6B4214;
-  --commerce: #6B4214;
+  --commerce: #000000;
   --commerce-foreground: #FFFFFF;
   --secondary-cta: #2E5339;
   --secondary-cta-foreground: #FFFFFF;
@@ -4003,8 +3999,8 @@ font-style: normal;
   --primary: #8A5820;
   --primary-foreground: #FFFFFF;
   --primary-border: #8A5820;
-  --commerce: #8A5820;
-  --commerce-foreground: #FFFFFF;
+  --commerce: #FFFFFF;
+  --commerce-foreground: #000000;
   --secondary-cta: #3A6B49;
   --secondary-cta-foreground: #FFFFFF;
   --secondary: #222925;
@@ -4138,21 +4134,6 @@ font-style: normal;
   syntax: "*";
   inherits: false;
   initial-value: 0;
-}
-@property --tw-scale-x {
-  syntax: "*";
-  inherits: false;
-  initial-value: 1;
-}
-@property --tw-scale-y {
-  syntax: "*";
-  inherits: false;
-  initial-value: 1;
-}
-@property --tw-scale-z {
-  syntax: "*";
-  inherits: false;
-  initial-value: 1;
 }
 @property --tw-rotate-x {
   syntax: "*";
@@ -4447,6 +4428,21 @@ font-style: normal;
   syntax: "*";
   inherits: false;
 }
+@property --tw-scale-x {
+  syntax: "*";
+  inherits: false;
+  initial-value: 1;
+}
+@property --tw-scale-y {
+  syntax: "*";
+  inherits: false;
+  initial-value: 1;
+}
+@property --tw-scale-z {
+  syntax: "*";
+  inherits: false;
+  initial-value: 1;
+}
 @keyframes spin {
   to {
     transform: rotate(360deg);
@@ -4458,9 +4454,6 @@ font-style: normal;
       --tw-translate-x: 0;
       --tw-translate-y: 0;
       --tw-translate-z: 0;
-      --tw-scale-x: 1;
-      --tw-scale-y: 1;
-      --tw-scale-z: 1;
       --tw-rotate-x: initial;
       --tw-rotate-y: initial;
       --tw-rotate-z: initial;
@@ -4529,6 +4522,9 @@ font-style: normal;
       --tw-backdrop-sepia: initial;
       --tw-duration: initial;
       --tw-ease: initial;
+      --tw-scale-x: 1;
+      --tw-scale-y: 1;
+      --tw-scale-z: 1;
     }
   }
 }

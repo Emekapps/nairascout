@@ -206,7 +206,7 @@ export const SELLER_PLAN_ENTITLEMENTS: Record<SubscriptionPlan, PlanEntitlements
     monthlyPublications: 3,
     maxCategories: 1,
     listingDurationDays: 10,
-    maxImagesPerListing: 10,
+    maxImagesPerListing: 6,
     maxVideosPerListing: 0,
     maxVideoSeconds: 0,
     maxVideoSizeMb: 0,
@@ -221,11 +221,11 @@ export const SELLER_PLAN_ENTITLEMENTS: Record<SubscriptionPlan, PlanEntitlements
     monthlyPublications: 10,
     maxCategories: 3,
     listingDurationDays: 10,
-    maxImagesPerListing: 10,
+    maxImagesPerListing: 6,
     maxVideosPerListing: 1,
     maxVideoSeconds: 60,
     maxVideoSizeMb: 30,
-    promotionalPlacements: true,
+    promotionalPlacements: false,
     teamAccountsAllowed: false,
     maxTeamSeats: 0,
     advancedAnalytics: false,
@@ -236,7 +236,7 @@ export const SELLER_PLAN_ENTITLEMENTS: Record<SubscriptionPlan, PlanEntitlements
     monthlyPublications: 25,
     maxCategories: 10,
     listingDurationDays: 10,
-    maxImagesPerListing: 10,
+    maxImagesPerListing: 6,
     maxVideosPerListing: 3,
     maxVideoSeconds: 120,
     maxVideoSizeMb: 100,
@@ -251,7 +251,7 @@ export const SELLER_PLAN_ENTITLEMENTS: Record<SubscriptionPlan, PlanEntitlements
     monthlyPublications: 100,
     maxCategories: 'ALL',
     listingDurationDays: 10,
-    maxImagesPerListing: 10,
+    maxImagesPerListing: 6,
     maxVideosPerListing: 5,
     maxVideoSeconds: 180,
     maxVideoSizeMb: 1024,
@@ -458,7 +458,7 @@ export function assertCanPublishListing(
 // NS-ACC-014 & NS-SEL-004: Business Seller & Sprawl plan team-seat enforcement (max 5 seats)
 export function assertCanManageSellerTeam(
   ctx: UserAuthContext | null,
-  options?: { operation?: 'invite' | 'revoke'; activeOrInvitedSeats?: number }
+  options?: { operation?: 'invite' | 'revoke' | 'update_permissions'; activeOrInvitedSeats?: number }
 ): void {
   assertAccountOperational(ctx);
   assertCapabilityNotRestricted(ctx, 'MANAGE_TEAM');

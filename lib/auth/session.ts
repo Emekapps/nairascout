@@ -137,6 +137,10 @@ export async function loadDbAuthContext(userId: string): Promise<UserAuthContext
     sellerCtx = {
       sellerProfileId: targetSeller.id,
       sellerType: targetSeller.sellerType,
+      sellerClassification:
+        (targetSeller.sellerClassification as 'INDIVIDUAL' | 'BUSINESS_NAME' | 'LLC') ||
+        (targetSeller.sellerType === 'BUSINESS' ? 'BUSINESS_NAME' : 'INDIVIDUAL'),
+      isStorePaused: Boolean(targetSeller.isStorePaused),
       sellerStatus: normalizeSellerStatus(targetSeller.sellerStatus),
       sellerVerificationStatus: normalizeVerificationStatus(sellerVerif?.status ?? 'NOT_STARTED'),
       subscriptionPlan: targetSeller.subscriptionPlan as SubscriptionPlan,

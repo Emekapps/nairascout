@@ -59,6 +59,7 @@ export interface AdminVerificationRow extends VerificationRecord {
   email: string;
   sellerName: string | null;
   sellerType: 'INDIVIDUAL' | 'BUSINESS' | null;
+  sellerClassification?: string | null;
   sellerStatus: SellerStatus | null;
   sellerOwnerUserId?: string;
 }
@@ -74,9 +75,14 @@ export interface AdminManagedUserRow {
   closedAt: string | null;
   sellerProfileId: string | null;
   sellerName: string | null;
+  sellerClassification?: string | null;
+  isStorePaused?: boolean;
   sellerStatus: SellerStatus | null;
   subscriptionPlan: string | null;
   subscriptionStatus: SubscriptionStatus | null;
+  gracePeriodEndsAt?: string | null;
+  cancelAtPeriodEnd?: boolean;
+  scheduledDowngradePlan?: string | null;
   adminRole: AdminRole | null;
   hasPermanentAncestry: boolean;
   ledgerEntriesCount: number;
@@ -135,9 +141,13 @@ export default function AdminConsoleView({
   const [feedback, setFeedback] = useState<{ type: 'ok' | 'err'; message: string } | null>(null);
   const [busy, setBusy] = useState(false);
 
-  // Verification Queue filters & notes
+  // Verification Queue filters & notes (NS-SEL-035..046)
   const [verifFilter, setVerifFilter] = useState<'ALL' | VerificationStatus>('SUBMITTED');
   const [notesByVerif, setNotesByVerif] = useState<Record<string, string>>({});
+  const [rejectionCategoryByVerif, setRejectionCategoryByVerif] = useState<
+    Record<string, 'CORRECTABLE' | 'PROHIBITED_INELIGIBLE'>
+  >({});
+  const [escalateByVerif, setEscalateByVerif] = useState<Record<string, boolean>>({});
   const [signedPreview, setSignedPreview] = useState<{
     path: string;
     signedUrl: string | null;
@@ -207,7 +217,7 @@ export default function AdminConsoleView({
 
   const handleVerificationDecision = async (
     verificationId: string,
-    decision: 'UNDER_REVIEW' | 'VERIFIED' | 'REJECTED' | 'ACTION_REQUIRED'
+    decision: 'UNDER_REVIEW' | 'VERIFIED' | 'REJECTED' | 'ACTION_REQUIRED' | 'REVOKED'
   ) => {
     const reviewerNotes = (notesByVerif[verificationId] || '').trim();
     if (!reviewerNotes && decision !== 'UNDER_REVIEW') {
@@ -217,6 +227,12 @@ export default function AdminConsoleView({
       });
       return;
     }
+    const rejectionCategory =
+      decision === 'REJECTED' || decision === 'REVOKED'
+        ? (rejectionCategoryByVerif[verificationId] ?? 'CORRECTABLE')
+        : null;
+    const escalate = Boolean(escalateByVerif[verificationId]);
+
     setBusy(true);
     setFeedback(null);
     try {
@@ -228,6 +244,8 @@ export default function AdminConsoleView({
           verificationId,
           decision,
           reviewerNotes,
+          rejectionCategory,
+          escalate,
         }),
       });
       const data = await res.json();
@@ -238,7 +256,7 @@ export default function AdminConsoleView({
       if (data.admin) setAdminData(data.admin);
       setFeedback({
         type: 'ok',
-        message: `Verification ${verificationId} marked ${decision} and recorded in audit logs.`,
+        message: `Verification ${verificationId} marked ${decision}${escalate ? ' (escalated +5bd SLA)' : ''} and recorded in audit logs.`,
       });
     } finally {
       setBusy(false);
@@ -1007,6 +1025,7 @@ export default function AdminConsoleView({
                     'ACTION_REQUIRED',
                     'VERIFIED',
                     'REJECTED',
+                    'REVOKED',
                     'ALL',
                   ] as const
                 ).map((st) => (
@@ -1060,9 +1079,34 @@ export default function AdminConsoleView({
                     <div key={v.id} className="p-5 space-y-4">
                       <div className="flex flex-wrap items-start justify-between gap-4">
                         <div className="space-y-2 min-w-0">
-                          <p className="font-sans text-xs font-semibold text-success">
-                            {v.id} · {v.category} · {v.status}
-                          </p>
+                          <div className="flex flex-wrap items-center gap-2">
+                            <p className="font-sans text-xs font-semibold text-success">
+                              {v.id} · {v.category} · {v.status}
+                            </p>
+                            {v.classification && (
+                              <span className="px-2 py-0.5 rounded-md bg-muted text-[10px] font-semibold text-foreground">
+                                {v.classification}
+                              </span>
+                            )}
+                            {v.documentType && (
+                              <span className="px-2 py-0.5 rounded-md border border-border text-[10px] text-muted-foreground">
+                                Doc: {v.documentType}
+                              </span>
+                            )}
+                            <span className="font-numeric text-[10px] text-muted-foreground tabular-nums">
+                              Resubmissions: {v.resubmissionCount ?? 0}/3
+                            </span>
+                            {v.slaDueAt && (
+                              <span className="font-numeric text-[10px] text-muted-foreground tabular-nums">
+                                SLA Due: {v.slaDueAt.slice(0, 10)}
+                              </span>
+                            )}
+                            {v.escalatedAt && (
+                              <span className="px-2 py-0.5 rounded-md bg-amber-500/15 text-amber-700 dark:text-amber-300 text-[10px] font-semibold">
+                                Escalated (+5bd)
+                              </span>
+                            )}
+                          </div>
                           <UserIdentityRow
                             avatarUrl={v.avatarUrl}
                             displayName={v.displayName}
@@ -1072,8 +1116,13 @@ export default function AdminConsoleView({
                           />
                           {v.sellerName && (
                             <p className="text-xs text-muted-foreground">
-                              Seller Profile: {v.sellerName} ({v.sellerType}) · Seller Status:{' '}
+                              Seller Profile: {v.sellerName} ({v.sellerClassification || v.sellerType}) · Seller Status:{' '}
                               <strong className="text-foreground">{v.sellerStatus}</strong>
+                            </p>
+                          )}
+                          {v.rejectionCategory && (
+                            <p className="text-[11px] font-semibold text-destructive">
+                              Rejection Taxonomy: {v.rejectionCategory}
                             </p>
                           )}
                         </div>
@@ -1109,18 +1158,52 @@ export default function AdminConsoleView({
                       )}
 
                       {!isAnalystViewer && (
-                        <div className="flex flex-col sm:flex-row gap-3 pt-2 border-t border-border">
-                          <input
-                            type="text"
-                            value={notesByVerif[v.id] || ''}
-                            onChange={(e) =>
-                              setNotesByVerif((prev) => ({ ...prev, [v.id]: e.target.value }))
-                            }
-                            placeholder="Mandatory reviewer notes (logged in audit_logs)..."
-                            disabled={isSelfRecord}
-                            className="flex-1 px-3 py-2 text-xs bg-background text-foreground border border-input rounded-xl disabled:bg-muted"
-                          />
-                          <div className="flex flex-wrap items-center gap-2 shrink-0">
+                        <div className="space-y-3 pt-2 border-t border-border">
+                          <div className="flex flex-col sm:flex-row gap-3">
+                            <input
+                              type="text"
+                              value={notesByVerif[v.id] || ''}
+                              onChange={(e) =>
+                                setNotesByVerif((prev) => ({ ...prev, [v.id]: e.target.value }))
+                              }
+                              placeholder="Mandatory reviewer notes (logged in audit_logs)..."
+                              disabled={isSelfRecord}
+                              className="flex-1 px-3 py-2 text-xs bg-background text-foreground border border-input rounded-xl disabled:bg-muted"
+                            />
+                            <select
+                              aria-label="Rejection Taxonomy"
+                              value={rejectionCategoryByVerif[v.id] ?? 'CORRECTABLE'}
+                              disabled={isSelfRecord}
+                              onChange={(e) =>
+                                setRejectionCategoryByVerif((prev) => ({
+                                  ...prev,
+                                  [v.id]: e.target.value as 'CORRECTABLE' | 'PROHIBITED_INELIGIBLE',
+                                }))
+                              }
+                              className="px-[14px] py-2 text-xs bg-background text-foreground border border-input rounded-xl"
+                            >
+                              <option value="CORRECTABLE">Rejection: Correctable Issue</option>
+                              <option value="PROHIBITED_INELIGIBLE">
+                                Rejection: Prohibited / Ineligible
+                              </option>
+                            </select>
+                            <label className="inline-flex items-center gap-1.5 px-3 py-2 text-xs border border-border rounded-xl bg-background text-foreground cursor-pointer shrink-0">
+                              <input
+                                type="checkbox"
+                                disabled={isSelfRecord}
+                                checked={Boolean(escalateByVerif[v.id])}
+                                onChange={(e) =>
+                                  setEscalateByVerif((prev) => ({
+                                    ...prev,
+                                    [v.id]: e.target.checked,
+                                  }))
+                                }
+                                className="accent-foreground"
+                              />
+                              Escalate (+5bd)
+                            </label>
+                          </div>
+                          <div className="flex flex-wrap items-center gap-2">
                             {v.status === 'SUBMITTED' && (
                               <button
                                 type="button"
@@ -1155,6 +1238,16 @@ export default function AdminConsoleView({
                             >
                               Reject
                             </button>
+                            {v.status === 'VERIFIED' && (
+                              <button
+                                type="button"
+                                disabled={busy || isSelfRecord}
+                                onClick={() => handleVerificationDecision(v.id, 'REVOKED')}
+                                className="px-3.5 py-2 text-xs font-semibold bg-destructive text-destructive-foreground rounded-xl hover:bg-destructive/90 disabled:opacity-40 cursor-pointer"
+                              >
+                                Revoke Verification
+                              </button>
+                            )}
                           </div>
                         </div>
                       )}
@@ -1306,10 +1399,32 @@ export default function AdminConsoleView({
                       <p className="text-xs text-muted-foreground mt-0.5">
                         Account: <strong className="text-foreground">{selectedUser.accountStatus}</strong> · Seller:{' '}
                         <strong className="text-foreground">{selectedUser.sellerStatus || 'None'}</strong>
+                        {selectedUser.sellerClassification
+                          ? ` (${selectedUser.sellerClassification})`
+                          : ''}
                         {selectedUser.subscriptionStatus
                           ? ` · Billing: ${selectedUser.subscriptionStatus}`
                           : ''}
                       </p>
+                      {selectedUser.sellerProfileId && (
+                        <div className="flex flex-wrap gap-1.5 text-[11px]">
+                          {selectedUser.isStorePaused && (
+                            <span className="px-2 py-0.5 rounded-md bg-amber-500/15 text-amber-700 dark:text-amber-300 font-semibold">
+                              Store Paused
+                            </span>
+                          )}
+                          {selectedUser.gracePeriodEndsAt && (
+                            <span className="px-2 py-0.5 rounded-md bg-destructive/10 text-destructive font-semibold">
+                              Grace Ends: {selectedUser.gracePeriodEndsAt.slice(0, 10)}
+                            </span>
+                          )}
+                          {selectedUser.scheduledDowngradePlan && (
+                            <span className="px-2 py-0.5 rounded-md bg-muted text-foreground font-semibold">
+                              Scheduled Downgrade → {selectedUser.scheduledDowngradePlan}
+                            </span>
+                          )}
+                        </div>
+                      )}
                     </div>
 
                     <div className="space-y-2">

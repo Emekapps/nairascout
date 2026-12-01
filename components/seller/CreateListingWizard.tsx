@@ -177,6 +177,11 @@ export default function CreateListingWizard({
   const planEnum = planIdToEnum(planId);
   const planEntitlements = SELLER_PLAN_ENTITLEMENTS[planEnum];
   const maxVideosAllowed = planEntitlements.maxVideosPerListing;
+  const monthlyPubsUsed = initialSnapshot?.sellerStats?.monthlyPublicationsUsed ?? null;
+  const monthlyPubsRemaining =
+    monthlyPubsUsed !== null
+      ? Math.max(0, planSpec.monthlyPublications - monthlyPubsUsed)
+      : null;
 
   // Automatically upload any locally buffered Data URL photos once authenticated as an active Seller
   useEffect(() => {
@@ -645,8 +650,12 @@ export default function CreateListingWizard({
           <h1 className="font-sans text-xl sm:text-2xl font-bold tracking-tight text-foreground">
             {initialDraft?.title ? 'Create / Duplicate Listing' : 'Create Listing'}
           </h1>
-          <span className="text-xs font-medium text-muted-foreground">
-            Plan: {planSpec.name} · Step {step} of 4
+          <span className="text-xs font-medium text-muted-foreground font-numeric tabular-nums">
+            Plan: {planSpec.name}
+            {monthlyPubsRemaining !== null
+              ? ` · ${monthlyPubsRemaining}/${planSpec.monthlyPublications} pubs left`
+              : ` · ${planSpec.monthlyPublications} pubs/mo`}{' '}
+            · Step {step} of 4
           </span>
         </div>
 
@@ -735,7 +744,11 @@ export default function CreateListingWizard({
                 </div>
                 <p className="mt-1.5 text-[11px] text-muted-foreground">
                   {planSpec.name} plan allows {planSpec.maxCategories} active product{' '}
-                  {planSpec.maxCategories === 1 ? 'category' : 'categories'}.
+                  {planSpec.maxCategories === 1 ? 'category' : 'categories'} and up to{' '}
+                  {planSpec.maxActiveListings} active listings
+                  {monthlyPubsRemaining !== null
+                    ? ` (${monthlyPubsRemaining} of ${planSpec.monthlyPublications} monthly publications remaining).`
+                    : ` (${planSpec.monthlyPublications} monthly publications).`}
                 </p>
               </div>
             </motion.div>
@@ -867,15 +880,15 @@ export default function CreateListingWizard({
               transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
               className="space-y-6"
             >
-              {/* Field 1: Multi-Image Uploader (up to 10 images) */}
+              {/* Field 1: Multi-Image Uploader (up to MAX_LISTING_IMAGES = 6 images) */}
               <div className="space-y-3">
                 <div>
                   <h2 className="font-sans text-base font-bold text-foreground">
                     Product Images ({totalImageCount} / {MAX_LISTING_IMAGES})
                   </h2>
                   <p className="text-xs text-muted-foreground">
-                    Upload up to 10 JPG, PNG, or WebP photos (max 5 MB each). First image is the
-                    Primary Cover.
+                    Upload up to {MAX_LISTING_IMAGES} JPG, PNG, or WebP photos (max 5 MB each). First
+                    image is the Primary Cover.
                   </p>
                 </div>
 
@@ -904,7 +917,7 @@ export default function CreateListingWizard({
                     {uploadingImages
                       ? 'Uploading product images...'
                       : totalImageCount >= MAX_LISTING_IMAGES
-                        ? 'Maximum 10 images attached'
+                        ? `Maximum ${MAX_LISTING_IMAGES} images attached`
                         : 'Tap to add product photos (JPG, PNG, WebP)'}
                   </span>
                 </button>
