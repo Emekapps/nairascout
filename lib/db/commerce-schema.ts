@@ -11,7 +11,7 @@ import {
 import { sql } from 'drizzle-orm';
 import type { CommissionBreakdown } from '@/lib/commission-engine';
 import type { ListingVideoLink } from '@/lib/media/video-links';
-import { users, sellerProfiles } from './schema';
+import { users, sellerProfiles, subscriptionPlanEnum } from './schema';
 
 export const productListings = pgTable('product_listings', {
   id: text('id').primaryKey(),
@@ -153,6 +153,48 @@ export const supportCases = pgTable('support_cases', {
   subject: text('subject').notNull(),
   details: text('details').notNull(),
   status: text('status').default('Under Review').notNull(),
+  createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+});
+
+// NS-SEL-070: Monthly publication event ledger (counts FIRST_PUBLISH and REPUBLISH in Africa/Lagos calendar months)
+export const listingPublicationEvents = pgTable('listing_publication_events', {
+  id: uuid('id').defaultRandom().primaryKey(),
+  sellerProfileId: uuid('seller_profile_id')
+    .notNull()
+    .references(() => sellerProfiles.id, { onDelete: 'cascade' }),
+  listingId: text('listing_id')
+    .notNull()
+    .references(() => productListings.id, { onDelete: 'cascade' }),
+  actorUserId: uuid('actor_user_id')
+    .notNull()
+    .references(() => users.id, { onDelete: 'restrict' }),
+  billingMonth: text('billing_month').notNull(),
+  eventType: text('event_type').notNull(), // 'FIRST_PUBLISH' | 'REPUBLISH'
+  planAtPublish: text('plan_at_publish').notNull(),
+  createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+});
+
+// NS-SEL-090..125: Seller subscription billing ledger (strictly separate from referral commission ledger)
+export const sellerSubscriptionTransactions = pgTable('seller_subscription_transactions', {
+  id: uuid('id').defaultRandom().primaryKey(),
+  sellerProfileId: uuid('seller_profile_id')
+    .notNull()
+    .references(() => sellerProfiles.id, { onDelete: 'restrict' }),
+  actorUserId: uuid('actor_user_id')
+    .notNull()
+    .references(() => users.id, { onDelete: 'restrict' }),
+  operation: text('operation').notNull(), // 'PURCHASE' | 'RENEW' | 'UPGRADE' | 'SCHEDULE_DOWNGRADE' | 'CANCEL' | 'REACTIVATE' | 'DOWNGRADE_APPLIED' | 'GRACE_EXPIRED'
+  fromPlan: subscriptionPlanEnum('from_plan').default('STARTER').notNull(),
+  toPlan: subscriptionPlanEnum('to_plan').notNull(),
+  amountKobo: bigint('amount_kobo', { mode: 'number' }).notNull(),
+  proratedCreditKobo: bigint('prorated_credit_kobo', { mode: 'number' }).default(0).notNull(),
+  paymentProvider: text('payment_provider').default('INTERNAL').notNull(),
+  paymentReference: text('payment_reference'),
+  idempotencyKey: text('idempotency_key'),
+  status: text('status').default('COMPLETED').notNull(),
+  billingPeriodStart: timestamp('billing_period_start', { withTimezone: true }),
+  billingPeriodEnd: timestamp('billing_period_end', { withTimezone: true }),
+  notes: text('notes'),
   createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
 });
 
@@ -592,6 +634,10 @@ export async function ensureCommerceTables(
       `);
       // NS-SEL-001..158: Part C & Module 6 Seller classification, verification SLA, store pause & subscription lifecycle
       await executeSql(sql`
+        ALTER TABLE public.users
+          ADD COLUMN IF NOT EXISTS seller_registration_draft jsonb;
+      `);
+      await executeSql(sql`
         ALTER TABLE public.seller_profiles
           ADD COLUMN IF NOT EXISTS seller_classification text NOT NULL DEFAULT 'INDIVIDUAL',
           ADD COLUMN IF NOT EXISTS legal_first_name text,
@@ -601,10 +647,12 @@ export async function ensureCommerceTables(
           ADD COLUMN IF NOT EXISTS authorised_rep_name text,
           ADD COLUMN IF NOT EXISTS authorised_rep_contact text,
           ADD COLUMN IF NOT EXISTS is_store_paused boolean NOT NULL DEFAULT false,
+          ADD COLUMN IF NOT EXISTS store_paused_at timestamptz,
+          ADD COLUMN IF NOT EXISTS subscription_started_at timestamptz,
           ADD COLUMN IF NOT EXISTS grace_period_ends_at timestamptz,
           ADD COLUMN IF NOT EXISTS cancel_at_period_end boolean NOT NULL DEFAULT false,
           ADD COLUMN IF NOT EXISTS scheduled_downgrade_plan public.subscription_plan,
-          ADD COLUMN IF NOT EXISTS scheduled_downgrade_retained_listing_ids jsonb NOT NULL DEFAULT '[]'::jsonb,
+          ADD COLUMN IF NOT EXISTS scheduled_downgrade_retained_ids jsonb NOT NULL DEFAULT '[]'::jsonb,
           ADD COLUMN IF NOT EXISTS registration_draft jsonb;
       `);
       await executeSql(sql`
@@ -613,6 +661,7 @@ export async function ensureCommerceTables(
           ADD COLUMN IF NOT EXISTS document_type text,
           ADD COLUMN IF NOT EXISTS rejection_category text,
           ADD COLUMN IF NOT EXISTS resubmission_count integer NOT NULL DEFAULT 0,
+          ADD COLUMN IF NOT EXISTS automated_status text,
           ADD COLUMN IF NOT EXISTS sla_due_at timestamptz,
           ADD COLUMN IF NOT EXISTS escalated_at timestamptz;
       `);
@@ -622,23 +671,71 @@ export async function ensureCommerceTables(
           ADD COLUMN IF NOT EXISTS updated_at timestamptz NOT NULL DEFAULT now();
       `);
       await executeSql(sql`
+        CREATE TABLE IF NOT EXISTS public.listing_publication_events (
+          id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+          seller_profile_id uuid NOT NULL REFERENCES public.seller_profiles(id) ON DELETE CASCADE,
+          listing_id text NOT NULL REFERENCES public.product_listings(id) ON DELETE CASCADE,
+          actor_user_id uuid NOT NULL REFERENCES public.users(id) ON DELETE RESTRICT,
+          billing_month text NOT NULL,
+          event_type text NOT NULL,
+          plan_at_publish text NOT NULL,
+          created_at timestamptz NOT NULL DEFAULT now()
+        );
+      `);
+      await executeSql(sql`
+        CREATE INDEX IF NOT EXISTS idx_listing_pub_events_seller_month
+          ON public.listing_publication_events(seller_profile_id, billing_month);
+      `);
+      await executeSql(sql`
         CREATE TABLE IF NOT EXISTS public.seller_subscription_transactions (
           id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
           seller_profile_id uuid NOT NULL REFERENCES public.seller_profiles(id) ON DELETE RESTRICT,
           actor_user_id uuid NOT NULL REFERENCES public.users(id) ON DELETE RESTRICT,
-          transaction_type text NOT NULL,
-          from_plan public.subscription_plan,
+          operation text NOT NULL,
+          from_plan public.subscription_plan NOT NULL DEFAULT 'STARTER',
           to_plan public.subscription_plan NOT NULL,
           amount_kobo bigint NOT NULL,
-          proration_credit_kobo bigint NOT NULL DEFAULT 0,
+          prorated_credit_kobo bigint NOT NULL DEFAULT 0,
+          payment_provider text NOT NULL DEFAULT 'INTERNAL',
           payment_reference text,
-          idempotency_key text NOT NULL,
+          idempotency_key text,
           status text NOT NULL DEFAULT 'COMPLETED',
-          cycle_start_at timestamptz,
-          cycle_end_at timestamptz,
+          billing_period_start timestamptz,
+          billing_period_end timestamptz,
           notes text,
           created_at timestamptz NOT NULL DEFAULT now()
         );
+      `);
+      await executeSql(sql`
+        ALTER TABLE public.seller_subscription_transactions
+          ADD COLUMN IF NOT EXISTS operation text NOT NULL DEFAULT 'PURCHASE',
+          ADD COLUMN IF NOT EXISTS prorated_credit_kobo bigint NOT NULL DEFAULT 0,
+          ADD COLUMN IF NOT EXISTS payment_provider text NOT NULL DEFAULT 'INTERNAL',
+          ADD COLUMN IF NOT EXISTS billing_period_start timestamptz,
+          ADD COLUMN IF NOT EXISTS billing_period_end timestamptz;
+      `);
+      await executeSql(sql`
+        UPDATE public.seller_subscription_transactions
+        SET from_plan = 'STARTER'
+        WHERE from_plan IS NULL;
+      `);
+      await executeSql(sql`
+        ALTER TABLE public.seller_subscription_transactions
+          ALTER COLUMN idempotency_key DROP NOT NULL;
+      `);
+      await executeSql(sql`
+        DO $$
+        BEGIN
+          IF EXISTS (
+            SELECT 1 FROM information_schema.columns
+            WHERE table_schema = 'public'
+              AND table_name = 'seller_subscription_transactions'
+              AND column_name = 'transaction_type'
+          ) THEN
+            ALTER TABLE public.seller_subscription_transactions
+              ALTER COLUMN transaction_type DROP NOT NULL;
+          END IF;
+        END $$;
       `);
       await executeSql(sql`
         CREATE UNIQUE INDEX IF NOT EXISTS seller_sub_tx_idempotency_unique

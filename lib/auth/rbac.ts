@@ -143,6 +143,8 @@ export interface UserAuthContext {
   seller?: {
     sellerProfileId: string;
     sellerType: 'INDIVIDUAL' | 'BUSINESS';
+    sellerClassification: 'INDIVIDUAL' | 'BUSINESS_NAME' | 'LLC';
+    isStorePaused: boolean;
     sellerStatus: SellerStatus;
     sellerVerificationStatus: VerificationStatus;
     subscriptionPlan: SubscriptionPlan;

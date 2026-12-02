@@ -1,10 +1,9 @@
 {
-  "/api/seller/onboarding/route": "app/api/seller/onboarding/route.js",
-  "/_not-found/page": "app/_not-found/page.js",
+  "/api/nairascout/route": "app/api/nairascout/route.js",
+  "/api/auth/provision/route": "app/api/auth/provision/route.js",
   "/page": "app/page.js",
   "/seller/setup/page": "app/seller/setup/page.js",
   "/seller/hub/page": "app/seller/hub/page.js",
-  "/seller/listings/page": "app/seller/listings/page.js",
   "/settings/page": "app/settings/page.js",
   "/admin/page": "app/admin/page.js"
 }

@@ -151,6 +151,7 @@ export const users = pgTable('users', {
   lastReauthenticatedAt: timestamp('last_reauthenticated_at', { withTimezone: true }),
   withdrawalCooldownUntil: timestamp('withdrawal_cooldown_until', { withTimezone: true }),
   mfaEnabled: boolean('mfa_enabled').default(false).notNull(),
+  sellerRegistrationDraft: jsonb('seller_registration_draft').$type<Record<string, unknown> | null>(),
   createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
   updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
 });
@@ -219,14 +220,16 @@ export const sellerProfiles = pgTable('seller_profiles', {
   businessContactPhone: text('business_contact_phone'),
   sellerStatus: sellerStatusEnum('seller_status').default('ACTIVATION_PENDING').notNull(),
   isStorePaused: boolean('is_store_paused').default(false).notNull(),
+  storePausedAt: timestamp('store_paused_at', { withTimezone: true }),
   sellerLga: text('seller_lga'),
   subscriptionPlan: subscriptionPlanEnum('subscription_plan').default('STARTER').notNull(),
   subscriptionStatus: subscriptionStatusEnum('subscription_status').default('ACTIVE').notNull(),
+  subscriptionStartedAt: timestamp('subscription_started_at', { withTimezone: true }),
   subscriptionExpiresAt: timestamp('subscription_expires_at', { withTimezone: true }),
   gracePeriodEndsAt: timestamp('grace_period_ends_at', { withTimezone: true }),
   cancelAtPeriodEnd: boolean('cancel_at_period_end').default(false).notNull(),
   scheduledDowngradePlan: subscriptionPlanEnum('scheduled_downgrade_plan'),
-  scheduledDowngradeRetainedListingIds: jsonb('scheduled_downgrade_retained_listing_ids')
+  scheduledDowngradeRetainedIds: jsonb('scheduled_downgrade_retained_ids')
     .$type<string[]>()
     .default([])
     .notNull(),
@@ -282,6 +285,7 @@ export const verificationRecords = pgTable('verification_records', {
   status: verificationStatusEnum('status').default('NOT_STARTED').notNull(),
   rejectionCategory: text('rejection_category'), // 'CORRECTABLE' | 'PROHIBITED_INELIGIBLE'
   resubmissionCount: integer('resubmission_count').default(0).notNull(),
+  automatedStatus: text('automated_status'),
   slaDueAt: timestamp('sla_due_at', { withTimezone: true }),
   escalatedAt: timestamp('escalated_at', { withTimezone: true }),
   evidencePaths: jsonb('evidence_paths').$type<string[]>().default([]).notNull(),
@@ -292,35 +296,6 @@ export const verificationRecords = pgTable('verification_records', {
   createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
   updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
 });
-
-// NS-SEL-090..125: Seller subscription billing ledger (strictly separate from referral commission ledger)
-export const sellerSubscriptionTransactions = pgTable(
-  'seller_subscription_transactions',
-  {
-    id: uuid('id').defaultRandom().primaryKey(),
-    sellerProfileId: uuid('seller_profile_id')
-      .notNull()
-      .references(() => sellerProfiles.id, { onDelete: 'restrict' }),
-    actorUserId: uuid('actor_user_id')
-      .notNull()
-      .references(() => users.id, { onDelete: 'restrict' }),
-    transactionType: text('transaction_type').notNull(), // 'PURCHASE' | 'RENEWAL' | 'UPGRADE_PRORATION' | 'DOWNGRADE_SCHEDULED' | 'CANCELLATION'
-    fromPlan: subscriptionPlanEnum('from_plan'),
-    toPlan: subscriptionPlanEnum('to_plan').notNull(),
-    amountKobo: bigint('amount_kobo', { mode: 'number' }).notNull(),
-    prorationCreditKobo: bigint('proration_credit_kobo', { mode: 'number' }).default(0).notNull(),
-    paymentReference: text('payment_reference'),
-    idempotencyKey: text('idempotency_key').notNull(),
-    status: text('status').default('COMPLETED').notNull(), // 'COMPLETED' | 'PENDING' | 'FAILED'
-    cycleStartAt: timestamp('cycle_start_at', { withTimezone: true }),
-    cycleEndAt: timestamp('cycle_end_at', { withTimezone: true }),
-    notes: text('notes'),
-    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
-  },
-  (table) => [
-    uniqueIndex('seller_sub_tx_idempotency_unique').on(table.idempotencyKey),
-  ]
-);
 
 // ============================================================================
 // 4. SCOUTS LIST CONTACTS, INVITATIONS, BLOCKS & ABUSE REPORTS

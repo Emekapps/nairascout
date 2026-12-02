@@ -180,6 +180,7 @@ export default function SettingsView({ initialSnapshot, initialTab }: SettingsVi
   const [muteReferrals, setMuteReferrals] = useState<boolean>(scout?.muteReferrals || false);
 
   // Verification submission fields (NS-SEL-025..045)
+  const [renderNowMs] = useState(() => Date.now());
   const [verifCat, setVerifCat] = useState<VerificationCategory>('IDENTITY');
   const [verifDocType, setVerifDocType] = useState<VerificationDocumentType>('NIN');
   const [docName, setDocName] = useState('national-id-nin.pdf');
@@ -1931,7 +1932,7 @@ export default function SettingsView({ initialSnapshot, initialTab }: SettingsVi
                 ) : (
                   scout.verifications.map((v) => {
                     const appealMs = v.reviewedAt
-                      ? Date.now() - new Date(v.reviewedAt).getTime()
+                      ? renderNowMs - new Date(v.reviewedAt).getTime()
                       : 0;
                     const appealExpired =
                       Boolean(v.reviewedAt) &&
