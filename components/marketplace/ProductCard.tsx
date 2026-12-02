@@ -440,19 +440,19 @@ export function ProductCard({
       {/* Details & Action Buttons directly on Page Canvas */}
       <div className="pt-3.5 flex-1 flex flex-col justify-between gap-3">
         <div>
-          {/* Product Name (18px) + Stacked Price (18px) & Delivery Fee (14px) */}
+          {/* Product Name (18px / weight 400) + Stacked Price (18px) & Delivery Fee (12px) */}
           <Link
             href={detailHref}
             className="flex items-start justify-between gap-3 group/title"
           >
-            <h3 className="font-sans text-[18px] font-medium leading-[24px] line-clamp-2 text-foreground group-hover/title:underline transition-colors min-w-0 flex-1">
+            <h3 className="font-sans text-[18px] font-normal leading-[24px] line-clamp-2 text-foreground group-hover/title:underline transition-colors min-w-0 flex-1">
               {product.title}
             </h3>
             <div className="shrink-0 text-right">
               <p className="font-numeric text-[18px] font-bold leading-[24px] tabular-nums text-foreground whitespace-nowrap">
                 {formatWholeNaira(product.priceKobo)}
               </p>
-              <p className="font-sans text-[14px] font-normal leading-[18px] tabular-nums text-muted-foreground whitespace-nowrap">
+              <p className="font-sans text-[12px] font-normal leading-[16px] tabular-nums text-muted-foreground whitespace-nowrap">
                 +{formatWholeNaira(product.deliveryFeeKobo)} for delivery
               </p>
             </div>
@@ -467,7 +467,7 @@ export function ProductCard({
         </div>
 
         {/* Bottom Row: Left = CreditCard (Buy) + ShareArrow (Share) + CopyPlus (Duplicate); Right = Stock left • Sold • Days */}
-        <div className="pt-2.5 border-t border-border/60 flex flex-wrap items-center justify-between gap-2">
+        <div className="pt-2.5 flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2 shrink-0">
             <button
               type="button"

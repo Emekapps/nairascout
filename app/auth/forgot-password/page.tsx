@@ -33,10 +33,36 @@ export default function ForgotPasswordPage() {
 
     setBusy(true);
     try {
-      await supabase.auth.resetPasswordForEmail(email.trim().toLowerCase(), {
-        redirectTo: `${window.location.origin}/auth/callback?next=/auth/reset-password`,
-      });
+      const { error: resetError } = await supabase.auth.resetPasswordForEmail(
+        email.trim().toLowerCase(),
+        {
+          redirectTo: `${window.location.origin}/auth/callback?next=/auth/reset-password`,
+        }
+      );
+      if (resetError) {
+        const isDeliveryOrRateLimit =
+          resetError.status === 429 ||
+          resetError.status === 500 ||
+          resetError.code === 'over_email_send_rate_limit' ||
+          /rate limit|too many|for security purposes|sending|smtp|mail/i.test(
+            resetError.message || ''
+          );
+        if (isDeliveryOrRateLimit) {
+          setError(
+            resetError.status === 429 ||
+              resetError.code === 'over_email_send_rate_limit' ||
+              /rate limit|for security purposes/i.test(resetError.message || '')
+              ? "Email delivery rate limit reached (Supabase's default mailer allows 2 auth emails per hour). Please wait before requesting another reset link or configure Custom SMTP in Supabase Auth."
+              : `Password reset email failed to send (${resetError.message}). Check Supabase Auth SMTP configuration.`
+          );
+          return;
+        }
+      }
       setSubmitted(true);
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : 'Unable to send password reset instructions.'
+      );
     } finally {
       setBusy(false);
     }

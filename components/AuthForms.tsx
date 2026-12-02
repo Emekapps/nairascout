@@ -157,7 +157,7 @@ export function LoginForm({
         return;
       }
 
-      await supabase.auth.signInWithOtp({
+      const { error: otpError } = await supabase.auth.signInWithOtp({
         email: normalizedEmail,
         options: {
           shouldCreateUser: true,
@@ -165,9 +165,51 @@ export function LoginForm({
         },
       });
 
+      if (otpError) {
+        const waitMatch = otpError.message?.match(/after\s+(\d+)\s+seconds/i);
+        const isRateLimit =
+          otpError.status === 429 ||
+          otpError.code === 'over_email_send_rate_limit' ||
+          /rate limit|too many requests|for security purposes/i.test(otpError.message || '');
+
+        if (waitMatch) {
+          setResendCooldown(Number(waitMatch[1]));
+        } else {
+          await fetch('/api/auth/otp-guard', {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              'X-Requested-With': 'NairaScout',
+            },
+            body: JSON.stringify({ action: 'request_rollback', email: normalizedEmail }),
+          }).catch(() => undefined);
+        }
+
+        setError(
+          isRateLimit
+            ? "Email delivery rate limit reached (Supabase's default mailer allows 2 auth emails per hour and 1 every 60 seconds). Wait before requesting another OTP, configure Custom SMTP in Supabase Auth, or sign in with your password."
+            : `Verification email could not be sent (${otpError.message || 'SMTP delivery error'}). Try signing in with your password instead.`
+        );
+        return;
+      }
+
       setResendCooldown(60);
       setInfo(`${ANTI_ENUMERATION_OTP_MESSAGE} Codes remain valid for 10 minutes.`);
       setOtpStep('verify');
+    } catch (err) {
+      await fetch('/api/auth/otp-guard', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Requested-With': 'NairaScout',
+        },
+        body: JSON.stringify({ action: 'request_rollback', email: normalizedEmail }),
+      }).catch(() => undefined);
+      setError(
+        err instanceof Error
+          ? `Unable to send verification code: ${err.message}`
+          : 'Unable to send verification code. Try signing in with your password.'
+      );
     } finally {
       setBusy(false);
     }
@@ -342,9 +384,22 @@ export function LoginForm({
           {error && (
             <div
               role="alert"
-              className="p-3 bg-destructive/10 border border-destructive/30 rounded-xl text-xs text-destructive"
+              className="p-3 bg-destructive/10 border border-destructive/30 rounded-xl text-xs text-destructive space-y-2"
             >
-              {error}
+              <p>{error}</p>
+              {mode === 'otp' && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMode('password');
+                    setError(null);
+                    setInfo(null);
+                  }}
+                  className="font-semibold underline text-foreground cursor-pointer"
+                >
+                  Switch to Password Sign In instead
+                </button>
+              )}
             </div>
           )}
 

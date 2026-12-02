@@ -9,19 +9,19 @@ import {
   CheckCircle2,
   ChevronLeft,
   ChevronRight,
+  CreditCard,
   ExternalLink,
   Flame,
   Minus,
   Play,
   Plus,
   RotateCcw,
-  Share2,
+  ShareArrow,
   ShieldCheck,
-  ShoppingBag,
   Star,
   Store,
   Truck,
-} from 'lucide-react';
+} from '@/components/icons';
 import type {
   MarketplaceOrder,
   NairaScoutSnapshot,
@@ -869,7 +869,14 @@ export default function ProductDetailView({
                   onClick={() => setCheckoutOpen(true)}
                   className="w-full h-12 px-5 rounded-xl bg-[#000000] hover:bg-[#1A1A1A] text-[#FFFFFF] dark:bg-[#FFFFFF] dark:hover:bg-[#E5E5E5] dark:text-[#000000] disabled:opacity-45 font-sans text-xs sm:text-sm font-bold uppercase tracking-wider inline-flex items-center justify-center gap-2 transition-colors cursor-pointer"
                 >
-                  <ShoppingBag className="w-4 h-4 shrink-0" aria-hidden="true" />
+                  <CreditCard
+                    strokeWidth={2}
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    fill="none"
+                    className="w-[18px] h-[18px] shrink-0"
+                    aria-hidden="true"
+                  />
                   <span className="font-numeric tabular-nums">
                     {outOfStock
                       ? 'Out of Stock'
@@ -882,7 +889,7 @@ export default function ProductDetailView({
                   onClick={() => setSharePanelOpen(true)}
                   className="w-full h-12 px-5 rounded-xl bg-[#2E5339] hover:bg-[#23412C] dark:bg-[#3A6B49] dark:hover:bg-[#305A3D] text-[#FFFFFF] font-sans text-xs sm:text-sm font-bold uppercase tracking-wider inline-flex items-center justify-center gap-2 transition-colors cursor-pointer"
                 >
-                  <Share2 className="w-4 h-4 shrink-0" aria-hidden="true" />
+                  <ShareArrow className="w-[18px] h-[18px] shrink-0" aria-hidden="true" />
                   <span>SHARE</span>
                 </button>
               </div>
@@ -1127,7 +1134,14 @@ export default function ProductDetailView({
             onClick={() => setCheckoutOpen(true)}
             className="inline-flex items-center justify-center gap-1.5 h-11 px-3 rounded-xl bg-[#000000] hover:bg-[#1A1A1A] text-[#FFFFFF] dark:bg-[#FFFFFF] dark:hover:bg-[#E5E5E5] dark:text-[#000000] disabled:opacity-45 font-sans text-xs font-bold uppercase tracking-wider transition-colors cursor-pointer"
           >
-            <ShoppingBag className="w-4 h-4 shrink-0" aria-hidden="true" />
+            <CreditCard
+              strokeWidth={2}
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              fill="none"
+              className="w-[18px] h-[18px] shrink-0"
+              aria-hidden="true"
+            />
             <span className="truncate">
               {outOfStock ? 'Out of Stock' : hasActiveReferral ? 'BUY REFERRAL' : 'BUY DIRECT'}
             </span>
@@ -1137,7 +1151,7 @@ export default function ProductDetailView({
             onClick={() => setSharePanelOpen(true)}
             className="inline-flex items-center justify-center gap-1.5 h-11 px-3 rounded-xl bg-[#2E5339] hover:bg-[#23412C] dark:bg-[#3A6B49] dark:hover:bg-[#305A3D] text-[#FFFFFF] font-sans text-xs font-bold uppercase tracking-wider transition-colors cursor-pointer"
           >
-            <Share2 className="w-4 h-4 shrink-0" aria-hidden="true" />
+            <ShareArrow className="w-[18px] h-[18px] shrink-0" aria-hidden="true" />
             <span>SHARE</span>
           </button>
         </div>

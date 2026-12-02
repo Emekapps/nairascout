@@ -114,6 +114,11 @@ export async function POST(req: NextRequest) {
       );
     }
 
+    if (action === 'request_rollback') {
+      store.delete(email);
+      return NextResponse.json({ ok: true });
+    }
+
     if (action === 'attempt_succeeded') {
       store.delete(email);
       return NextResponse.json({ ok: true });

@@ -1,9 +1,6 @@
 {
   "/api/nairascout/route": "app/api/nairascout/route.js",
-  "/api/auth/provision/route": "app/api/auth/provision/route.js",
   "/page": "app/page.js",
-  "/seller/setup/page": "app/seller/setup/page.js",
-  "/seller/hub/page": "app/seller/hub/page.js",
-  "/settings/page": "app/settings/page.js",
-  "/admin/page": "app/admin/page.js"
+  "/auth/login/page": "app/auth/login/page.js",
+  "/auth/forgot-password/page": "app/auth/forgot-password/page.js"
 }

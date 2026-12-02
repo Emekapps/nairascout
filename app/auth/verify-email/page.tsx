@@ -63,13 +63,35 @@ function VerifyEmailInner() {
         return;
       }
 
-      await supabase.auth.resend({
+      const { error: resendError } = await supabase.auth.resend({
         type: 'signup',
         email: normalizedEmail,
         options: {
           emailRedirectTo: `${window.location.origin}/auth/callback`,
         },
       });
+      if (resendError) {
+        const isRateLimit =
+          resendError.status === 429 ||
+          resendError.code === 'over_email_send_rate_limit' ||
+          /rate limit|for security purposes/i.test(resendError.message || '');
+        if (!isRateLimit) {
+          await fetch('/api/auth/otp-guard', {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              'X-Requested-With': 'NairaScout',
+            },
+            body: JSON.stringify({ action: 'request_rollback', email: normalizedEmail }),
+          }).catch(() => undefined);
+        }
+        setError(
+          isRateLimit
+            ? "Email delivery rate limit reached (Supabase's default mailer allows 2 auth emails per hour). Please wait before requesting another code."
+            : `Verification email failed to send (${resendError.message}).`
+        );
+        return;
+      }
       setResendCooldown(60);
       setInfo(
         'If an account matches this email address, instructions have been sent. Codes remain valid for 10 minutes.'
