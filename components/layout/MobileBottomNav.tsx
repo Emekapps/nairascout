@@ -59,6 +59,18 @@ export function MobileBottomNav({
 
   const isVerifiedSeller =
     authenticated && activeScout?.sellerVerificationStatus === 'VERIFIED';
+  const canAccessSellerPortal =
+    authenticated &&
+    Boolean(activeScout?.isSeller) &&
+    activeScout?.sellerProfile?.sellerStatus !== 'CLOSED' &&
+    (isVerifiedSeller ||
+      (Boolean(activeScout?.sellerRole) && activeScout?.sellerRole !== 'BUSINESS_OWNER'));
+  const canSeeListingsLink =
+    activeScout?.sellerRole === 'BUSINESS_OWNER' ||
+    Boolean(activeScout?.sellerPermissions?.canManageListings);
+  const canSeeOrdersLink =
+    activeScout?.sellerRole === 'BUSINESS_OWNER' ||
+    Boolean(activeScout?.sellerPermissions?.canManageOrders);
 
   const isHomeActive =
     pathname === '/' && (!activeTab || activeTab === 'marketplace');
@@ -305,8 +317,8 @@ export function MobileBottomNav({
                   <ChevronRight className="w-4 h-4 text-muted-foreground" aria-hidden="true" />
                 </Link>
 
-                {/* Seller Setup (when NOT yet Verified Seller) */}
-                {!isVerifiedSeller && (
+                {/* Seller Setup (when NOT yet Verified Seller or Team Member) */}
+                {!canAccessSellerPortal && (
                   <Link
                     href="/seller/setup"
                     onClick={() => setAccountSheetOpen(false)}
@@ -320,8 +332,8 @@ export function MobileBottomNav({
                   </Link>
                 )}
 
-                {/* Verified Seller Pages */}
-                {isVerifiedSeller && (
+                {/* Verified Seller & Team Member Pages */}
+                {canAccessSellerPortal && (
                   <>
                     <Link
                       href="/seller/hub"
@@ -335,29 +347,33 @@ export function MobileBottomNav({
                       <ChevronRight className="w-4 h-4 text-muted-foreground" aria-hidden="true" />
                     </Link>
 
-                    <Link
-                      href="/seller/listings"
-                      onClick={() => setAccountSheetOpen(false)}
-                      className="w-full flex items-center justify-between gap-3 px-3.5 py-3 rounded-xl hover:bg-muted text-sm font-medium text-foreground"
-                    >
-                      <span className="flex items-center gap-3">
-                        <Package className="w-4 h-4 text-muted-foreground" aria-hidden="true" />
-                        Listings
-                      </span>
-                      <ChevronRight className="w-4 h-4 text-muted-foreground" aria-hidden="true" />
-                    </Link>
+                    {canSeeListingsLink && (
+                      <Link
+                        href="/seller/listings"
+                        onClick={() => setAccountSheetOpen(false)}
+                        className="w-full flex items-center justify-between gap-3 px-3.5 py-3 rounded-xl hover:bg-muted text-sm font-medium text-foreground"
+                      >
+                        <span className="flex items-center gap-3">
+                          <Package className="w-4 h-4 text-muted-foreground" aria-hidden="true" />
+                          Listings
+                        </span>
+                        <ChevronRight className="w-4 h-4 text-muted-foreground" aria-hidden="true" />
+                      </Link>
+                    )}
 
-                    <Link
-                      href="/seller/orders"
-                      onClick={() => setAccountSheetOpen(false)}
-                      className="w-full flex items-center justify-between gap-3 px-3.5 py-3 rounded-xl hover:bg-muted text-sm font-medium text-foreground"
-                    >
-                      <span className="flex items-center gap-3">
-                        <ReceiptText className="w-4 h-4 text-muted-foreground" aria-hidden="true" />
-                        Order Fulfilment
-                      </span>
-                      <ChevronRight className="w-4 h-4 text-muted-foreground" aria-hidden="true" />
-                    </Link>
+                    {canSeeOrdersLink && (
+                      <Link
+                        href="/seller/orders"
+                        onClick={() => setAccountSheetOpen(false)}
+                        className="w-full flex items-center justify-between gap-3 px-3.5 py-3 rounded-xl hover:bg-muted text-sm font-medium text-foreground"
+                      >
+                        <span className="flex items-center gap-3">
+                          <ReceiptText className="w-4 h-4 text-muted-foreground" aria-hidden="true" />
+                          Order Fulfilment
+                        </span>
+                        <ChevronRight className="w-4 h-4 text-muted-foreground" aria-hidden="true" />
+                      </Link>
+                    )}
                   </>
                 )}
 

@@ -224,13 +224,18 @@ export async function POST(req: NextRequest) {
       });
     }
 
-    // NS-SEL-155: Store pause & resume toggle
+    // NS-SEL-155 & NS-BIZ-090 (7.11.5.10): Store pause & resume toggle with optional reason & reopening date
     if (action === 'toggle_store_pause') {
       const paused = Boolean(body.paused);
-      const res = await toggleSellerStorePause(actorUserId, paused);
+      const res = await toggleSellerStorePause(actorUserId, paused, {
+        reason: typeof body.reason === 'string' ? body.reason : null,
+        reopenAt: typeof body.reopenAt === 'string' ? body.reopenAt : null,
+      });
       return NextResponse.json({
         ok: true,
         isStorePaused: res.isStorePaused,
+        storePauseReason: res.storePauseReason,
+        storeReopenAt: res.storeReopenAt,
         snapshot: await getNairaScoutSnapshot(actorUserId),
       });
     }

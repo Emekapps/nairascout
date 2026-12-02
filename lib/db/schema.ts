@@ -221,6 +221,8 @@ export const sellerProfiles = pgTable('seller_profiles', {
   sellerStatus: sellerStatusEnum('seller_status').default('ACTIVATION_PENDING').notNull(),
   isStorePaused: boolean('is_store_paused').default(false).notNull(),
   storePausedAt: timestamp('store_paused_at', { withTimezone: true }),
+  storePauseReason: text('store_pause_reason'),
+  storeReopenAt: timestamp('store_reopen_at', { withTimezone: true }),
   sellerLga: text('seller_lga'),
   subscriptionPlan: subscriptionPlanEnum('subscription_plan').default('STARTER').notNull(),
   subscriptionStatus: subscriptionStatusEnum('subscription_status').default('ACTIVE').notNull(),
@@ -243,6 +245,7 @@ export interface SellerTeamPermissions {
   canManageListings: boolean;
   canManageOrders: boolean;
   canViewAnalytics: boolean;
+  canViewFinancials?: boolean;
   canManageBilling: boolean;
   canManageTeam: boolean;
 }

@@ -648,6 +648,8 @@ export async function ensureCommerceTables(
           ADD COLUMN IF NOT EXISTS authorised_rep_contact text,
           ADD COLUMN IF NOT EXISTS is_store_paused boolean NOT NULL DEFAULT false,
           ADD COLUMN IF NOT EXISTS store_paused_at timestamptz,
+          ADD COLUMN IF NOT EXISTS store_pause_reason text,
+          ADD COLUMN IF NOT EXISTS store_reopen_at timestamptz,
           ADD COLUMN IF NOT EXISTS subscription_started_at timestamptz,
           ADD COLUMN IF NOT EXISTS grace_period_ends_at timestamptz,
           ADD COLUMN IF NOT EXISTS cancel_at_period_end boolean NOT NULL DEFAULT false,

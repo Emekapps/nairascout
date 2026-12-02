@@ -99,6 +99,7 @@ export default function DedicatedAppView({
     void queryClient.invalidateQueries({ queryKey: ['scout-activity'] });
     void queryClient.invalidateQueries({ queryKey: ['scout-commissions'] });
     void queryClient.invalidateQueries({ queryKey: ['wallet-ledger'] });
+    void queryClient.invalidateQueries({ queryKey: ['seller-dashboard'] });
   };
 
   const callJsonApi = async (
@@ -296,16 +297,44 @@ export default function DedicatedAppView({
     return true;
   };
 
-  const handleToggleStorePause = async (paused: boolean) => {
-    const data = await callApi({ action: 'toggle_store_pause', paused });
+  const handleToggleStorePause = async (
+    paused: boolean,
+    options?: { reason?: string | null; reopenAt?: string | null }
+  ) => {
+    const data = await callApi({
+      action: 'toggle_store_pause',
+      paused,
+      reason: options?.reason ?? null,
+      reopenAt: options?.reopenAt ?? null,
+    });
     if (data?.ok) {
+      invalidateScoutQueries();
       showFeedback(
         'ok',
         paused
-          ? 'Store paused. Your listings are hidden from Marketplace checkout until resumed.'
-          : 'Store resumed. Active listings are visible in the Marketplace again.'
+          ? 'Store paused. Your listings remain inspectable while checkout is disabled until resumed.'
+          : 'Store resumed. Active listings are open for purchase in the Marketplace again.'
       );
     }
+  };
+
+  const handleUpdateSellerSettings = async (patch: {
+    sellerName?: string;
+    description?: string;
+    businessCategory?: string;
+    businessContactEmail?: string | null;
+    businessContactPhone?: string | null;
+    sellerState?: string | null;
+    sellerLga?: string | null;
+    businessAddress?: string | null;
+    authorisedRepName?: string | null;
+    authorisedRepContact?: string | null;
+  }): Promise<boolean> => {
+    const data = await callJsonApi('/api/seller/settings', patch, 'PATCH');
+    if (!data?.ok) return false;
+    invalidateScoutQueries();
+    showFeedback('ok', 'Seller business profile & contact settings updated.');
+    return true;
   };
 
   const handleSaveSellerDraft = async (
@@ -352,6 +381,7 @@ export default function DedicatedAppView({
   const handleManageTeam = async (payload: Record<string, unknown>): Promise<boolean> => {
     const data = await callJsonApi('/api/seller/team', payload);
     if (!data) return false;
+    invalidateScoutQueries();
     showFeedback('ok', 'Business Seller team updated.');
     return true;
   };
@@ -591,10 +621,15 @@ export default function DedicatedAppView({
               onSelectPlan={handleSelectPlan}
               onManageSubscription={handleManageSubscription}
               onToggleStorePause={handleToggleStorePause}
+              onUpdateSellerSettings={handleUpdateSellerSettings}
               onSaveSellerDraft={handleSaveSellerDraft}
               onActivateSeller={handleActivateSeller}
               onManageTeam={handleManageTeam}
-              onLogoUpdated={setSnapshot}
+              onLogoUpdated={(next) => {
+                invalidateScoutQueries();
+                setSnapshot(next);
+              }}
+              onSnapshotUpdated={setSnapshot}
             />
           )}
 

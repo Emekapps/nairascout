@@ -67,6 +67,7 @@ export const SELLER_TEAM_ROLE_PERMISSIONS: Record<SellerTeamRole, SellerTeamPerm
     canManageListings: true,
     canManageOrders: true,
     canViewAnalytics: true,
+    canViewFinancials: true,
     canManageBilling: true,
     canManageTeam: true,
   },
@@ -74,6 +75,7 @@ export const SELLER_TEAM_ROLE_PERMISSIONS: Record<SellerTeamRole, SellerTeamPerm
     canManageListings: true,
     canManageOrders: true,
     canViewAnalytics: true,
+    canViewFinancials: false,
     canManageBilling: false,
     canManageTeam: true,
   },
@@ -81,6 +83,7 @@ export const SELLER_TEAM_ROLE_PERMISSIONS: Record<SellerTeamRole, SellerTeamPerm
     canManageListings: true,
     canManageOrders: false,
     canViewAnalytics: false,
+    canViewFinancials: false,
     canManageBilling: false,
     canManageTeam: false,
   },
@@ -88,6 +91,7 @@ export const SELLER_TEAM_ROLE_PERMISSIONS: Record<SellerTeamRole, SellerTeamPerm
     canManageListings: false,
     canManageOrders: true,
     canViewAnalytics: false,
+    canViewFinancials: false,
     canManageBilling: false,
     canManageTeam: false,
   },
@@ -95,6 +99,7 @@ export const SELLER_TEAM_ROLE_PERMISSIONS: Record<SellerTeamRole, SellerTeamPerm
     canManageListings: false,
     canManageOrders: false,
     canViewAnalytics: true,
+    canViewFinancials: true,
     canManageBilling: false,
     canManageTeam: false,
   },
@@ -102,10 +107,29 @@ export const SELLER_TEAM_ROLE_PERMISSIONS: Record<SellerTeamRole, SellerTeamPerm
     canManageListings: false,
     canManageOrders: false,
     canViewAnalytics: true,
+    canViewFinancials: false,
     canManageBilling: false,
     canManageTeam: false,
   },
 };
+
+// NS-BIZ-078 (7.11.5.9): Least-privilege access to Seller financial summary balances & settlements
+export function hasSellerFinancialAccess(
+  seller:
+    | {
+        role: SellerTeamRole;
+        permissions: SellerTeamPermissions;
+      }
+    | null
+    | undefined
+): boolean {
+  if (!seller) return false;
+  if (seller.role === 'BUSINESS_OWNER') return true;
+  if (typeof seller.permissions?.canViewFinancials === 'boolean') {
+    return seller.permissions.canViewFinancials;
+  }
+  return Boolean(SELLER_TEAM_ROLE_PERMISSIONS[seller.role]?.canViewFinancials);
+}
 
 export type CapabilityCode =
   | 'CREATE_REFERRAL'

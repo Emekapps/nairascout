@@ -324,6 +324,21 @@ export default function SellerPublicProfileView({
                 {seller.description}
               </p>
             )}
+
+            {seller.isStorePaused && (
+              <div className="rounded-xl border border-amber-500/40 bg-amber-500/10 p-3.5 text-xs text-amber-900 dark:text-amber-200 space-y-1">
+                <p className="font-bold">Store Paused — Purchases Disabled</p>
+                <p>
+                  {seller.storePauseReason ||
+                    'This storefront is temporarily paused. Listings remain open for inspection and Share referrals, while checkouts are paused until the Seller reopens.'}
+                </p>
+                {seller.storeReopenAt && (
+                  <p className="font-semibold">
+                    Expected reopening: {seller.storeReopenAt.slice(0, 10)}
+                  </p>
+                )}
+              </div>
+            )}
           </section>
 
           {/* Seller Published Listings */}

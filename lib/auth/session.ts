@@ -17,6 +17,7 @@ import {
   normalizeAdminRole,
   normalizeTeamRole,
   RestrictionScope,
+  SELLER_TEAM_ROLE_PERMISSIONS,
   SubscriptionPlan,
   UserAuthContext,
 } from '@/lib/auth/rbac';
@@ -134,6 +135,10 @@ export async function loadDbAuthContext(userId: string): Promise<UserAuthContext
       .where(eq(verificationRecords.sellerProfileId, targetSeller.id));
     const sellerVerif = verifRows.find((v) => v.category === 'SELLER');
 
+    const resolvedRole = teamMemberRecord
+      ? normalizeTeamRole(teamMemberRecord.role)
+      : 'BUSINESS_OWNER';
+    const roleDefaults = SELLER_TEAM_ROLE_PERMISSIONS[resolvedRole];
     sellerCtx = {
       sellerProfileId: targetSeller.id,
       sellerType: targetSeller.sellerType,
@@ -145,13 +150,23 @@ export async function loadDbAuthContext(userId: string): Promise<UserAuthContext
       sellerVerificationStatus: normalizeVerificationStatus(sellerVerif?.status ?? 'NOT_STARTED'),
       subscriptionPlan: targetSeller.subscriptionPlan as SubscriptionPlan,
       subscriptionStatus: normalizeSubscriptionStatus(targetSeller.subscriptionStatus),
-      role: teamMemberRecord ? normalizeTeamRole(teamMemberRecord.role) : 'BUSINESS_OWNER',
+      role: resolvedRole,
       permissions: teamMemberRecord
-        ? teamMemberRecord.permissions
+        ? {
+            canManageListings: Boolean(teamMemberRecord.permissions?.canManageListings),
+            canManageOrders: Boolean(teamMemberRecord.permissions?.canManageOrders),
+            canViewAnalytics: Boolean(teamMemberRecord.permissions?.canViewAnalytics),
+            canViewFinancials: Boolean(
+              teamMemberRecord.permissions?.canViewFinancials ?? roleDefaults.canViewFinancials
+            ),
+            canManageBilling: false,
+            canManageTeam: Boolean(teamMemberRecord.permissions?.canManageTeam),
+          }
         : {
             canManageListings: true,
             canManageOrders: true,
             canViewAnalytics: true,
+            canViewFinancials: true,
             canManageBilling: true,
             canManageTeam: true,
           },

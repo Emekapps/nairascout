@@ -337,3 +337,68 @@ export function calculateProratedUpgradeKobo(params: {
     creditAppliedKobo,
   };
 }
+
+// NS-SEL-070 (Blueprint Part C Resolutions 1 & 2):
+// Publication allowances reset at the start of each Seller's 30-day subscription billing cycle (never calendar month),
+// and unused allowances expire at cycle end with zero carryover.
+export function getSellerPublicationCycleWindow(
+  params: {
+    subscriptionPlan?: SubscriptionPlan;
+    subscriptionStartedAt?: Date | string | null;
+    subscriptionExpiresAt?: Date | string | null;
+    createdAt?: Date | string | null;
+  },
+  now: Date = new Date()
+): {
+  cycleStart: Date;
+  cycleEnd: Date;
+  label: string;
+} {
+  const cycleMs = SUBSCRIPTION_CYCLE_DAYS * 24 * 60 * 60 * 1000;
+  const parseDate = (val: Date | string | null | undefined): Date | null => {
+    if (!val) return null;
+    const d = val instanceof Date ? val : new Date(val);
+    return Number.isNaN(d.getTime()) ? null : d;
+  };
+
+  const expiresAt = parseDate(params.subscriptionExpiresAt);
+  const startedAt = parseDate(params.subscriptionStartedAt);
+  const createdAt = parseDate(params.createdAt);
+
+  let cycleStart: Date;
+  let cycleEnd: Date;
+
+  if (
+    params.subscriptionPlan &&
+    params.subscriptionPlan !== 'STARTER' &&
+    expiresAt &&
+    expiresAt.getTime() > now.getTime()
+  ) {
+    cycleEnd = expiresAt;
+    cycleStart = new Date(expiresAt.getTime() - cycleMs);
+  } else {
+    const anchor = startedAt ?? createdAt ?? now;
+    if (anchor.getTime() > now.getTime()) {
+      cycleStart = now;
+      cycleEnd = new Date(now.getTime() + cycleMs);
+    } else {
+      const elapsedCycles = Math.floor((now.getTime() - anchor.getTime()) / cycleMs);
+      cycleStart = new Date(anchor.getTime() + elapsedCycles * cycleMs);
+      cycleEnd = new Date(cycleStart.getTime() + cycleMs);
+    }
+  }
+
+  const fmt = (d: Date) =>
+    new Intl.DateTimeFormat('en-NG', {
+      day: 'numeric',
+      month: 'short',
+      timeZone: 'Africa/Lagos',
+    }).format(d);
+
+  return {
+    cycleStart,
+    cycleEnd,
+    label: `${fmt(cycleStart)} – ${fmt(cycleEnd)}`,
+  };
+}
+

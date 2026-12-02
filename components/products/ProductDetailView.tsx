@@ -266,6 +266,8 @@ export default function ProductDetailView({
   const isExpiredReferral = activeReferralEvent?.status === 'expired';
   const hasActiveReferral = Boolean(activeReferralEvent && !isExpiredReferral);
   const outOfStock = liveProduct.stock <= 0;
+  const storePaused = Boolean(liveProduct.isStorePaused);
+  const purchaseDisabled = outOfStock || storePaused;
   const effectiveQuantity = outOfStock
     ? 1
     : Math.max(1, Math.min(liveProduct.stock, selectedQuantity));
@@ -861,13 +863,28 @@ export default function ProductDetailView({
                 ))}
               </ul>
 
-              {/* NS-PDP-006: Action Buttons (Rich Saddle Bronze #6B4214 BUY DIRECT + Deep Forest Olive #2E5339 REFER) */}
+              {storePaused && (
+                <div className="rounded-xl border border-amber-500/40 bg-amber-500/10 p-3.5 text-xs text-amber-900 dark:text-amber-200 space-y-1">
+                  <p className="font-bold">Store Paused — Purchases Disabled</p>
+                  <p>
+                    {liveProduct.storePauseReason ||
+                      'This storefront is temporarily paused by the Seller. Purchases are disabled until the store reopens, while product details and Share links remain available.'}
+                  </p>
+                  {liveProduct.storeReopenAt && (
+                    <p className="font-semibold">
+                      Expected reopening: {liveProduct.storeReopenAt.slice(0, 10)}
+                    </p>
+                  )}
+                </div>
+              )}
+
+              {/* NS-PDP-006: Action Buttons */}
               <div className="space-y-2.5 pt-1">
                 <button
                   type="button"
-                  disabled={outOfStock}
+                  disabled={purchaseDisabled}
                   onClick={() => setCheckoutOpen(true)}
-                  className="w-full h-12 px-5 rounded-xl bg-[#000000] hover:bg-[#1A1A1A] text-[#FFFFFF] dark:bg-[#FFFFFF] dark:hover:bg-[#E5E5E5] dark:text-[#000000] disabled:opacity-45 font-sans text-xs sm:text-sm font-bold uppercase tracking-wider inline-flex items-center justify-center gap-2 transition-colors cursor-pointer"
+                  className="w-full h-12 px-5 rounded-xl bg-[#000000] hover:bg-[#1A1A1A] text-[#FFFFFF] dark:bg-[#FFFFFF] dark:hover:bg-[#E5E5E5] dark:text-[#000000] disabled:opacity-45 disabled:cursor-not-allowed font-sans text-xs sm:text-sm font-bold uppercase tracking-wider inline-flex items-center justify-center gap-2 transition-colors cursor-pointer"
                 >
                   <CreditCard
                     strokeWidth={2}
@@ -878,9 +895,11 @@ export default function ProductDetailView({
                     aria-hidden="true"
                   />
                   <span className="font-numeric tabular-nums">
-                    {outOfStock
-                      ? 'Out of Stock'
-                      : `${hasActiveReferral ? 'BUY VIA REFERRAL' : 'BUY DIRECT'} — ${formatWholeNaira(totalWithDeliveryKobo)}`}
+                    {storePaused
+                      ? 'Store Paused — Purchases Disabled'
+                      : outOfStock
+                        ? 'Out of Stock'
+                        : `${hasActiveReferral ? 'BUY VIA REFERRAL' : 'BUY DIRECT'} — ${formatWholeNaira(totalWithDeliveryKobo)}`}
                   </span>
                 </button>
 
@@ -1130,9 +1149,9 @@ export default function ProductDetailView({
         <div className="max-w-lg mx-auto grid grid-cols-2 gap-2.5">
           <button
             type="button"
-            disabled={outOfStock}
+            disabled={purchaseDisabled}
             onClick={() => setCheckoutOpen(true)}
-            className="inline-flex items-center justify-center gap-1.5 h-11 px-3 rounded-xl bg-[#000000] hover:bg-[#1A1A1A] text-[#FFFFFF] dark:bg-[#FFFFFF] dark:hover:bg-[#E5E5E5] dark:text-[#000000] disabled:opacity-45 font-sans text-xs font-bold uppercase tracking-wider transition-colors cursor-pointer"
+            className="inline-flex items-center justify-center gap-1.5 h-11 px-3 rounded-xl bg-[#000000] hover:bg-[#1A1A1A] text-[#FFFFFF] dark:bg-[#FFFFFF] dark:hover:bg-[#E5E5E5] dark:text-[#000000] disabled:opacity-45 disabled:cursor-not-allowed font-sans text-xs font-bold uppercase tracking-wider transition-colors cursor-pointer"
           >
             <CreditCard
               strokeWidth={2}
@@ -1143,7 +1162,13 @@ export default function ProductDetailView({
               aria-hidden="true"
             />
             <span className="truncate">
-              {outOfStock ? 'Out of Stock' : hasActiveReferral ? 'BUY REFERRAL' : 'BUY DIRECT'}
+              {storePaused
+                ? 'Store Paused'
+                : outOfStock
+                  ? 'Out of Stock'
+                  : hasActiveReferral
+                    ? 'BUY REFERRAL'
+                    : 'BUY DIRECT'}
             </span>
           </button>
           <button

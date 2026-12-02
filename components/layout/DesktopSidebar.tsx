@@ -48,6 +48,18 @@ export function DesktopSidebar({
   const pathname = usePathname();
   const isVerifiedSeller =
     authenticated && activeScout?.sellerVerificationStatus === 'VERIFIED';
+  const canAccessSellerPortal =
+    authenticated &&
+    Boolean(activeScout?.isSeller) &&
+    activeScout?.sellerProfile?.sellerStatus !== 'CLOSED' &&
+    (isVerifiedSeller ||
+      (Boolean(activeScout?.sellerRole) && activeScout?.sellerRole !== 'BUSINESS_OWNER'));
+  const canSeeListingsLink =
+    activeScout?.sellerRole === 'BUSINESS_OWNER' ||
+    Boolean(activeScout?.sellerPermissions?.canManageListings);
+  const canSeeOrdersLink =
+    activeScout?.sellerRole === 'BUSINESS_OWNER' ||
+    Boolean(activeScout?.sellerPermissions?.canManageOrders);
 
   const isRouteActive = (href: string, legacyTab?: NavTab) => {
     if (pathname === '/' && legacyTab && activeTab === legacyTab) return true;
@@ -189,7 +201,7 @@ export function DesktopSidebar({
           <p className="px-3 pb-1 text-[11px] font-sans font-semibold uppercase tracking-wider text-muted-foreground">
             Seller
           </p>
-          {isVerifiedSeller ? (
+          {canAccessSellerPortal ? (
             <>
               <Link href="/seller/hub" className={linkClass(isRouteActive('/seller/hub'))}>
                 <span className="flex items-center gap-3 min-w-0">
@@ -197,21 +209,25 @@ export function DesktopSidebar({
                   <span className="truncate">Seller Hub</span>
                 </span>
               </Link>
-              <Link
-                href="/seller/listings"
-                className={linkClass(isRouteActive('/seller/listings'))}
-              >
-                <span className="flex items-center gap-3 min-w-0">
-                  <Package className="w-4 h-4 shrink-0" aria-hidden="true" />
-                  <span className="truncate">Listings</span>
-                </span>
-              </Link>
-              <Link href="/seller/orders" className={linkClass(isRouteActive('/seller/orders'))}>
-                <span className="flex items-center gap-3 min-w-0">
-                  <ReceiptText className="w-4 h-4 shrink-0" aria-hidden="true" />
-                  <span className="truncate">Order Fulfilment</span>
-                </span>
-              </Link>
+              {canSeeListingsLink && (
+                <Link
+                  href="/seller/listings"
+                  className={linkClass(isRouteActive('/seller/listings'))}
+                >
+                  <span className="flex items-center gap-3 min-w-0">
+                    <Package className="w-4 h-4 shrink-0" aria-hidden="true" />
+                    <span className="truncate">Listings</span>
+                  </span>
+                </Link>
+              )}
+              {canSeeOrdersLink && (
+                <Link href="/seller/orders" className={linkClass(isRouteActive('/seller/orders'))}>
+                  <span className="flex items-center gap-3 min-w-0">
+                    <ReceiptText className="w-4 h-4 shrink-0" aria-hidden="true" />
+                    <span className="truncate">Order Fulfilment</span>
+                  </span>
+                </Link>
+              )}
             </>
           ) : (
             <Link href="/seller/setup" className={linkClass(isRouteActive('/seller/setup'))}>

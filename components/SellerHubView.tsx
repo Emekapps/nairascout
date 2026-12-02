@@ -1,10 +1,14 @@
 'use client';
 
-// NS-UI-310 & NS-UI-317: Dedicated Seller Setup, Seller Hub, Listings & Order Fulfilment Views
-import { useRef, useState } from 'react';
+// NS-UI-310 & NS-UI-317 & NS-BIZ-001..110: Dedicated Seller Setup, Seller Hub, Dashboard, Listings & Order Fulfilment Views
+import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
+import { useQuery } from '@tanstack/react-query';
 import {
   AlertTriangle,
+  BarChart3,
+  Bell,
+  Calendar,
   Camera,
   CheckCircle2,
   ChevronDown,
@@ -14,9 +18,13 @@ import {
   Pause,
   Pencil,
   Play,
+  RefreshCw,
   RotateCcw,
+  Search,
+  Settings,
   ShieldCheck,
   Store,
+  TrendingUp,
   Users,
   XCircle,
 } from '@/components/icons';
@@ -30,6 +38,7 @@ import type {
 } from '@/lib/nairascout-store';
 import {
   calculateProratedUpgradeKobo,
+  getSellerPublicationCycleWindow,
   planIdToEnum,
   SELLER_CLASSIFICATION_DOC_REQUIREMENTS,
   SELLER_PLANS,
@@ -47,13 +56,25 @@ import { DismissibleNoticePanel } from './shared/DismissibleNoticePanel';
 import type { SellerTeamPermissions } from '@/lib/db/schema';
 import {
   ALL_SELLER_TEAM_ROLES,
+  hasSellerFinancialAccess,
   SELLER_TEAM_ROLE_PERMISSIONS,
   SPRAWL_MAX_TEAM_SEATS,
   type SellerTeamRole,
 } from '@/lib/auth/rbac';
 import { createSupabaseBrowserClient } from '@/lib/supabase/client';
+import type {
+  SellerDashboardData,
+  SellerReportingPeriod,
+} from '@/lib/seller-dashboard';
+import {
+  SellerAnalyticsPanel,
+  SellerFinancePanel,
+  SellerOverviewPanel,
+  SellerSettingsAndNotificationsPanel,
+} from './seller/SellerDashboardPanels';
 
 export type SellerViewMode = 'all' | 'setup' | 'hub' | 'listings' | 'orders';
+export type SellerHubTab = 'overview' | 'analytics' | 'finance' | 'plans' | 'settings' | 'team';
 
 interface SellerHubViewProps {
   snapshot: NairaScoutSnapshot;
@@ -78,7 +99,22 @@ interface SellerHubViewProps {
     planId?: SellerPlanId;
     retainedListingIds?: string[];
   }) => Promise<boolean>;
-  onToggleStorePause?: (paused: boolean) => Promise<void>;
+  onToggleStorePause?: (
+    paused: boolean,
+    options?: { reason?: string | null; reopenAt?: string | null }
+  ) => Promise<void>;
+  onUpdateSellerSettings?: (patch: {
+    sellerName?: string;
+    description?: string;
+    businessCategory?: string;
+    businessContactEmail?: string | null;
+    businessContactPhone?: string | null;
+    sellerState?: string | null;
+    sellerLga?: string | null;
+    businessAddress?: string | null;
+    authorisedRepName?: string | null;
+    authorisedRepContact?: string | null;
+  }) => Promise<boolean>;
   onSaveSellerDraft?: (draft: Record<string, unknown> | null) => Promise<boolean>;
   onActivateSeller: (payload: {
     sellerType: 'INDIVIDUAL' | 'BUSINESS';
@@ -105,6 +141,7 @@ interface SellerHubViewProps {
   }) => Promise<boolean>;
   onManageTeam: (payload: Record<string, unknown>) => Promise<boolean>;
   onLogoUpdated?: (nextSnapshot: NairaScoutSnapshot) => void;
+  onSnapshotUpdated?: (nextSnapshot: NairaScoutSnapshot) => void;
 }
 
 const PLAN_ORDER_INDEX: Record<SellerPlanId, number> = {
@@ -113,6 +150,13 @@ const PLAN_ORDER_INDEX: Record<SellerPlanId, number> = {
   growth: 2,
   sprawl: 3,
 };
+
+function getDefaultLagosDateRange() {
+  const now = new Date();
+  const toIso = now.toISOString().slice(0, 10);
+  const fromIso = new Date(now.getTime() - 29 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+  return { fromIso, toIso };
+}
 
 export default function SellerHubView({
   snapshot,
@@ -124,12 +168,29 @@ export default function SellerHubView({
   onSelectPlan,
   onManageSubscription,
   onToggleStorePause,
+  onUpdateSellerSettings,
   onSaveSellerDraft,
   onActivateSeller,
   onManageTeam,
   onLogoUpdated,
+  onSnapshotUpdated,
 }: SellerHubViewProps) {
-  const [subTab, setSubTab] = useState<'operations' | 'plans' | 'team'>('operations');
+  const [subTab, setSubTab] = useState<SellerHubTab>('overview');
+  const [nowMs, setNowMs] = useState<number>(0);
+  const [reportingPeriod, setReportingPeriod] = useState<SellerReportingPeriod>('last_30_days');
+  const [{ fromIso: defaultFrom, toIso: defaultTo }] = useState(() => getDefaultLagosDateRange());
+  const [customFrom, setCustomFrom] = useState(defaultFrom);
+  const [customTo, setCustomTo] = useState(defaultTo);
+
+  // Listings & Orders search/filter controls (NS-BIZ-026..040)
+  const [listingSearch, setListingSearch] = useState('');
+  const [listingStatusFilter, setListingStatusFilter] = useState<
+    'ALL' | 'PUBLISHED' | 'DRAFT' | 'EXPIRED' | 'WITHDRAWN' | 'SUSPENDED'
+  >('ALL');
+  const [orderSearch, setOrderSearch] = useState('');
+  const [orderStatusFilter, setOrderStatusFilter] = useState<
+    'ALL' | 'OPEN' | OrderFulfilmentStatus
+  >('ALL');
 
   const activeCategoryNames =
     snapshot.categories && snapshot.categories.length > 0
@@ -233,6 +294,52 @@ export default function SellerHubView({
   const [editMemberPerms, setEditMemberPerms] = useState<SellerTeamPermissions>(
     SELLER_TEAM_ROLE_PERMISSIONS.PRODUCT_MANAGER
   );
+
+  // Sync optional ?tab=... query parameter and client clock asynchronously without SSR mismatch or cascading sync setState
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const frameId = window.requestAnimationFrame(() => {
+      setNowMs(Date.now());
+      const rawTab = new URLSearchParams(window.location.search).get('tab');
+      if (rawTab === 'operations') {
+        setSubTab('overview');
+      } else if (
+        rawTab === 'overview' ||
+        rawTab === 'analytics' ||
+        rawTab === 'finance' ||
+        rawTab === 'plans' ||
+        rawTab === 'settings' ||
+        rawTab === 'team'
+      ) {
+        setSubTab(rawTab);
+      }
+    });
+    return () => window.cancelAnimationFrame(frameId);
+  }, []);
+
+  const hasSellerProfile = Boolean(snapshot.authenticated && snapshot.activeScout?.sellerProfile);
+  const dashboardSellerId = snapshot.activeScout?.sellerProfile?.id ?? 'none';
+
+  const dashboardQuery = useQuery<SellerDashboardData>({
+    queryKey: ['seller-dashboard', dashboardSellerId, reportingPeriod, customFrom, customTo],
+    enabled: hasSellerProfile && (viewMode === 'all' || viewMode === 'hub'),
+    staleTime: 5 * 60 * 1000,
+    queryFn: async () => {
+      const params = new URLSearchParams({ period: reportingPeriod });
+      if (reportingPeriod === 'custom') {
+        if (customFrom) params.set('from', customFrom);
+        if (customTo) params.set('to', customTo);
+      }
+      const res = await fetch(`/api/seller/dashboard?${params.toString()}`, {
+        headers: { 'X-Requested-With': 'NairaScout' },
+      });
+      const json = await res.json();
+      if (!res.ok) {
+        throw new Error(json.error || 'Could not load Seller Dashboard.');
+      }
+      return json as SellerDashboardData;
+    },
+  });
 
   const handleLogoFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -1010,6 +1117,38 @@ export default function SellerHubView({
   const currentPlan = SELLER_PLANS[scout.sellerPlan];
   const { sellerStats } = snapshot;
   const sellerProfile = scout.sellerProfile;
+
+  const teamRole = (scout.sellerRole ?? 'BUSINESS_OWNER') as SellerTeamRole;
+  const teamPerms = scout.sellerPermissions ?? SELLER_TEAM_ROLE_PERMISSIONS.BUSINESS_OWNER;
+  const canManageListings =
+    teamRole === 'BUSINESS_OWNER' ||
+    teamRole === 'BUSINESS_ADMIN' ||
+    Boolean(teamPerms.canManageListings);
+  const canManageOrders =
+    teamRole === 'BUSINESS_OWNER' ||
+    teamRole === 'BUSINESS_ADMIN' ||
+    Boolean(teamPerms.canManageOrders);
+  const canViewAnalytics =
+    teamRole === 'BUSINESS_OWNER' ||
+    teamRole === 'BUSINESS_ADMIN' ||
+    Boolean(teamPerms.canViewAnalytics);
+  const canViewFinancials = hasSellerFinancialAccess({
+    role: teamRole,
+    permissions: teamPerms,
+  });
+  const canManageBilling =
+    teamRole === 'BUSINESS_OWNER' || Boolean(teamPerms.canManageBilling);
+  const canManageTeam =
+    teamRole === 'BUSINESS_OWNER' ||
+    teamRole === 'BUSINESS_ADMIN' ||
+    Boolean(teamPerms.canManageTeam);
+
+  const publicationCycle = getSellerPublicationCycleWindow({
+    subscriptionPlan: planIdToEnum(scout.sellerPlan),
+    subscriptionExpiresAt: sellerProfile.subscriptionExpiresAt,
+    createdAt: sellerProfile.createdAt,
+  });
+
   const publishRestriction = scout.activeRestrictions?.find(
     (r) => r.status === 'ACTIVE' && r.capabilityCode === 'PUBLISH_LISTING'
   );
@@ -1166,7 +1305,37 @@ export default function SellerHubView({
     setEditDescription(lst.description);
   };
 
-  const listingsSectionNode = (
+  const filteredListings = snapshot.sellerListings.filter((lst) => {
+    if (listingStatusFilter !== 'ALL' && lst.status !== listingStatusFilter) {
+      return false;
+    }
+    const q = listingSearch.trim().toLowerCase();
+    if (!q) return true;
+    return (
+      lst.title.toLowerCase().includes(q) ||
+      lst.category.toLowerCase().includes(q) ||
+      lst.id.toLowerCase().includes(q)
+    );
+  });
+
+  const listingsSectionNode = !canManageListings ? (
+    <section className="bg-card border border-border rounded-2xl p-8 text-center space-y-3">
+      <Lock className="w-7 h-7 text-muted-foreground mx-auto" aria-hidden="true" />
+      <h2 className="font-sans text-base font-bold text-foreground">
+        Listings Management Restricted
+      </h2>
+      <p className="text-xs text-muted-foreground max-w-md mx-auto">
+        Your assigned Business Team role ({SELLER_TEAM_ROLE_LABELS[teamRole]?.label || teamRole})
+        does not include product listing management permissions.
+      </p>
+      <Link
+        href="/seller/hub"
+        className="inline-flex px-4 py-2 text-xs font-semibold rounded-xl bg-[#2E5339] text-white dark:bg-[#3A6B49]"
+      >
+        ← Return to Seller Hub
+      </Link>
+    </section>
+  ) : (
     <section className="space-y-4">
       {viewMode === 'all' && (
         <div className="flex flex-wrap items-center justify-between gap-3">
@@ -1177,7 +1346,7 @@ export default function SellerHubView({
             <p className="text-xs text-muted-foreground mt-0.5 tabular-nums">
               {sellerStats.activeListingsCount}/{currentPlan.maxActiveListings} active •{' '}
               {sellerStats.draftListingsCount} Drafts • {sellerStats.monthlyPublicationsUsed}/
-              {currentPlan.monthlyPublications} monthly publications
+              {currentPlan.monthlyPublications} cycle publications ({publicationCycle.label})
             </p>
           </div>
           <Link
@@ -1189,13 +1358,53 @@ export default function SellerHubView({
           </Link>
         </div>
       )}
+
+      {/* Search & Status Filters for Seller Listings */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div className="relative flex-1 max-w-sm">
+          <Search
+            className="w-4 h-4 text-muted-foreground absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
+            aria-hidden="true"
+          />
+          <input
+            type="search"
+            value={listingSearch}
+            onChange={(e) => setListingSearch(e.target.value)}
+            placeholder="Search listings by title, ID, or category..."
+            className="w-full pl-9 pr-3 py-2 text-xs bg-card text-foreground border border-border rounded-xl"
+          />
+        </div>
+        <div className="-mx-1 px-1 overflow-x-auto no-scrollbar scrollbar-none">
+          <div className="flex items-center gap-1.5 w-max text-xs">
+            {(
+              ['ALL', 'PUBLISHED', 'DRAFT', 'EXPIRED', 'WITHDRAWN', 'SUSPENDED'] as const
+            ).map((statusOpt) => (
+              <button
+                key={statusOpt}
+                type="button"
+                onClick={() => setListingStatusFilter(statusOpt)}
+                className={`px-3 py-1.5 rounded-full border cursor-pointer whitespace-nowrap ${
+                  listingStatusFilter === statusOpt
+                    ? 'bg-[#2E5339] text-white border-[#2E5339] dark:bg-[#3A6B49] font-semibold'
+                    : 'bg-card text-foreground border-border font-medium'
+                }`}
+              >
+                {statusOpt === 'ALL' ? `All (${snapshot.sellerListings.length})` : statusOpt}
+              </button>
+            ))}
+          </div>
+        </div>
+      </div>
+
       <div className="bg-card border border-border rounded-2xl divide-y divide-border">
-        {snapshot.sellerListings.length === 0 ? (
+        {filteredListings.length === 0 ? (
           <div className="p-6 text-sm text-muted-foreground">
-            No listings yet. Create a product draft using the Create Listing wizard.
+            {snapshot.sellerListings.length === 0
+              ? 'No listings yet. Create a product draft using the Create Listing wizard.'
+              : 'No listings match the current search or status filter.'}
           </div>
         ) : (
-          snapshot.sellerListings.map((lst) => {
+          filteredListings.map((lst) => {
             const isEditing = editingListingId === lst.id;
             const statusClass =
               lst.status === 'PUBLISHED'
@@ -1392,7 +1601,41 @@ export default function SellerHubView({
     </section>
   );
 
-  const ordersSectionNode = (
+  const filteredOrders = snapshot.orders.filter((order) => {
+    if (orderStatusFilter === 'OPEN') {
+      if (order.fulfilmentStatus === 'Delivered' || order.fulfilmentStatus === 'Refunded') {
+        return false;
+      }
+    } else if (orderStatusFilter !== 'ALL' && order.fulfilmentStatus !== orderStatusFilter) {
+      return false;
+    }
+    const q = orderSearch.trim().toLowerCase();
+    if (!q) return true;
+    return (
+      order.id.toLowerCase().includes(q) ||
+      order.productTitle.toLowerCase().includes(q) ||
+      order.sellerName.toLowerCase().includes(q)
+    );
+  });
+
+  const ordersSectionNode = !canManageOrders ? (
+    <section className="bg-card border border-border rounded-2xl p-8 text-center space-y-3">
+      <Lock className="w-7 h-7 text-muted-foreground mx-auto" aria-hidden="true" />
+      <h2 className="font-sans text-base font-bold text-foreground">
+        Order Fulfilment Restricted
+      </h2>
+      <p className="text-xs text-muted-foreground max-w-md mx-auto">
+        Your assigned Business Team role ({SELLER_TEAM_ROLE_LABELS[teamRole]?.label || teamRole})
+        does not include order fulfilment permissions.
+      </p>
+      <Link
+        href="/seller/hub"
+        className="inline-flex px-4 py-2 text-xs font-semibold rounded-xl bg-[#2E5339] text-white dark:bg-[#3A6B49]"
+      >
+        ← Return to Seller Hub
+      </Link>
+    </section>
+  ) : (
     <section className="space-y-4">
       {viewMode === 'all' && (
         <div>
@@ -1401,89 +1644,179 @@ export default function SellerHubView({
           </h2>
           <p className="text-xs text-muted-foreground">
             Confirming that an order has been delivered makes the commissions earned by Scouts
-            available for withdrawal.
+            available for withdrawal. Seller fulfilment SLA is 10 calendar days from payment.
           </p>
         </div>
       )}
 
+      {/* Search & Status Filters for Orders */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div className="relative flex-1 max-w-sm">
+          <Search
+            className="w-4 h-4 text-muted-foreground absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
+            aria-hidden="true"
+          />
+          <input
+            type="search"
+            value={orderSearch}
+            onChange={(e) => setOrderSearch(e.target.value)}
+            placeholder="Search orders by ID or product title..."
+            className="w-full pl-9 pr-3 py-2 text-xs bg-card text-foreground border border-border rounded-xl"
+          />
+        </div>
+        <div className="-mx-1 px-1 overflow-x-auto no-scrollbar scrollbar-none">
+          <div className="flex items-center gap-1.5 w-max text-xs">
+            {(
+              [
+                'ALL',
+                'OPEN',
+                'Paid',
+                'Processing',
+                'Dispatched',
+                'Delivered',
+                'Disputed',
+                'Refunded',
+              ] as const
+            ).map((statusOpt) => (
+              <button
+                key={statusOpt}
+                type="button"
+                onClick={() => setOrderStatusFilter(statusOpt)}
+                className={`px-3 py-1.5 rounded-full border cursor-pointer whitespace-nowrap ${
+                  orderStatusFilter === statusOpt
+                    ? 'bg-[#2E5339] text-white border-[#2E5339] dark:bg-[#3A6B49] font-semibold'
+                    : 'bg-card text-foreground border-border font-medium'
+                }`}
+              >
+                {statusOpt === 'ALL'
+                  ? `All (${snapshot.orders.length})`
+                  : statusOpt === 'OPEN'
+                    ? 'Open Queue'
+                    : statusOpt}
+              </button>
+            ))}
+          </div>
+        </div>
+      </div>
+
       <div className="bg-card border border-border rounded-2xl divide-y divide-border">
-        {snapshot.orders.length === 0 ? (
-          <div className="p-6 text-sm text-muted-foreground">No orders yet.</div>
+        {filteredOrders.length === 0 ? (
+          <div className="p-6 text-sm text-muted-foreground">
+            {snapshot.orders.length === 0
+              ? 'No orders yet.'
+              : 'No orders match the current search or status filter.'}
+          </div>
         ) : (
-          snapshot.orders.map((order) => (
-            <div key={order.id} className="p-5 space-y-3">
-              <div className="flex flex-wrap items-start justify-between gap-2">
-                <div>
-                  <p className="font-sans text-xs font-semibold text-success">
-                    {order.id} ·{' '}
-                    {order.attributionType === 'referral_card'
-                      ? `Referral-Generated (${order.referralEventId})`
-                      : 'Direct Marketplace'}
-                  </p>
-                  <h3 className="mt-1 font-sans text-base font-semibold text-foreground">
-                    {order.productTitle} (×{order.quantity})
-                  </h3>
-                  <p className="text-xs text-muted-foreground">
-                    Seller: {order.sellerName} · Merchandise:{' '}
-                    <span className="font-numeric text-foreground tabular-nums">
-                      {formatKoboToNaira(order.eligibleMerchandiseKobo)}
+          filteredOrders.map((order) => {
+            const isOpenOrder =
+              order.fulfilmentStatus !== 'Delivered' && order.fulfilmentStatus !== 'Refunded';
+            const hasClientClock = nowMs > 0;
+            const remainingMs = hasClientClock
+              ? new Date(order.fulfilmentDeadline).getTime() - nowMs
+              : 0;
+            const remainingHours = Math.ceil(remainingMs / (1000 * 60 * 60));
+            const remainingDays = Math.max(0, Math.ceil(remainingMs / (1000 * 60 * 60 * 24)));
+            const isOverdue = isOpenOrder && hasClientClock && remainingMs < 0;
+            const isDueSoon = isOpenOrder && hasClientClock && !isOverdue && remainingHours <= 48;
+
+            return (
+              <div key={order.id} className="p-5 space-y-3">
+                <div className="flex flex-wrap items-start justify-between gap-2">
+                  <div>
+                    <p className="font-sans text-xs font-semibold text-success">
+                      {order.id} ·{' '}
+                      {order.attributionType === 'referral_card'
+                        ? `Referral-Generated (${order.referralEventId})`
+                        : 'Direct Marketplace'}
+                    </p>
+                    <h3 className="mt-1 font-sans text-base font-semibold text-foreground">
+                      {order.productTitle} (×{order.quantity})
+                    </h3>
+                    <p className="text-xs text-muted-foreground">
+                      Seller: {order.sellerName} · Merchandise:{' '}
+                      <span className="font-numeric text-foreground tabular-nums">
+                        {formatKoboToNaira(order.eligibleMerchandiseKobo)}
+                      </span>
+                    </p>
+                    <p className="text-[11px] text-muted-foreground mt-0.5 tabular-nums">
+                      Placed: {order.createdAt.slice(0, 10)} · 10-Day SLA Deadline:{' '}
+                      {order.fulfilmentDeadline.slice(0, 10)}
+                    </p>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {isOpenOrder && hasClientClock && (
+                      <span
+                        className={`font-numeric text-[11px] font-semibold px-2.5 py-1 rounded-lg border tabular-nums ${
+                          isOverdue
+                            ? 'bg-destructive/10 border-destructive/30 text-destructive'
+                            : isDueSoon
+                              ? 'bg-amber-500/15 border-amber-500/30 text-amber-800 dark:text-amber-300'
+                              : 'bg-[#F2F6F2] border-[#5C7C5D]/30 text-[#2E5339] dark:bg-[#1F2E24] dark:text-[#6E9470]'
+                        }`}
+                      >
+                        {isOverdue
+                          ? 'Overdue SLA'
+                          : isDueSoon
+                            ? `Due Soon (${Math.max(1, remainingHours)}h)`
+                            : `On Track (${remainingDays}d left)`}
+                      </span>
+                    )}
+                    <span className="font-sans text-xs font-semibold px-2.5 py-1 rounded-lg bg-muted text-foreground">
+                      {order.fulfilmentStatus}
                     </span>
-                  </p>
+                  </div>
                 </div>
 
-                <span className="font-sans text-xs font-semibold px-2.5 py-1 rounded-lg bg-muted text-foreground">
-                  {order.fulfilmentStatus}
-                </span>
+                {isOpenOrder && (
+                  <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-border">
+                    {order.fulfilmentStatus === 'Paid' && (
+                      <button
+                        type="button"
+                        onClick={() => onAdvanceOrder(order.id, 'Processing')}
+                        className="px-3 py-1.5 text-xs font-medium bg-secondary hover:bg-muted rounded-lg text-secondary-foreground cursor-pointer"
+                      >
+                        Mark Processing
+                      </button>
+                    )}
+                    {(order.fulfilmentStatus === 'Paid' ||
+                      order.fulfilmentStatus === 'Processing') && (
+                      <button
+                        type="button"
+                        onClick={() => onAdvanceOrder(order.id, 'Dispatched')}
+                        className="px-3 py-1.5 text-xs font-medium bg-secondary hover:bg-muted rounded-lg text-secondary-foreground cursor-pointer"
+                      >
+                        Mark Dispatched
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => onAdvanceOrder(order.id, 'Delivered')}
+                      className="px-3 py-1.5 text-xs font-semibold bg-primary border border-primary-border hover:bg-primary/90 rounded-lg text-primary-foreground cursor-pointer"
+                    >
+                      Confirm Delivery (Release Commission)
+                    </button>
+                    {order.fulfilmentStatus !== 'Disputed' && (
+                      <button
+                        type="button"
+                        onClick={() => onAdvanceOrder(order.id, 'Disputed')}
+                        className="px-3 py-1.5 text-xs font-medium border border-amber-500/40 text-amber-600 dark:text-amber-400 rounded-lg hover:bg-amber-500/10 cursor-pointer"
+                      >
+                        Hold (Dispute)
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => onAdvanceOrder(order.id, 'Refunded')}
+                      className="px-3 py-1.5 text-xs font-medium border border-destructive/30 text-destructive rounded-lg hover:bg-destructive/10 cursor-pointer"
+                    >
+                      Refund &amp; Reverse
+                    </button>
+                  </div>
+                )}
               </div>
-
-              {order.fulfilmentStatus !== 'Delivered' && order.fulfilmentStatus !== 'Refunded' && (
-                <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-border">
-                  {order.fulfilmentStatus === 'Paid' && (
-                    <button
-                      type="button"
-                      onClick={() => onAdvanceOrder(order.id, 'Processing')}
-                      className="px-3 py-1.5 text-xs font-medium bg-secondary hover:bg-muted rounded-lg text-secondary-foreground cursor-pointer"
-                    >
-                      Mark Processing
-                    </button>
-                  )}
-                  {(order.fulfilmentStatus === 'Paid' ||
-                    order.fulfilmentStatus === 'Processing') && (
-                    <button
-                      type="button"
-                      onClick={() => onAdvanceOrder(order.id, 'Dispatched')}
-                      className="px-3 py-1.5 text-xs font-medium bg-secondary hover:bg-muted rounded-lg text-secondary-foreground cursor-pointer"
-                    >
-                      Mark Dispatched
-                    </button>
-                  )}
-                  <button
-                    type="button"
-                    onClick={() => onAdvanceOrder(order.id, 'Delivered')}
-                    className="px-3 py-1.5 text-xs font-semibold bg-primary border border-primary-border hover:bg-primary/90 rounded-lg text-primary-foreground cursor-pointer"
-                  >
-                    Confirm Delivery (Release Commission)
-                  </button>
-                  {order.fulfilmentStatus !== 'Disputed' && (
-                    <button
-                      type="button"
-                      onClick={() => onAdvanceOrder(order.id, 'Disputed')}
-                      className="px-3 py-1.5 text-xs font-medium border border-amber-500/40 text-amber-600 dark:text-amber-400 rounded-lg hover:bg-amber-500/10 cursor-pointer"
-                    >
-                      Hold (Dispute)
-                    </button>
-                  )}
-                  <button
-                    type="button"
-                    onClick={() => onAdvanceOrder(order.id, 'Refunded')}
-                    className="px-3 py-1.5 text-xs font-medium border border-destructive/30 text-destructive rounded-lg hover:bg-destructive/10 cursor-pointer"
-                  >
-                    Refund &amp; Reverse
-                  </button>
-                </div>
-              )}
-            </div>
-          ))
+            );
+          })
         )}
       </div>
     </section>
@@ -1501,15 +1834,18 @@ export default function SellerHubView({
             <p className="font-numeric text-xs text-muted-foreground mt-1 tabular-nums">
               {sellerStats.activeListingsCount}/{currentPlan.maxActiveListings} active •{' '}
               {sellerStats.draftListingsCount} Drafts • {sellerStats.monthlyPublicationsUsed}/
-              {currentPlan.monthlyPublications} monthly publications
+              {currentPlan.monthlyPublications} cycle publications ({publicationCycle.label} · no
+              carryover)
             </p>
           </div>
-          <Link
-            href="/seller/listings/new"
-            className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold rounded-xl bg-[#2E5339] text-[#FFFFFF] dark:bg-[#3A6B49] hover:opacity-90 transition-opacity shrink-0"
-          >
-            + Create Listing
-          </Link>
+          {canManageListings && (
+            <Link
+              href="/seller/listings/new"
+              className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold rounded-xl bg-[#2E5339] text-[#FFFFFF] dark:bg-[#3A6B49] hover:opacity-90 transition-opacity shrink-0"
+            >
+              + Create Listing
+            </Link>
+          )}
         </div>
       )}
 
@@ -1520,7 +1856,7 @@ export default function SellerHubView({
           </h1>
           <p className="text-xs text-muted-foreground leading-relaxed">
             Confirming that an order has been delivered makes the commissions earned by Scouts
-            available for withdrawal.
+            available for withdrawal. Seller fulfilment SLA is 10 calendar days from payment.
           </p>
         </div>
       )}
@@ -1763,20 +2099,128 @@ export default function SellerHubView({
               </Link>
             </div>
 
-            {/* 5. Chip Toggle (Overview / Plans / Team) with NO divider line above */}
+            {/* 5. Reporting Period Controls + Cache Status + 6-Tab Capsule Navigation */}
+            <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 rounded-2xl border border-border bg-card p-3.5 text-xs">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="inline-flex items-center gap-1.5 font-semibold text-foreground">
+                  <Calendar className="w-3.5 h-3.5 text-[#2E5339] dark:text-[#6E9470]" aria-hidden="true" />
+                  Reporting Period:
+                </span>
+                <select
+                  aria-label="Reporting Period"
+                  value={reportingPeriod}
+                  onChange={(e) => setReportingPeriod(e.target.value as SellerReportingPeriod)}
+                  className="px-[14px] py-1.5 text-xs bg-background text-foreground border border-input rounded-xl"
+                >
+                  <option value="today">Today (Africa/Lagos)</option>
+                  <option value="last_7_days">Last 7 days</option>
+                  <option value="last_30_days">Last 30 days</option>
+                  <option value="this_month">This month</option>
+                  <option value="previous_month">Previous month</option>
+                  <option value="custom">Custom range</option>
+                </select>
+                {reportingPeriod === 'custom' && (
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <input
+                      type="date"
+                      aria-label="Custom start date"
+                      value={customFrom}
+                      onChange={(e) => setCustomFrom(e.target.value)}
+                      className="px-2.5 py-1.5 text-xs bg-background text-foreground border border-input rounded-xl"
+                    />
+                    <span className="text-muted-foreground">to</span>
+                    <input
+                      type="date"
+                      aria-label="Custom end date"
+                      value={customTo}
+                      onChange={(e) => setCustomTo(e.target.value)}
+                      className="px-2.5 py-1.5 text-xs bg-background text-foreground border border-input rounded-xl"
+                    />
+                  </div>
+                )}
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                {dashboardQuery.data && (
+                  <span className="font-numeric text-[11px] text-muted-foreground tabular-nums">
+                    Updated{' '}
+                    {new Intl.DateTimeFormat('en-NG', {
+                      hour: '2-digit',
+                      minute: '2-digit',
+                      timeZone: 'Africa/Lagos',
+                    }).format(new Date(dashboardQuery.data.cachedAt))}{' '}
+                    WAT · {dashboardQuery.data.fromCache ? 'Cached (5m)' : 'Live'}
+                  </span>
+                )}
+                <button
+                  type="button"
+                  disabled={dashboardQuery.isFetching}
+                  onClick={() => void dashboardQuery.refetch()}
+                  className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl border border-border bg-background hover:bg-muted font-semibold text-foreground cursor-pointer disabled:opacity-50"
+                >
+                  <RefreshCw
+                    className={`w-3.5 h-3.5 ${dashboardQuery.isFetching ? 'animate-spin' : ''}`}
+                    aria-hidden="true"
+                  />
+                  Refresh
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setSubTab('settings')}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-border bg-background hover:bg-muted font-semibold text-foreground cursor-pointer"
+                >
+                  <Bell className="w-3.5 h-3.5 text-[#5C7C5D]" aria-hidden="true" />
+                  Alerts
+                  {(dashboardQuery.data?.totalUnreadNotifications ?? 0) > 0 && (
+                    <span className="px-1.5 py-0.2 rounded-full bg-[#5C7C5D] text-white text-[10px] font-numeric tabular-nums">
+                      {dashboardQuery.data?.totalUnreadNotifications}
+                    </span>
+                  )}
+                </button>
+              </div>
+            </div>
+
             <div className="pt-1 -mx-1 px-1 overflow-x-auto no-scrollbar scrollbar-none">
               <div className="flex items-center gap-1.5 p-1 bg-[#F7F5F0] dark:bg-[#222925] border border-border rounded-xl w-max">
                 <button
                   type="button"
-                  onClick={() => setSubTab('operations')}
+                  onClick={() => setSubTab('overview')}
                   className={`px-3.5 py-2 text-xs rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer border ${
-                    subTab === 'operations'
+                    subTab === 'overview'
                       ? 'bg-[#2E5339] text-[#FFFFFF] border-[#2E5339] dark:bg-[#3A6B49] dark:text-[#FFFFFF] dark:border-[#3A6B49] font-semibold shadow-sm'
                       : 'bg-card text-foreground border-border font-medium hover:opacity-90'
                   }`}
                 >
                   Overview
                 </button>
+                {canViewAnalytics && (
+                  <button
+                    type="button"
+                    onClick={() => setSubTab('analytics')}
+                    className={`inline-flex items-center gap-1 px-3.5 py-2 text-xs rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer border ${
+                      subTab === 'analytics'
+                        ? 'bg-[#2E5339] text-[#FFFFFF] border-[#2E5339] dark:bg-[#3A6B49] dark:text-[#FFFFFF] dark:border-[#3A6B49] font-semibold shadow-sm'
+                        : 'bg-card text-foreground border-border font-medium hover:opacity-90'
+                    }`}
+                  >
+                    <BarChart3 className="w-3.5 h-3.5" aria-hidden="true" />
+                    Analytics
+                  </button>
+                )}
+                {canViewFinancials && (
+                  <button
+                    type="button"
+                    onClick={() => setSubTab('finance')}
+                    className={`inline-flex items-center gap-1 px-3.5 py-2 text-xs rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer border ${
+                      subTab === 'finance'
+                        ? 'bg-[#2E5339] text-[#FFFFFF] border-[#2E5339] dark:bg-[#3A6B49] dark:text-[#FFFFFF] dark:border-[#3A6B49] font-semibold shadow-sm'
+                        : 'bg-card text-foreground border-border font-medium hover:opacity-90'
+                    }`}
+                  >
+                    <TrendingUp className="w-3.5 h-3.5" aria-hidden="true" />
+                    Finance
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={() => setSubTab('plans')}
@@ -1787,6 +2231,18 @@ export default function SellerHubView({
                   }`}
                 >
                   Plans ({currentPlan.name})
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setSubTab('settings')}
+                  className={`inline-flex items-center gap-1 px-3.5 py-2 text-xs rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer border ${
+                    subTab === 'settings'
+                      ? 'bg-[#2E5339] text-[#FFFFFF] border-[#2E5339] dark:bg-[#3A6B49] dark:text-[#FFFFFF] dark:border-[#3A6B49] font-semibold shadow-sm'
+                      : 'bg-card text-foreground border-border font-medium hover:opacity-90'
+                  }`}
+                >
+                  <Settings className="w-3.5 h-3.5" aria-hidden="true" />
+                  Settings
                 </button>
                 {sellerProfile.sellerType === 'BUSINESS' && (
                   <button
@@ -1806,91 +2262,90 @@ export default function SellerHubView({
             </div>
           </div>
 
-          {subTab === 'operations' && (
-            <div className="space-y-6">
-              {/* Vertically Stacked Stat Cards on /seller/hub (NS-UI-317) */}
-              <section
-                className={
-                  viewMode === 'hub'
-                    ? 'grid grid-cols-1 gap-3'
-                    : 'grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3'
-                }
-              >
-                <div className="rounded-2xl border border-border bg-card p-5 shadow-xs">
-                  <p className="text-xs text-muted-foreground">Eligible Merchandise Revenue</p>
-                  <p className="mt-1 font-numeric text-2xl font-bold text-foreground tabular-nums">
-                    {formatKoboToNaira(sellerStats.eligibleMerchandiseKobo)}
-                  </p>
-                  <p className="mt-1 text-xs text-muted-foreground">
-                    {sellerStats.directOrdersCount} direct · {sellerStats.referralOrdersCount}{' '}
-                    referral
-                  </p>
+          {(subTab === 'overview' ||
+            subTab === 'analytics' ||
+            subTab === 'finance' ||
+            subTab === 'settings') && (
+            <>
+              {dashboardQuery.isLoading ? (
+                <div className="rounded-2xl border border-border bg-card p-8 flex items-center justify-center gap-2 text-xs text-muted-foreground">
+                  <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
+                  Loading Seller Dashboard metrics...
                 </div>
-
-                <div className="rounded-2xl border border-border bg-card p-5 shadow-xs">
-                  <p className="text-xs text-muted-foreground">NairaScout 10% Commission</p>
-                  <p className="mt-1 font-numeric text-2xl font-bold text-foreground tabular-nums">
-                    {formatKoboToNaira(sellerStats.marketplaceCommissionKobo)}
-                  </p>
-                  <p className="mt-1 text-xs text-muted-foreground">
-                    Pool share: {formatKoboToNaira(sellerStats.referralPoolGeneratedKobo)}
-                  </p>
-                </div>
-
-                <div className="rounded-2xl border border-border bg-card p-5 shadow-xs">
-                  <p className="text-xs text-muted-foreground">Net Seller Proceeds (90%)</p>
-                  <p className="mt-1 font-numeric text-2xl font-bold text-success tabular-nums">
-                    {formatKoboToNaira(sellerStats.netSellerProceedsKobo)}
-                  </p>
-                  <p className="mt-1 text-xs text-muted-foreground">Separate from Scout wallet</p>
-                </div>
-
-                {viewMode === 'all' && (
-                  <div className="rounded-2xl border border-border bg-card p-5 shadow-xs">
-                    <p className="text-xs text-muted-foreground">Listings &amp; Publications</p>
-                    <p className="mt-1 font-numeric text-2xl font-bold text-foreground tabular-nums">
-                      {sellerStats.activeListingsCount} / {currentPlan.maxActiveListings}
-                    </p>
-                    <p className="mt-1 text-xs text-muted-foreground">
-                      {sellerStats.draftListingsCount} drafts · {sellerStats.monthlyPublicationsUsed}{' '}
-                      / {currentPlan.monthlyPublications} monthly pubs
-                    </p>
-                  </div>
-                )}
-              </section>
-
-              {viewMode === 'hub' && (
-                <div className="rounded-2xl border border-border bg-card p-5 flex items-center justify-between gap-3">
-                  <div>
-                    <p className="font-sans text-sm font-bold text-foreground">
-                      Seller Capability Lifecycle
-                    </p>
-                    <p className="text-xs text-muted-foreground mt-0.5">
-                      Close only Seller capabilities while keeping your Scout account and wallet active.
-                    </p>
-                  </div>
-                  <Link
-                    href="/settings/closure"
-                    className="text-xs font-semibold text-destructive hover:underline shrink-0"
+              ) : dashboardQuery.isError || !dashboardQuery.data ? (
+                <div className="rounded-2xl border border-destructive/30 bg-destructive/10 p-5 flex flex-wrap items-center justify-between gap-3 text-xs text-destructive">
+                  <span>
+                    {dashboardQuery.error instanceof Error
+                      ? dashboardQuery.error.message
+                      : 'Unable to load Seller Dashboard metrics.'}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => void dashboardQuery.refetch()}
+                    className="px-3 py-1.5 rounded-lg bg-card border border-border text-foreground font-semibold cursor-pointer"
                   >
-                    Close Seller Capabilities →
-                  </Link>
+                    Retry
+                  </button>
                 </div>
+              ) : (
+                <>
+                  {subTab === 'overview' && (
+                    <SellerOverviewPanel
+                      dashboard={dashboardQuery.data}
+                      snapshot={snapshot}
+                      onSelectTab={setSubTab}
+                    />
+                  )}
+                  {subTab === 'analytics' && (
+                    <SellerAnalyticsPanel
+                      dashboard={dashboardQuery.data}
+                      onUpgradeClick={() => setSubTab('plans')}
+                    />
+                  )}
+                  {subTab === 'finance' && (
+                    <SellerFinancePanel dashboard={dashboardQuery.data} />
+                  )}
+                  {subTab === 'settings' && (
+                    <SellerSettingsAndNotificationsPanel
+                      dashboard={dashboardQuery.data}
+                      snapshot={snapshot}
+                      onUpdateSellerSettings={onUpdateSellerSettings}
+                      onToggleStorePause={onToggleStorePause}
+                      onRefreshDashboard={() => void dashboardQuery.refetch()}
+                      onSnapshotUpdated={onSnapshotUpdated}
+                    />
+                  )}
+                </>
               )}
-            </div>
+            </>
           )}
 
           {subTab === 'plans' && (
             <div className="space-y-6">
+              {!canManageBilling && (
+                <div className="rounded-2xl border border-border bg-muted/50 p-4 flex items-center gap-2.5 text-xs text-muted-foreground">
+                  <Lock className="w-4 h-4 shrink-0" aria-hidden="true" />
+                  <span>
+                    Plan upgrades, downgrades, renewals, and cancellations are restricted to the
+                    Primary Business Owner. Current plan entitlements remain visible below.
+                  </span>
+                </div>
+              )}
               <div className="bg-card border border-border rounded-2xl p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                 <div className="flex items-start gap-3">
                   <Store className="w-5 h-5 text-foreground shrink-0 mt-0.5" aria-hidden="true" />
-                  <p className="text-sm text-muted-foreground">
-                    Seller subscriptions purchase Seller listing, video, and operational capacity.
-                    Subscriptions are strictly separate from the referral commission programme.
-                  </p>
+                  <div className="space-y-1 text-sm text-muted-foreground">
+                    <p>
+                      Seller subscriptions purchase Seller listing, video, and operational capacity.
+                      Subscriptions are strictly separate from the referral commission programme.
+                    </p>
+                    <p className="text-xs">
+                      Current 30-day publication cycle: <strong>{publicationCycle.label}</strong>{' '}
+                      (unused publication allowances expire at cycle end with zero carryover).
+                    </p>
+                  </div>
                 </div>
-                {onManageSubscription && currentPlan.monthlyPriceKobo > 0 && (
+                {onManageSubscription && canManageBilling && currentPlan.monthlyPriceKobo > 0 && (
                   <div className="flex flex-wrap items-center gap-2 shrink-0">
                     <button
                       type="button"
@@ -2138,8 +2593,9 @@ export default function SellerHubView({
 
                       <button
                         type="button"
-                        disabled={isCurrent || submitting}
+                        disabled={isCurrent || submitting || !canManageBilling}
                         onClick={async () => {
+                          if (!canManageBilling) return;
                           if (isDowngrade && onManageSubscription) {
                             const pubIds = snapshot.sellerListings
                               .filter((l) => l.status === 'PUBLISHED')
@@ -2160,7 +2616,7 @@ export default function SellerHubView({
                             await onSelectPlan(planId);
                           }
                         }}
-                        className={`w-full py-2.5 px-4 text-xs font-semibold rounded-xl transition-colors cursor-pointer ${
+                        className={`w-full py-2.5 px-4 text-xs font-semibold rounded-xl transition-colors cursor-pointer disabled:opacity-55 ${
                           isCurrent
                             ? 'bg-muted text-muted-foreground cursor-default'
                             : 'bg-primary text-primary-foreground border border-primary-border hover:bg-primary/90'
@@ -2168,11 +2624,13 @@ export default function SellerHubView({
                       >
                         {isCurrent
                           ? 'Active Plan'
-                          : isDowngrade
-                            ? `Schedule Downgrade → ${plan.name}`
-                            : isUpgrade
-                              ? `Upgrade to ${plan.name}`
-                              : `Switch to ${plan.name}`}
+                          : !canManageBilling
+                            ? 'Owner Only'
+                            : isDowngrade
+                              ? `Schedule Downgrade → ${plan.name}`
+                              : isUpgrade
+                                ? `Upgrade to ${plan.name}`
+                                : `Switch to ${plan.name}`}
                       </button>
                     </div>
                   );
@@ -2290,7 +2748,7 @@ export default function SellerHubView({
                                 {m.status}
                               </span>
                             </div>
-                            {m.role !== 'BUSINESS_OWNER' && m.status !== 'REVOKED' && (
+                            {canManageTeam && m.role !== 'BUSINESS_OWNER' && m.status !== 'REVOKED' && (
                               <div className="flex items-center gap-2 shrink-0">
                                 <button
                                   type="button"
@@ -2305,6 +2763,10 @@ export default function SellerHubView({
                                     );
                                     setEditMemberPerms({
                                       ...m.permissions,
+                                      canViewFinancials: Boolean(
+                                        m.permissions.canViewFinancials ??
+                                          SELLER_TEAM_ROLE_PERMISSIONS[m.role]?.canViewFinancials
+                                      ),
                                       canManageBilling: false,
                                     });
                                   }}
@@ -2323,7 +2785,7 @@ export default function SellerHubView({
                             )}
                           </div>
 
-                          {isEditingPerms && (
+                          {isEditingPerms && canManageTeam && (
                             <div className="p-3 rounded-xl border border-border bg-muted/40 space-y-2.5 text-xs">
                               <select
                                 aria-label="Edit Team Member Role"
@@ -2355,6 +2817,7 @@ export default function SellerHubView({
                                     ['canManageListings', 'Manage Listings'],
                                     ['canManageOrders', 'Manage Orders'],
                                     ['canViewAnalytics', 'View Analytics'],
+                                    ['canViewFinancials', 'View Financial Summary'],
                                     ['canManageTeam', 'Manage Team'],
                                     ['canManageBilling', 'Billing (Owner Only)'],
                                   ] as const
@@ -2370,7 +2833,7 @@ export default function SellerHubView({
                                       <input
                                         type="checkbox"
                                         disabled={locked}
-                                        checked={locked ? false : editMemberPerms[k]}
+                                        checked={locked ? false : Boolean(editMemberPerms[k])}
                                         onChange={(e) => {
                                           if (locked) return;
                                           setEditMemberPerms((p) => ({
@@ -2422,91 +2885,99 @@ export default function SellerHubView({
                         Seats Used: {delegatedSeatsUsed} / {SPRAWL_MAX_TEAM_SEATS}
                       </span>
                     </div>
-                    <form onSubmit={handleInviteTeam} className="space-y-3">
-                      <input
-                        type="email"
-                        required
-                        disabled={delegatedSeatsUsed >= SPRAWL_MAX_TEAM_SEATS}
-                        value={memberEmail}
-                        onChange={(e) => setMemberEmail(e.target.value)}
-                        placeholder="Registered Scout email..."
-                        className="w-full px-3 py-2 text-sm bg-background text-foreground border border-input rounded-xl disabled:opacity-55"
-                      />
-                      <div className="relative">
-                        <select
-                          aria-label="Seller Team Role"
-                          disabled={delegatedSeatsUsed >= SPRAWL_MAX_TEAM_SEATS}
-                          value={memberRole}
-                          onChange={(e) => {
-                            const val = e.target.value as SellerTeamRole;
-                            if (val === 'BUSINESS_OWNER') return;
-                            setMemberRole(val);
-                            setMemberPerms(SELLER_TEAM_ROLE_PERMISSIONS[val]);
-                          }}
-                          className="w-full appearance-none pl-3.5 pr-10 py-2 text-sm border border-input rounded-xl bg-background text-foreground disabled:opacity-55"
-                        >
-                          {ALL_SELLER_TEAM_ROLES.map((roleKey) => (
-                            <option
-                              key={roleKey}
-                              value={roleKey}
-                              disabled={roleKey === 'BUSINESS_OWNER'}
-                            >
-                              {SELLER_TEAM_ROLE_LABELS[roleKey].label}
-                              {roleKey === 'BUSINESS_OWNER' ? ' (Primary Owner Only)' : ''}
-                            </option>
-                          ))}
-                        </select>
-                        <ChevronDown
-                          className="w-4 h-4 text-muted-foreground absolute right-3.5 top-1/2 -translate-y-1/2 pointer-events-none"
-                          aria-hidden="true"
-                        />
-                      </div>
-                      <p className="text-[11px] text-muted-foreground">
-                        {SELLER_TEAM_ROLE_LABELS[memberRole].summary}
+                    {!canManageTeam ? (
+                      <p className="text-xs text-muted-foreground">
+                        Team invitations and seat permissions are restricted to Business Owners and
+                        Business Admins.
                       </p>
-                      <div className="space-y-1.5 text-xs text-muted-foreground">
-                        {(
-                          [
-                            ['canManageListings', 'Manage Listings'],
-                            ['canManageOrders', 'Manage Orders'],
-                            ['canViewAnalytics', 'View Analytics / Financial Summaries'],
-                            ['canManageBilling', 'Manage Billing (Owner Only)'],
-                            ['canManageTeam', 'Manage Team'],
-                          ] as const
-                        ).map(([key, label]) => {
-                          const isBillingLocked = key === 'canManageBilling';
-                          return (
-                            <label
-                              key={key}
-                              className={`flex items-center gap-2 ${
-                                isBillingLocked ? 'opacity-55 cursor-not-allowed' : 'cursor-pointer'
-                              }`}
-                            >
-                              <input
-                                type="checkbox"
-                                disabled={isBillingLocked || delegatedSeatsUsed >= SPRAWL_MAX_TEAM_SEATS}
-                                checked={isBillingLocked ? false : memberPerms[key]}
-                                onChange={(e) => {
-                                  if (isBillingLocked) return;
-                                  setMemberPerms((p) => ({ ...p, [key]: e.target.checked }));
-                                }}
-                                className="accent-foreground"
-                              />
-                              <span>{label}</span>
-                            </label>
-                          );
-                        })}
-                      </div>
-                      <button
-                        type="submit"
-                        disabled={submitting || delegatedSeatsUsed >= SPRAWL_MAX_TEAM_SEATS}
-                        className="w-full py-2.5 text-xs font-semibold text-primary-foreground bg-primary border border-primary-border rounded-xl hover:bg-primary/90 disabled:opacity-45 cursor-pointer"
-                      >
-                        {delegatedSeatsUsed >= SPRAWL_MAX_TEAM_SEATS
-                          ? 'Seat Limit Reached (5 / 5)'
-                          : 'Add Team Member'}
-                      </button>
-                    </form>
+                    ) : (
+                      <form onSubmit={handleInviteTeam} className="space-y-3">
+                        <input
+                          type="email"
+                          required
+                          disabled={delegatedSeatsUsed >= SPRAWL_MAX_TEAM_SEATS}
+                          value={memberEmail}
+                          onChange={(e) => setMemberEmail(e.target.value)}
+                          placeholder="Registered Scout email..."
+                          className="w-full px-3 py-2 text-sm bg-background text-foreground border border-input rounded-xl disabled:opacity-55"
+                        />
+                        <div className="relative">
+                          <select
+                            aria-label="Seller Team Role"
+                            disabled={delegatedSeatsUsed >= SPRAWL_MAX_TEAM_SEATS}
+                            value={memberRole}
+                            onChange={(e) => {
+                              const val = e.target.value as SellerTeamRole;
+                              if (val === 'BUSINESS_OWNER') return;
+                              setMemberRole(val);
+                              setMemberPerms(SELLER_TEAM_ROLE_PERMISSIONS[val]);
+                            }}
+                            className="w-full appearance-none pl-3.5 pr-10 py-2 text-sm border border-input rounded-xl bg-background text-foreground disabled:opacity-55"
+                          >
+                            {ALL_SELLER_TEAM_ROLES.map((roleKey) => (
+                              <option
+                                key={roleKey}
+                                value={roleKey}
+                                disabled={roleKey === 'BUSINESS_OWNER'}
+                              >
+                                {SELLER_TEAM_ROLE_LABELS[roleKey].label}
+                                {roleKey === 'BUSINESS_OWNER' ? ' (Primary Owner Only)' : ''}
+                              </option>
+                            ))}
+                          </select>
+                          <ChevronDown
+                            className="w-4 h-4 text-muted-foreground absolute right-3.5 top-1/2 -translate-y-1/2 pointer-events-none"
+                            aria-hidden="true"
+                          />
+                        </div>
+                        <p className="text-[11px] text-muted-foreground">
+                          {SELLER_TEAM_ROLE_LABELS[memberRole].summary}
+                        </p>
+                        <div className="space-y-1.5 text-xs text-muted-foreground">
+                          {(
+                            [
+                              ['canManageListings', 'Manage Listings'],
+                              ['canManageOrders', 'Manage Orders'],
+                              ['canViewAnalytics', 'View Sales & Referral Analytics'],
+                              ['canViewFinancials', 'View Financial Summary'],
+                              ['canManageBilling', 'Manage Billing (Owner Only)'],
+                              ['canManageTeam', 'Manage Team'],
+                            ] as const
+                          ).map(([key, label]) => {
+                            const isBillingLocked = key === 'canManageBilling';
+                            return (
+                              <label
+                                key={key}
+                                className={`flex items-center gap-2 ${
+                                  isBillingLocked ? 'opacity-55 cursor-not-allowed' : 'cursor-pointer'
+                                }`}
+                              >
+                                <input
+                                  type="checkbox"
+                                  disabled={isBillingLocked || delegatedSeatsUsed >= SPRAWL_MAX_TEAM_SEATS}
+                                  checked={isBillingLocked ? false : Boolean(memberPerms[key])}
+                                  onChange={(e) => {
+                                    if (isBillingLocked) return;
+                                    setMemberPerms((p) => ({ ...p, [key]: e.target.checked }));
+                                  }}
+                                  className="accent-foreground"
+                                />
+                                <span>{label}</span>
+                              </label>
+                            );
+                          })}
+                        </div>
+                        <button
+                          type="submit"
+                          disabled={submitting || delegatedSeatsUsed >= SPRAWL_MAX_TEAM_SEATS}
+                          className="w-full py-2.5 text-xs font-semibold text-primary-foreground bg-primary border border-primary-border rounded-xl hover:bg-primary/90 disabled:opacity-45 cursor-pointer"
+                        >
+                          {delegatedSeatsUsed >= SPRAWL_MAX_TEAM_SEATS
+                            ? 'Seat Limit Reached (5 / 5)'
+                            : 'Add Team Member'}
+                        </button>
+                      </form>
+                    )}
                   </div>
                 </div>
               )}
@@ -2515,8 +2986,8 @@ export default function SellerHubView({
         </div>
       )}
 
-      {showListingsSection && (subTab === 'operations' || viewMode === 'listings') && listingsSectionNode}
-      {showOrdersSection && (subTab === 'operations' || viewMode === 'orders') && ordersSectionNode}
+      {showListingsSection && (subTab === 'overview' || viewMode === 'listings') && listingsSectionNode}
+      {showOrdersSection && (subTab === 'overview' || viewMode === 'orders') && ordersSectionNode}
 
       {(viewMode === 'hub' || viewMode === 'listings' || viewMode === 'orders') && (
         <div className="pt-2">

@@ -39,6 +39,9 @@ export async function POST(req: NextRequest) {
           canManageListings: Boolean(body.permissions?.canManageListings ?? defaults.canManageListings),
           canManageOrders: Boolean(body.permissions?.canManageOrders ?? defaults.canManageOrders),
           canViewAnalytics: Boolean(body.permissions?.canViewAnalytics ?? defaults.canViewAnalytics),
+          canViewFinancials: Boolean(
+            body.permissions?.canViewFinancials ?? defaults.canViewFinancials
+          ),
           canManageBilling: false,
           canManageTeam: Boolean(body.permissions?.canManageTeam ?? defaults.canManageTeam),
         },
@@ -74,6 +77,10 @@ export async function POST(req: NextRequest) {
               canViewAnalytics:
                 body.permissions.canViewAnalytics !== undefined
                   ? Boolean(body.permissions.canViewAnalytics)
+                  : undefined,
+              canViewFinancials:
+                body.permissions.canViewFinancials !== undefined
+                  ? Boolean(body.permissions.canViewFinancials)
                   : undefined,
               canManageBilling: false,
               canManageTeam:
