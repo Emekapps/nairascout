@@ -317,7 +317,11 @@ export default function SellerHubView({
     return () => window.cancelAnimationFrame(frameId);
   }, []);
 
-  const hasSellerProfile = Boolean(snapshot.authenticated && snapshot.activeScout?.sellerProfile);
+  const hasSellerProfile = Boolean(
+    snapshot.authenticated &&
+      snapshot.activeScout?.sellerProfile &&
+      snapshot.activeScout.sellerProfile.sellerStatus !== 'CLOSED'
+  );
   const dashboardSellerId = snapshot.activeScout?.sellerProfile?.id ?? 'none';
 
   const dashboardQuery = useQuery<SellerDashboardData>({
@@ -335,9 +339,13 @@ export default function SellerHubView({
       });
       const json = await res.json();
       if (!res.ok) {
-        throw new Error(json.error || 'Could not load Seller Dashboard.');
+        throw new Error(json?.error || 'Could not load Seller Dashboard.');
       }
-      return json as SellerDashboardData;
+      const payload = (json?.dashboard ?? json) as SellerDashboardData | undefined;
+      if (!payload || !payload.period || !payload.productSummary || !payload.businessOverview) {
+        throw new Error('Unexpected Seller Dashboard response format.');
+      }
+      return payload;
     },
   });
 
@@ -1114,7 +1122,7 @@ export default function SellerHubView({
     );
   }
 
-  const currentPlan = SELLER_PLANS[scout.sellerPlan];
+  const currentPlan = SELLER_PLANS[scout.sellerPlan] || SELLER_PLANS.starter;
   const { sellerStats } = snapshot;
   const sellerProfile = scout.sellerProfile;
 
@@ -1156,7 +1164,7 @@ export default function SellerHubView({
     sellerProfile.sellerStatus === 'ACTIVE' &&
     scout.sellerVerificationStatus === 'VERIFIED' &&
     !publishRestriction;
-  const delegatedSeatsUsed = scout.teamMembers.filter(
+  const delegatedSeatsUsed = (scout.teamMembers ?? []).filter(
     (m) => (m.status === 'ACTIVE' || m.status === 'INVITED') && m.role !== 'BUSINESS_OWNER'
   ).length;
 
@@ -2141,17 +2149,23 @@ export default function SellerHubView({
               </div>
 
               <div className="flex flex-wrap items-center gap-2">
-                {dashboardQuery.data && (
-                  <span className="font-numeric text-[11px] text-muted-foreground tabular-nums">
-                    Updated{' '}
-                    {new Intl.DateTimeFormat('en-NG', {
-                      hour: '2-digit',
-                      minute: '2-digit',
-                      timeZone: 'Africa/Lagos',
-                    }).format(new Date(dashboardQuery.data.cachedAt))}{' '}
-                    WAT · {dashboardQuery.data.fromCache ? 'Cached (5m)' : 'Live'}
-                  </span>
-                )}
+                {(() => {
+                  const cachedDate = dashboardQuery.data?.cachedAt
+                    ? new Date(dashboardQuery.data.cachedAt)
+                    : null;
+                  if (!cachedDate || Number.isNaN(cachedDate.getTime())) return null;
+                  return (
+                    <span className="font-numeric text-[11px] text-muted-foreground tabular-nums">
+                      Updated{' '}
+                      {new Intl.DateTimeFormat('en-NG', {
+                        hour: '2-digit',
+                        minute: '2-digit',
+                        timeZone: 'Africa/Lagos',
+                      }).format(cachedDate)}{' '}
+                      WAT · {dashboardQuery.data?.fromCache ? 'Cached (5m)' : 'Live'}
+                    </span>
+                  );
+                })()}
                 <button
                   type="button"
                   disabled={dashboardQuery.isFetching}
@@ -2267,7 +2281,12 @@ export default function SellerHubView({
             subTab === 'finance' ||
             subTab === 'settings') && (
             <>
-              {dashboardQuery.isLoading ? (
+              {sellerProfile.sellerStatus === 'CLOSED' ? (
+                <div className="rounded-2xl border border-border bg-card p-6 text-xs text-muted-foreground">
+                  Seller capabilities for this account are closed. Your Scout profile, referral
+                  links, and commission wallet remain active.
+                </div>
+              ) : dashboardQuery.isLoading ? (
                 <div className="rounded-2xl border border-border bg-card p-8 flex items-center justify-center gap-2 text-xs text-muted-foreground">
                   <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
                   Loading Seller Dashboard metrics...
