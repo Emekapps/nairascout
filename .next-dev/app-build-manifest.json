@@ -11,25 +11,30 @@
       "static/chunks/main-app.js",
       "static/chunks/app/page.js"
     ],
-    "/auth/layout": [
+    "/seller/hub/page": [
       "static/chunks/webpack.js",
       "static/chunks/main-app.js",
-      "static/chunks/app/auth/layout.js"
+      "static/chunks/app/seller/hub/page.js"
     ],
-    "/auth/login/page": [
+    "/seller/orders/page": [
       "static/chunks/webpack.js",
       "static/chunks/main-app.js",
-      "static/chunks/app/auth/login/page.js"
+      "static/chunks/app/seller/orders/page.js"
     ],
-    "/auth/forgot-password/page": [
+    "/seller/listings/page": [
       "static/chunks/webpack.js",
       "static/chunks/main-app.js",
-      "static/chunks/app/auth/forgot-password/page.js"
+      "static/chunks/app/seller/listings/page.js"
     ],
-    "/api/nairascout/route": [
+    "/api/seller/dashboard/route": [
       "static/chunks/webpack.js",
       "static/chunks/main-app.js",
-      "static/chunks/app/api/nairascout/route.js"
+      "static/chunks/app/api/seller/dashboard/route.js"
+    ],
+    "/api/seller/settings/route": [
+      "static/chunks/webpack.js",
+      "static/chunks/main-app.js",
+      "static/chunks/app/api/seller/settings/route.js"
     ]
   }
 }
