@@ -31,6 +31,7 @@ interface VerifiedSellerFabProps {
   activeScout: ActiveScoutDTO | null;
   categories?: ListingCategoryDTO[];
   onSnapshotUpdate?: (snapshot: NairaScoutSnapshot) => void;
+  hasBottomNav?: boolean;
 }
 
 type CardSubView = 'menu' | 'camera-preview' | 'images-preview' | 'video-sheet';
@@ -46,6 +47,7 @@ export function VerifiedSellerFab({
   activeScout,
   categories,
   onSnapshotUpdate,
+  hasBottomNav = false,
 }: VerifiedSellerFabProps) {
   const pathname = usePathname();
   const router = useRouter();
@@ -342,7 +344,9 @@ export function VerifiedSellerFab({
               animate={{ opacity: 1, y: 0, scale: 1 }}
               exit={{ opacity: 0, y: 18, scale: 0.94 }}
               transition={{ duration: 0.18, ease: [0.22, 1, 0.36, 1] }}
-              className="fixed right-3 bottom-[88px] md:right-6 md:bottom-[88px] z-45 w-[296px] sm:w-[324px] rounded-2xl border border-border bg-card text-card-foreground shadow-2xl p-4 space-y-3"
+              className={`fixed right-3 ${
+                hasBottomNav ? 'bottom-[140px]' : 'bottom-[84px]'
+              } md:right-6 md:bottom-[88px] z-45 w-[296px] sm:w-[324px] rounded-2xl border border-border bg-card text-card-foreground shadow-2xl p-4 space-y-3`}
               role="dialog"
               aria-label="Create Listing Media Options"
             >
@@ -634,7 +638,9 @@ export function VerifiedSellerFab({
           aria-label="Create Listing"
           aria-expanded={cardOpen}
           title="Create Listing"
-          className="fixed right-3 bottom-[18px] md:right-6 md:bottom-6 z-40 w-14 h-14 rounded-full bg-[#2E5339] text-white dark:bg-[#3A6B49] dark:text-white shadow-lg flex items-center justify-center hover:opacity-95 active:scale-95 transition-all focus-visible:outline-2 focus-visible:outline-ring cursor-pointer"
+          className={`fixed right-3 ${
+            hasBottomNav ? 'bottom-[76px]' : 'bottom-5'
+          } md:right-6 md:bottom-6 z-40 w-14 h-14 rounded-full bg-[#2E5339] text-white dark:bg-[#3A6B49] dark:text-white shadow-lg flex items-center justify-center hover:opacity-95 active:scale-95 transition-all focus-visible:outline-2 focus-visible:outline-ring cursor-pointer`}
         >
           {cardOpen ? (
             <X className="w-6 h-6" aria-hidden="true" />

@@ -5,23 +5,17 @@ import { useState } from 'react';
 import Link from 'next/link';
 import {
   AlertTriangle,
-  BarChart3,
   Bell,
   CheckCheck,
   CheckCircle2,
   Clock,
   Download,
-  ExternalLink,
   Loader2,
   Lock,
-  Package,
-  PackagePlus,
   Pause,
   Play,
-  ReceiptText,
   ShieldCheck,
   Store,
-  TrendingUp,
 } from '@/components/icons';
 import type {
   SellerDashboardData,
@@ -176,126 +170,42 @@ export function SellerOverviewPanel({
         </section>
       )}
 
-      {/* 3. Quick Actions & Readiness Checklist */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
-        <section className="lg:col-span-6 rounded-2xl border border-border bg-card p-5 space-y-3.5">
-          <h2 className="font-sans text-base font-bold text-foreground">Quick Navigation</h2>
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs">
-            {permissions.canManageListings && (
-              <>
-                <Link
-                  href="/seller/listings/new"
-                  className="flex items-center justify-between gap-2 p-3 rounded-xl bg-[#2E5339] text-white dark:bg-[#3A6B49] font-semibold hover:opacity-90"
-                >
-                  <span className="flex items-center gap-2">
-                    <PackagePlus className="w-4 h-4" aria-hidden="true" />
-                    Create Listing
-                  </span>
-                  <span>→</span>
-                </Link>
-                <Link
-                  href="/seller/listings"
-                  className="flex items-center justify-between gap-2 p-3 rounded-xl border border-border bg-background hover:bg-muted font-semibold text-foreground"
-                >
-                  <span className="flex items-center gap-2">
-                    <Package className="w-4 h-4" aria-hidden="true" />
-                    Manage Listings ({productSummary.totalListings})
-                  </span>
-                  <span>→</span>
-                </Link>
-              </>
-            )}
-
-            {permissions.canManageOrders && (
-              <Link
-                href="/seller/orders"
-                className="flex items-center justify-between gap-2 p-3 rounded-xl border border-border bg-background hover:bg-muted font-semibold text-foreground"
-              >
-                <span className="flex items-center gap-2">
-                  <ReceiptText className="w-4 h-4" aria-hidden="true" />
-                  Order Fulfilment ({orderSummary.openOrdersCount} open)
-                </span>
-                <span>→</span>
-              </Link>
-            )}
-
+      {/* 3. Storefront Readiness Checklist (Quick Navigation moved to Header Side Menu) */}
+      <section className="rounded-2xl border border-border bg-card p-5 space-y-3">
+        <h2 className="font-sans text-base font-bold text-foreground">
+          Storefront Readiness Checklist
+        </h2>
+        <div className="space-y-2">
+          {readinessChecklist.map((item) => (
             <Link
-              href={`/sellers/${encodeURIComponent(businessOverview.sellerProfileId)}`}
-              className="flex items-center justify-between gap-2 p-3 rounded-xl border border-border bg-background hover:bg-muted font-semibold text-foreground"
+              key={item.id}
+              href={item.href}
+              className="flex items-start justify-between gap-3 p-2.5 rounded-xl border border-border bg-background hover:bg-muted/60 transition-colors text-xs"
             >
-              <span className="flex items-center gap-2">
-                <Store className="w-4 h-4" aria-hidden="true" />
-                Public Storefront
-              </span>
-              <ExternalLink className="w-3.5 h-3.5 text-muted-foreground" aria-hidden="true" />
-            </Link>
-
-            {permissions.canViewAnalytics && (
-              <button
-                type="button"
-                onClick={() => onSelectTab('analytics')}
-                className="flex items-center justify-between gap-2 p-3 rounded-xl border border-border bg-background hover:bg-muted font-semibold text-foreground text-left cursor-pointer"
-              >
-                <span className="flex items-center gap-2">
-                  <BarChart3 className="w-4 h-4" aria-hidden="true" />
-                  Sales &amp; Referral Analytics
-                </span>
-                <span>→</span>
-              </button>
-            )}
-
-            {permissions.canViewFinancials && (
-              <button
-                type="button"
-                onClick={() => onSelectTab('finance')}
-                className="flex items-center justify-between gap-2 p-3 rounded-xl border border-border bg-background hover:bg-muted font-semibold text-foreground text-left cursor-pointer"
-              >
-                <span className="flex items-center gap-2">
-                  <TrendingUp className="w-4 h-4" aria-hidden="true" />
-                  Seller Financial Summary
-                </span>
-                <span>→</span>
-              </button>
-            )}
-          </div>
-        </section>
-
-        <section className="lg:col-span-6 rounded-2xl border border-border bg-card p-5 space-y-3">
-          <h2 className="font-sans text-base font-bold text-foreground">
-            Storefront Readiness Checklist
-          </h2>
-          <div className="space-y-2">
-            {readinessChecklist.map((item) => (
-              <Link
-                key={item.id}
-                href={item.href}
-                className="flex items-start justify-between gap-3 p-2.5 rounded-xl border border-border bg-background hover:bg-muted/60 transition-colors text-xs"
-              >
-                <div className="flex items-start gap-2.5 min-w-0">
-                  {item.done ? (
-                    <CheckCircle2
-                      className="w-4 h-4 text-[#5C7C5D] dark:text-[#6E9470] shrink-0 mt-0.5"
-                      aria-hidden="true"
-                    />
-                  ) : (
-                    <Clock
-                      className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5"
-                      aria-hidden="true"
-                    />
-                  )}
-                  <div className="min-w-0">
-                    <p className="font-semibold text-foreground">{item.label}</p>
-                    <p className="text-muted-foreground mt-0.5">{item.detail}</p>
-                  </div>
+              <div className="flex items-start gap-2.5 min-w-0">
+                {item.done ? (
+                  <CheckCircle2
+                    className="w-4 h-4 text-[#5C7C5D] dark:text-[#6E9470] shrink-0 mt-0.5"
+                    aria-hidden="true"
+                  />
+                ) : (
+                  <Clock
+                    className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5"
+                    aria-hidden="true"
+                  />
+                )}
+                <div className="min-w-0">
+                  <p className="font-semibold text-foreground">{item.label}</p>
+                  <p className="text-muted-foreground mt-0.5">{item.detail}</p>
                 </div>
-                <span className="text-[11px] font-semibold text-[#2E5339] dark:text-[#6E9470] shrink-0">
-                  {item.done ? 'Complete' : 'Action →'}
-                </span>
-              </Link>
-            ))}
-          </div>
-        </section>
-      </div>
+              </div>
+              <span className="text-[11px] font-semibold text-[#2E5339] dark:text-[#6E9470] shrink-0">
+                {item.done ? 'Complete' : 'Action →'}
+              </span>
+            </Link>
+          ))}
+        </div>
+      </section>
 
       {/* 4. Billing-Cycle Entitlement & Plan Usage Meters */}
       <section className="rounded-2xl border border-border bg-card p-5 space-y-4">

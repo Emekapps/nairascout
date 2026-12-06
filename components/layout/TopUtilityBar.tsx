@@ -10,6 +10,7 @@ import {
   Loader2,
   LogIn,
   MapPin,
+  Menu,
   Package,
   Search,
   SlidersHorizontal,
@@ -45,6 +46,8 @@ interface TopUtilityBarProps {
   notifications: PlatformNotification[];
   authenticated: boolean;
   headerMode?: 'default' | 'seller-subpage';
+  onOpenSellerMenu?: () => void;
+  sellerMenuOpen?: boolean;
 }
 
 type FlatSearchItem =
@@ -67,6 +70,8 @@ export function TopUtilityBar({
   notifications,
   authenticated,
   headerMode = 'default',
+  onOpenSellerMenu,
+  sellerMenuOpen = false,
 }: TopUtilityBarProps) {
   const [dropdownOpen, setDropdownOpen] = useState(false);
   const [mobileSearchExpanded, setMobileSearchExpanded] = useState(false);
@@ -436,8 +441,8 @@ export function TopUtilityBar({
   );
 
   return (
-    <header className="sticky top-0 z-30 min-h-[44px] md:min-h-16 border-b border-border bg-background/85 backdrop-blur-md">
-      <div className="h-[44px] md:h-16 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex items-end pb-[2px] md:pb-0 md:items-center justify-between gap-2 sm:gap-5">
+    <header className="sticky top-0 z-30 min-h-[48px] md:min-h-16 border-b border-border bg-background/85 backdrop-blur-md">
+      <div className="h-[48px] md:h-16 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex items-center justify-between gap-2 sm:gap-5">
         {isSellerSubPage ? (
           <Link
             href="/"
@@ -451,9 +456,9 @@ export function TopUtilityBar({
           <button
             type="button"
             onClick={onSelectHome}
-            className="md:hidden shrink-0 cursor-pointer flex items-end leading-none"
+            className="md:hidden shrink-0 cursor-pointer flex items-center leading-none"
           >
-            <span className="font-brand font-extrabold text-[27px] leading-[0.85] tracking-tight text-[#2E5339] dark:text-[#FFFFFF]">
+            <span className="font-brand font-extrabold text-[27px] leading-none tracking-tight text-[#2E5339] dark:text-[#FFFFFF]">
               Nairascout
             </span>
           </button>
@@ -595,6 +600,19 @@ export function TopUtilityBar({
           </Link>
 
           {isSellerSubPage && <ThemeToggle />}
+
+          {isSellerSubPage && onOpenSellerMenu && (
+            <button
+              type="button"
+              onClick={onOpenSellerMenu}
+              aria-label="Open Seller Quick Navigation"
+              aria-expanded={sellerMenuOpen}
+              title="Quick Navigation"
+              className="inline-flex items-center justify-center min-h-[40px] min-w-[40px] px-2.5 rounded-lg border border-border bg-card text-foreground hover:bg-muted transition-colors cursor-pointer shrink-0"
+            >
+              <Menu className="w-4 h-4" aria-hidden="true" />
+            </button>
+          )}
 
           {!authenticated && (
             <Link

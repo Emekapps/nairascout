@@ -31,13 +31,14 @@ import { SiteFooter } from './layout/SiteFooter';
 import ReferralsView from './ReferralsView';
 import NetworkView from './NetworkView';
 import WalletView from './WalletView';
-import SellerHubView from './SellerHubView';
+import SellerHubView, { type SellerHubTab } from './SellerHubView';
 import PrivacySettingsView from './settings/PrivacySettingsView';
 import CheckoutDrawer from './CheckoutDrawer';
 import ReferProductModal from './ReferProductModal';
 import { ScoutSelectionPanel } from './referrals/ScoutSelectionPanel';
 import { LocationPickerSheet } from './location/LocationPickerSheet';
 import { SearchFiltersSheet } from './marketplace/SearchFiltersSheet';
+import { SellerQuickNavDrawer } from './seller/SellerQuickNavDrawer';
 
 export type DedicatedAppSection =
   | 'referrals-inbox'
@@ -76,6 +77,8 @@ export default function DedicatedAppView({
   } | null>(null);
   const [sharePanelProduct, setSharePanelProduct] = useState<ProductListing | null>(null);
   const [referModalProduct, setReferModalProduct] = useState<ProductListing | null>(null);
+  const [sellerMenuOpen, setSellerMenuOpen] = useState(false);
+  const [sellerHubTab, setSellerHubTab] = useState<SellerHubTab>('overview');
   const [feedback, setFeedback] = useState<{ type: 'ok' | 'err'; message: string } | null>(null);
 
   const availableStates = useMemo(() => {
@@ -493,6 +496,11 @@ export default function DedicatedAppView({
     section === 'seller-hub' ||
     section === 'seller-listings' ||
     section === 'seller-orders';
+  const showSellerQuickNav =
+    section === 'seller-hub' &&
+    snapshot.authenticated &&
+    Boolean(snapshot.activeScout?.sellerProfile) &&
+    snapshot.activeScout?.sellerProfile?.sellerStatus !== 'CLOSED';
 
   return (
     <>
@@ -525,6 +533,8 @@ export default function DedicatedAppView({
         banners={banners}
         footer={<SiteFooter />}
         headerMode={isSellerSubPage ? 'seller-subpage' : 'default'}
+        onOpenSellerMenu={showSellerQuickNav ? () => setSellerMenuOpen(true) : undefined}
+        sellerMenuOpen={sellerMenuOpen}
       >
         <div className="space-y-5">
           {!isSellerSubPage && (
@@ -614,6 +624,8 @@ export default function DedicatedAppView({
                       ? 'orders'
                       : 'setup'
               }
+              activeSubTab={section === 'seller-hub' ? sellerHubTab : undefined}
+              onSubTabChange={section === 'seller-hub' ? setSellerHubTab : undefined}
               onAdvanceOrder={handleAdvanceOrder}
               onPublishListing={handlePublishListing}
               onWithdrawListing={handleWithdrawListing}
@@ -694,6 +706,15 @@ export default function DedicatedAppView({
         onApplyFilters={applyFiltersToFeed}
         onClose={() => setFilterSheetOpen(false)}
       />
+
+      {showSellerQuickNav && (
+        <SellerQuickNavDrawer
+          open={sellerMenuOpen}
+          onClose={() => setSellerMenuOpen(false)}
+          snapshot={snapshot}
+          onSelectTab={(tab) => setSellerHubTab(tab)}
+        />
+      )}
     </>
   );
 }

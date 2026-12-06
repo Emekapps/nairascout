@@ -79,6 +79,8 @@ export type SellerHubTab = 'overview' | 'analytics' | 'finance' | 'plans' | 'set
 interface SellerHubViewProps {
   snapshot: NairaScoutSnapshot;
   viewMode?: SellerViewMode;
+  activeSubTab?: SellerHubTab;
+  onSubTabChange?: (tab: SellerHubTab) => void;
   onAdvanceOrder: (orderId: string, nextStatus: OrderFulfilmentStatus) => Promise<void>;
   onPublishListing: (listingId: string) => Promise<void>;
   onWithdrawListing?: (listingId: string) => Promise<void>;
@@ -161,6 +163,8 @@ function getDefaultLagosDateRange() {
 export default function SellerHubView({
   snapshot,
   viewMode = 'all',
+  activeSubTab,
+  onSubTabChange,
   onAdvanceOrder,
   onPublishListing,
   onWithdrawListing,
@@ -175,7 +179,19 @@ export default function SellerHubView({
   onLogoUpdated,
   onSnapshotUpdated,
 }: SellerHubViewProps) {
-  const [subTab, setSubTab] = useState<SellerHubTab>('overview');
+  const [internalSubTab, setInternalSubTab] = useState<SellerHubTab>('overview');
+  const subTab = activeSubTab ?? internalSubTab;
+  const setSubTab = (next: SellerHubTab) => {
+    if (onSubTabChange) {
+      onSubTabChange(next);
+    } else {
+      setInternalSubTab(next);
+    }
+  };
+  const onSubTabChangeRef = useRef(onSubTabChange);
+  useEffect(() => {
+    onSubTabChangeRef.current = onSubTabChange;
+  }, [onSubTabChange]);
   const [nowMs, setNowMs] = useState<number>(0);
   const [reportingPeriod, setReportingPeriod] = useState<SellerReportingPeriod>('last_30_days');
   const [{ fromIso: defaultFrom, toIso: defaultTo }] = useState(() => getDefaultLagosDateRange());
@@ -302,7 +318,8 @@ export default function SellerHubView({
       setNowMs(Date.now());
       const rawTab = new URLSearchParams(window.location.search).get('tab');
       if (rawTab === 'operations') {
-        setSubTab('overview');
+        if (onSubTabChangeRef.current) onSubTabChangeRef.current('overview');
+        else setInternalSubTab('overview');
       } else if (
         rawTab === 'overview' ||
         rawTab === 'analytics' ||
@@ -311,7 +328,8 @@ export default function SellerHubView({
         rawTab === 'settings' ||
         rawTab === 'team'
       ) {
-        setSubTab(rawTab);
+        if (onSubTabChangeRef.current) onSubTabChangeRef.current(rawTab);
+        else setInternalSubTab(rawTab);
       }
     });
     return () => window.cancelAnimationFrame(frameId);

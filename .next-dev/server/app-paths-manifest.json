@@ -1,3 +1,4 @@
 {
-  "/page": "app/page.js"
+  "/page": "app/page.js",
+  "/seller/hub/page": "app/seller/hub/page.js"
 }

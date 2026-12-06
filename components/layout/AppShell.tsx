@@ -45,6 +45,8 @@ interface AppShellProps {
   banners?: React.ReactNode;
   footer?: React.ReactNode;
   headerMode?: 'default' | 'seller-subpage';
+  onOpenSellerMenu?: () => void;
+  sellerMenuOpen?: boolean;
   children: React.ReactNode;
 }
 
@@ -74,6 +76,8 @@ export function AppShell({
   banners,
   footer,
   headerMode = 'default',
+  onOpenSellerMenu,
+  sellerMenuOpen = false,
   children,
 }: AppShellProps) {
   const router = useRouter();
@@ -123,6 +127,8 @@ export function AppShell({
           notifications={notifications}
           authenticated={authenticated}
           headerMode={headerMode}
+          onOpenSellerMenu={onOpenSellerMenu}
+          sellerMenuOpen={sellerMenuOpen}
         />
 
         {banners}
@@ -151,6 +157,7 @@ export function AppShell({
         activeScout={activeScout}
         categories={categories}
         onSnapshotUpdate={onSnapshotUpdate}
+        hasBottomNav
       />
     </div>
   );

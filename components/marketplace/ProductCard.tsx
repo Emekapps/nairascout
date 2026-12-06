@@ -547,12 +547,12 @@ export function ProductCard({
               className="inline-flex items-center justify-center w-10 h-10 rounded-xl bg-transparent text-foreground hover:opacity-75 disabled:opacity-35 disabled:cursor-not-allowed transition-opacity cursor-pointer"
             >
               <CreditCard
-                size={14}
+                size={20}
                 strokeWidth={2}
                 strokeLinecap="round"
                 strokeLinejoin="round"
                 fill="none"
-                className="w-[14px] h-[14px] shrink-0"
+                className="w-[20px] h-[20px] shrink-0"
                 aria-hidden="true"
               />
             </button>
@@ -569,7 +569,7 @@ export function ProductCard({
                   : 'bg-transparent text-foreground hover:opacity-75'
               }`}
             >
-              <ShareArrow size={14} className="w-[14px] h-[14px] shrink-0" aria-hidden="true" />
+              <ShareArrow size={20} className="w-[20px] h-[20px] shrink-0" aria-hidden="true" />
             </button>
 
             {onDuplicate && (
@@ -581,12 +581,12 @@ export function ProductCard({
                 className="inline-flex items-center justify-center w-10 h-10 rounded-xl bg-transparent text-foreground hover:opacity-75 transition-opacity cursor-pointer"
               >
                 <CopyPlus
-                  size={14}
+                  size={20}
                   strokeWidth={2}
                   strokeLinecap="round"
                   strokeLinejoin="round"
                   fill="none"
-                  className="w-[14px] h-[14px] shrink-0"
+                  className="w-[20px] h-[20px] shrink-0"
                   aria-hidden="true"
                 />
               </button>

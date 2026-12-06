@@ -54,6 +54,7 @@ export {
   Mail,
   MailCheck,
   MapPin,
+  Menu,
   MessageCircle,
   Minus,
   Moon,
