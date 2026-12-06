@@ -3,7 +3,7 @@
 import { useRef, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { AnimatePresence } from 'motion/react';
+import { AnimatePresence, motion } from 'motion/react';
 import {
   ChevronLeft,
   ChevronRight,
@@ -83,6 +83,7 @@ export function ProductCard({
   const [isDragging, setIsDragging] = useState(false);
   const [videoMode, setVideoMode] = useState(false);
   const [inlineReferralOpen, setInlineReferralOpen] = useState(false);
+  const [descriptionExpanded, setDescriptionExpanded] = useState(false);
 
   const supportsInlineReferral = Boolean(snapshot && onShareBatch);
 
@@ -201,61 +202,6 @@ export function ProductCard({
 
   return (
     <article className="group border-b border-border/70 pb-6 flex flex-col">
-      {/* Top-Left Seller Header Strip: 40px Circular Business Logo + Active Dot, Name -> /sellers/[id], Location · Timestamp · Status */}
-      <div className="pb-2.5 flex items-center justify-between gap-2">
-        <div className="flex items-center gap-2.5 min-w-0">
-          <Link
-            href={sellerProfileHref}
-            aria-label={`View ${product.sellerName} Seller Profile`}
-            className="relative inline-flex shrink-0 rounded-full focus-visible:outline-2 focus-visible:outline-ring"
-          >
-            <UserAvatar
-              avatarUrl={product.sellerLogoUrl}
-              displayName={product.sellerName}
-              size="md"
-              shape="circle"
-              className="!w-10 !h-10 bg-secondary text-secondary-foreground border-border"
-            />
-            {product.hasActiveSellerBadge && (
-              <span
-                aria-label="Active Seller"
-                className="absolute bottom-0 right-0 w-2.5 h-2.5 rounded-full bg-[#10B981] border-2 border-background"
-              />
-            )}
-          </Link>
-          <div className="min-w-0">
-            <Link
-              href={sellerProfileHref}
-              className="block font-sans text-[14px] font-medium leading-[20px] text-foreground hover:underline truncate"
-            >
-              {product.sellerName}
-            </Link>
-            <p className="font-sans text-[12px] font-normal leading-[16px] text-muted-foreground flex items-center gap-1.5 truncate">
-              {sellerLocationLabel && <span className="truncate">{sellerLocationLabel}</span>}
-              {sellerLocationLabel && timestampLabel && <span aria-hidden="true">·</span>}
-              {timestampLabel && <span className="shrink-0">{timestampLabel}</span>}
-              {product.hasActiveSellerBadge && (
-                <>
-                  {(sellerLocationLabel || timestampLabel) && <span aria-hidden="true">·</span>}
-                  <span className="inline-flex items-center gap-1 text-[12px] font-normal leading-[16px] text-foreground shrink-0">
-                    <Store className="w-3 h-3 text-muted-foreground" aria-hidden="true" />
-                    ACTIVE
-                  </span>
-                </>
-              )}
-              {product.isStorePaused && (
-                <>
-                  <span aria-hidden="true">·</span>
-                  <span className="inline-flex items-center px-1.5 py-0.5 rounded-md bg-amber-500/15 text-amber-800 dark:text-amber-300 text-[10px] font-bold shrink-0">
-                    Store Paused — Purchases Disabled
-                  </span>
-                </>
-              )}
-            </p>
-          </div>
-        </div>
-      </div>
-
       {/* Product Media: Smooth Horizontal Sliding Image Carousel OR Inline Video Player */}
       {videoMode && primaryVideo && embedInfo ? (
         <div className="space-y-2">
@@ -472,29 +418,115 @@ export function ProductCard({
       )}
 
       {/* Details & Action Buttons directly on Page Canvas */}
-      <div className="pt-3 flex-1 flex flex-col gap-1">
-        <div>
-          {/* Product Name (18px / weight 400) + Price (18px) */}
-          <Link
-            href={detailHref}
-            className="flex items-start justify-between gap-3 group/title"
-          >
-            <h3 className="font-sans text-[18px] font-normal leading-[24px] line-clamp-2 text-foreground group-hover/title:underline transition-colors min-w-0 flex-1">
-              {product.title}
-            </h3>
-            <div className="shrink-0 text-right">
-              <p className="font-numeric text-[18px] font-bold leading-[24px] tabular-nums text-foreground whitespace-nowrap">
-                {formatWholeNaira(product.priceKobo)}
-              </p>
-            </div>
-          </Link>
+      <div className="pt-3 flex-1 flex flex-col gap-1.5">
+        <div className="space-y-1.5">
+          {/* 1. Business Logo to the left of Product Name + Price */}
+          <div className="flex items-start gap-2.5">
+            <Link
+              href={sellerProfileHref}
+              aria-label={`View ${product.sellerName} Seller Profile`}
+              className="relative inline-flex shrink-0 rounded-full focus-visible:outline-2 focus-visible:outline-ring mt-0.5"
+            >
+              <UserAvatar
+                avatarUrl={product.sellerLogoUrl}
+                displayName={product.sellerName}
+                size="md"
+                shape="circle"
+                className="!w-10 !h-10 bg-secondary text-secondary-foreground border-border"
+              />
+              {product.hasActiveSellerBadge && (
+                <span
+                  aria-label="Active Seller"
+                  className="absolute bottom-0 right-0 w-2.5 h-2.5 rounded-full bg-[#10B981] border-2 border-background"
+                />
+              )}
+            </Link>
 
-          {/* Description Preview (14px/400/20px) */}
-          <Link href={detailHref} className="block mt-1">
-            <p className="font-sans text-[14px] font-normal leading-[20px] text-muted-foreground line-clamp-2">
-              {product.description}
+            <Link
+              href={detailHref}
+              className="flex-1 min-w-0 flex items-start justify-between gap-3 group/title"
+            >
+              <h3 className="font-sans text-[18px] font-normal leading-[24px] line-clamp-2 text-foreground group-hover/title:underline transition-colors min-w-0 flex-1">
+                {product.title}
+              </h3>
+              <div className="shrink-0 text-right">
+                <p className="font-numeric text-[18px] font-bold leading-[24px] tabular-nums text-foreground whitespace-nowrap">
+                  {formatWholeNaira(product.priceKobo)}
+                </p>
+              </div>
+            </Link>
+          </div>
+
+          {/* 2 & 3. Business Display Name + Location, Date, Active Status underneath */}
+          <div className="min-w-0 space-y-0.5">
+            <Link
+              href={sellerProfileHref}
+              className="block font-sans text-[14px] font-medium leading-[20px] text-foreground hover:underline truncate"
+            >
+              {product.sellerName}
+            </Link>
+            <p className="font-sans text-[12px] font-normal leading-[16px] text-muted-foreground flex items-center gap-1.5 truncate">
+              {sellerLocationLabel && <span className="truncate">{sellerLocationLabel}</span>}
+              {sellerLocationLabel && timestampLabel && <span aria-hidden="true">·</span>}
+              {timestampLabel && <span className="shrink-0">{timestampLabel}</span>}
+              {product.hasActiveSellerBadge && (
+                <>
+                  {(sellerLocationLabel || timestampLabel) && <span aria-hidden="true">·</span>}
+                  <span className="inline-flex items-center gap-1 text-[12px] font-normal leading-[16px] text-foreground shrink-0">
+                    <Store className="w-3 h-3 text-muted-foreground" aria-hidden="true" />
+                    ACTIVE
+                  </span>
+                </>
+              )}
+              {product.isStorePaused && (
+                <>
+                  <span aria-hidden="true">·</span>
+                  <span className="inline-flex items-center px-1.5 py-0.5 rounded-md bg-amber-500/15 text-amber-800 dark:text-amber-300 text-[10px] font-bold shrink-0">
+                    Store Paused — Purchases Disabled
+                  </span>
+                </>
+              )}
             </p>
-          </Link>
+          </div>
+
+          {/* 4. Expandable Description Preview Area */}
+          <div>
+            <button
+              type="button"
+              onClick={() => setDescriptionExpanded((prev) => !prev)}
+              aria-expanded={descriptionExpanded}
+              className="w-full text-left cursor-pointer rounded-lg focus-visible:outline-2 focus-visible:outline-ring"
+            >
+              <AnimatePresence initial={false} mode="wait">
+                {descriptionExpanded ? (
+                  <motion.div
+                    key="desc-expanded"
+                    initial={{ opacity: 0, height: 0 }}
+                    animate={{ opacity: 1, height: 'auto' }}
+                    exit={{ opacity: 0, height: 0 }}
+                    transition={{ duration: 0.18, ease: [0.22, 1, 0.36, 1] }}
+                    className="overflow-hidden"
+                  >
+                    <div className="rounded-xl border border-border bg-secondary/45 dark:bg-card p-3 space-y-2">
+                      <p className="font-sans text-[14px] font-normal leading-[20px] text-foreground whitespace-pre-line">
+                        {product.description}
+                      </p>
+                      <span className="inline-block text-[11px] font-semibold text-[#2E5339] dark:text-[#6E9470]">
+                        Tap to collapse
+                      </span>
+                    </div>
+                  </motion.div>
+                ) : (
+                  <p
+                    key="desc-collapsed"
+                    className="font-sans text-[14px] font-normal leading-[20px] text-muted-foreground line-clamp-2 hover:text-foreground/90 transition-colors"
+                  >
+                    {product.description}
+                  </p>
+                )}
+              </AnimatePresence>
+            </button>
+          </div>
         </div>
 
         {/* Bottom Row: Left = CreditCard (Buy) + ShareArrow (Share) + CopyPlus (Duplicate); Right = Stock left • Days */}
@@ -515,12 +547,12 @@ export function ProductCard({
               className="inline-flex items-center justify-center w-10 h-10 rounded-xl bg-transparent text-foreground hover:opacity-75 disabled:opacity-35 disabled:cursor-not-allowed transition-opacity cursor-pointer"
             >
               <CreditCard
-                size={10}
+                size={14}
                 strokeWidth={2}
                 strokeLinecap="round"
                 strokeLinejoin="round"
                 fill="none"
-                className="w-[10px] h-[10px] shrink-0"
+                className="w-[14px] h-[14px] shrink-0"
                 aria-hidden="true"
               />
             </button>
@@ -537,7 +569,7 @@ export function ProductCard({
                   : 'bg-transparent text-foreground hover:opacity-75'
               }`}
             >
-              <ShareArrow size={10} className="w-[10px] h-[10px] shrink-0" aria-hidden="true" />
+              <ShareArrow size={14} className="w-[14px] h-[14px] shrink-0" aria-hidden="true" />
             </button>
 
             {onDuplicate && (
@@ -549,12 +581,12 @@ export function ProductCard({
                 className="inline-flex items-center justify-center w-10 h-10 rounded-xl bg-transparent text-foreground hover:opacity-75 transition-opacity cursor-pointer"
               >
                 <CopyPlus
-                  size={10}
+                  size={14}
                   strokeWidth={2}
                   strokeLinecap="round"
                   strokeLinejoin="round"
                   fill="none"
-                  className="w-[10px] h-[10px] shrink-0"
+                  className="w-[14px] h-[14px] shrink-0"
                   aria-hidden="true"
                 />
               </button>

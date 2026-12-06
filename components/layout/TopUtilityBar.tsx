@@ -225,12 +225,15 @@ export function TopUtilityBar({
 
   const isSellerSubPage = headerMode === 'seller-subpage';
 
-  const renderSuggestionsDropdown = (listboxId: string) => (
+  const renderSuggestionsDropdown = (
+    listboxId: string,
+    positionClassName = 'left-0 right-0 mt-2'
+  ) => (
     <div
       id={listboxId}
       role="listbox"
       aria-label="Smart search suggestions"
-      className="absolute left-0 right-0 mt-2 z-50 bg-popover text-popover-foreground border border-border rounded-2xl shadow-xl overflow-hidden max-h-[65vh] overflow-y-auto"
+      className={`absolute ${positionClassName} z-50 bg-popover text-popover-foreground border border-border rounded-2xl shadow-xl overflow-hidden max-h-[65vh] overflow-y-auto`}
     >
       {trimmedQuery.length < 3 ? (
         <p className="px-4 py-3 text-xs text-muted-foreground">
@@ -433,12 +436,12 @@ export function TopUtilityBar({
   );
 
   return (
-    <header className="sticky top-0 z-30 min-h-[76px] md:min-h-16 border-b border-border bg-background/85 backdrop-blur-md">
-      <div className="h-[76px] md:h-16 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex items-center justify-between gap-2 sm:gap-5">
+    <header className="sticky top-0 z-30 min-h-[44px] md:min-h-16 border-b border-border bg-background/85 backdrop-blur-md">
+      <div className="h-[44px] md:h-16 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex items-end pb-[2px] md:pb-0 md:items-center justify-between gap-2 sm:gap-5">
         {isSellerSubPage ? (
           <Link
             href="/"
-            className="inline-flex items-center gap-1.5 text-xs font-semibold text-foreground hover:text-muted-foreground whitespace-nowrap shrink-0"
+            className="inline-flex items-center gap-1.5 self-center text-xs font-semibold text-foreground hover:text-muted-foreground whitespace-nowrap shrink-0"
           >
             <ArrowLeft className="w-4 h-4" aria-hidden="true" />
             Back to Home
@@ -448,9 +451,9 @@ export function TopUtilityBar({
           <button
             type="button"
             onClick={onSelectHome}
-            className="md:hidden shrink-0 cursor-pointer"
+            className="md:hidden shrink-0 cursor-pointer flex items-end leading-none"
           >
-            <span className="font-brand font-extrabold text-[27px] leading-none tracking-tight text-[#2E5339] dark:text-[#FFFFFF]">
+            <span className="font-brand font-extrabold text-[27px] leading-[0.85] tracking-tight text-[#2E5339] dark:text-[#FFFFFF]">
               Nairascout
             </span>
           </button>
@@ -556,19 +559,19 @@ export function TopUtilityBar({
         )}
 
         {/* Right Utility Cluster: Mobile Inline Search Toggle + Notifications Bell + ThemeToggle (on seller sub-pages) */}
-        <div className="flex items-center gap-1 md:gap-2 shrink-0 ml-auto">
+        <div className="flex items-center self-center gap-0.5 md:gap-2 shrink-0 ml-auto">
           {!isSellerSubPage && (
             <button
               type="button"
               onClick={() => setMobileSearchExpanded((prev) => !prev)}
               aria-label={mobileSearchExpanded ? 'Close search bar' : 'Open search'}
               aria-expanded={mobileSearchExpanded}
-              className="md:hidden inline-flex items-center justify-center h-[68px] w-[52px] rounded-xl text-foreground hover:bg-muted/70 transition-colors cursor-pointer"
+              className="md:hidden inline-flex items-center justify-center h-[40px] w-[48px] rounded-xl text-foreground hover:bg-muted/70 transition-colors cursor-pointer"
             >
               {mobileSearchExpanded ? (
-                <X className="w-[44px] h-[44px] p-2.5" aria-hidden="true" />
+                <X className="w-[40px] h-[40px] p-2" aria-hidden="true" />
               ) : (
-                <Search className="w-[44px] h-[44px] p-2.5" aria-hidden="true" />
+                <Search className="w-[40px] h-[40px] p-2" aria-hidden="true" />
               )}
             </button>
           )}
@@ -578,13 +581,13 @@ export function TopUtilityBar({
             aria-label={
               unreadCount > 0 ? `Notifications (${unreadCount} unread)` : 'Notifications'
             }
-            className="relative inline-flex items-center justify-center h-[68px] w-[52px] md:w-10 md:h-10 rounded-xl md:rounded-lg md:border md:border-border md:bg-card text-foreground hover:bg-muted/70 transition-colors"
+            className="relative inline-flex items-center justify-center h-[40px] w-[48px] md:w-10 md:h-10 rounded-xl md:rounded-lg md:border md:border-border md:bg-card text-foreground hover:bg-muted/70 transition-colors"
           >
-            <Bell className="w-[44px] h-[44px] p-2.5 md:w-4 md:h-4 md:p-0" aria-hidden="true" />
+            <Bell className="w-[40px] h-[40px] p-2 md:w-4 md:h-4 md:p-0" aria-hidden="true" />
             {unreadCount > 0 && (
               <span
                 aria-hidden="true"
-                className="absolute top-3 right-1 md:-top-1 md:-right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-[#5C7C5D] dark:bg-[#6E9470] text-white font-numeric text-[10px] font-bold tabular-nums flex items-center justify-center shadow-xs"
+                className="absolute top-0.5 right-1 md:-top-1 md:-right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-[#5C7C5D] dark:bg-[#6E9470] text-white font-numeric text-[10px] font-bold tabular-nums flex items-center justify-center shadow-xs"
               >
                 {unreadCount > 99 ? '99+' : unreadCount}
               </span>
@@ -617,7 +620,7 @@ export function TopUtilityBar({
             className="md:hidden border-t border-border/70 bg-background/95 overflow-visible"
           >
             <div ref={mobileSearchContainerRef} className="px-4 py-2.5 flex items-center gap-2 relative">
-              <div className="flex-1 min-w-0 relative">
+              <div className="flex-1 min-w-0">
                 <form
                   onSubmit={(e) => {
                     e.preventDefault();
@@ -663,8 +666,6 @@ export function TopUtilityBar({
                     </button>
                   )}
                 </form>
-
-                {showDropdown && renderSuggestionsDropdown('mobile-inline-smart-search-listbox')}
               </div>
 
               <button
@@ -712,17 +713,11 @@ export function TopUtilityBar({
                 </button>
               )}
 
-              <button
-                type="button"
-                onClick={() => {
-                  setDropdownOpen(false);
-                  setMobileSearchExpanded(false);
-                }}
-                aria-label="Collapse search bar"
-                className="inline-flex items-center justify-center w-9 h-10 rounded-xl border border-border bg-card text-muted-foreground hover:text-foreground shrink-0 cursor-pointer"
-              >
-                <X className="w-4 h-4" aria-hidden="true" />
-              </button>
+              {showDropdown &&
+                renderSuggestionsDropdown(
+                  'mobile-inline-smart-search-listbox',
+                  'left-4 right-4 top-full mt-0'
+                )}
             </div>
           </motion.div>
         )}

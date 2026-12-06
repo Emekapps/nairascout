@@ -414,6 +414,9 @@ font-style: normal;
   .top-0 {
     top: calc(var(--spacing) * 0);
   }
+  .top-0\.5 {
+    top: calc(var(--spacing) * 0.5);
+  }
   .top-1 {
     top: calc(var(--spacing) * 1);
   }
@@ -431,6 +434,9 @@ font-style: normal;
   }
   .top-20 {
     top: calc(var(--spacing) * 20);
+  }
+  .top-full {
+    top: 100%;
   }
   .-right-1 {
     right: calc(var(--spacing) * -1);
@@ -492,11 +498,11 @@ font-style: normal;
   .bottom-24 {
     bottom: calc(var(--spacing) * 24);
   }
+  .bottom-\[18px\] {
+    bottom: 18px;
+  }
   .bottom-\[19px\] {
     bottom: 19px;
-  }
-  .bottom-\[21px\] {
-    bottom: 21px;
   }
   .bottom-\[88px\] {
     bottom: 88px;
@@ -521,6 +527,9 @@ font-style: normal;
   }
   .left-3\.5 {
     left: calc(var(--spacing) * 3.5);
+  }
+  .left-4 {
+    left: calc(var(--spacing) * 4);
   }
   .z-20 {
     z-index: 20;
@@ -590,6 +599,9 @@ font-style: normal;
   }
   .-mt-2 {
     margin-top: calc(var(--spacing) * -2);
+  }
+  .mt-0 {
+    margin-top: calc(var(--spacing) * 0);
   }
   .mt-0\.5 {
     margin-top: calc(var(--spacing) * 0.5);
@@ -754,8 +766,8 @@ font-style: normal;
   .h-40 {
     height: calc(var(--spacing) * 40);
   }
-  .h-\[10px\] {
-    height: 10px;
+  .h-\[14px\] {
+    height: 14px;
   }
   .h-\[16px\] {
     height: 16px;
@@ -766,17 +778,14 @@ font-style: normal;
   .h-\[33\.33vh\] {
     height: 33.33vh;
   }
+  .h-\[40px\] {
+    height: 40px;
+  }
   .h-\[44px\] {
     height: 44px;
   }
   .h-\[68px\] {
     height: 68px;
-  }
-  .h-\[74px\] {
-    height: 74px;
-  }
-  .h-\[76px\] {
-    height: 76px;
   }
   .h-\[92dvh\] {
     height: 92dvh;
@@ -837,9 +846,6 @@ font-style: normal;
   }
   .min-h-\[44px\] {
     min-height: 44px;
-  }
-  .min-h-\[76px\] {
-    min-height: 76px;
   }
   .min-h-\[84px\] {
     min-height: 84px;
@@ -934,17 +940,20 @@ font-style: normal;
   .w-64 {
     width: calc(var(--spacing) * 64);
   }
-  .w-\[10px\] {
-    width: 10px;
+  .w-\[14px\] {
+    width: 14px;
   }
   .w-\[18px\] {
     width: 18px;
   }
+  .w-\[40px\] {
+    width: 40px;
+  }
   .w-\[44px\] {
     width: 44px;
   }
-  .w-\[52px\] {
-    width: 52px;
+  .w-\[48px\] {
+    width: 48px;
   }
   .w-\[58px\] {
     width: 58px;
@@ -1334,6 +1343,9 @@ font-style: normal;
     :where(& > :not(:last-child)) {
       border-color: var(--border);
     }
+  }
+  .self-center {
+    align-self: center;
   }
   .self-start {
     align-self: flex-start;
@@ -2092,9 +2104,6 @@ font-style: normal;
   .pb-2 {
     padding-bottom: calc(var(--spacing) * 2);
   }
-  .pb-2\.5 {
-    padding-bottom: calc(var(--spacing) * 2.5);
-  }
   .pb-3 {
     padding-bottom: calc(var(--spacing) * 3);
   }
@@ -2118,6 +2127,9 @@ font-style: normal;
   }
   .pb-24 {
     padding-bottom: calc(var(--spacing) * 24);
+  }
+  .pb-\[2px\] {
+    padding-bottom: 2px;
   }
   .pl-3 {
     padding-left: calc(var(--spacing) * 3);
@@ -2209,6 +2221,10 @@ font-style: normal;
   }
   .text-\[27px\] {
     font-size: 27px;
+  }
+  .leading-\[0\.85\] {
+    --tw-leading: 0.85;
+    line-height: 0.85;
   }
   .leading-\[16px\] {
     --tw-leading: 16px;
@@ -3050,6 +3066,16 @@ font-style: normal;
     &:hover {
       @media (hover: hover) {
         color: var(--foreground);
+      }
+    }
+  }
+  .hover\:text-foreground\/90 {
+    &:hover {
+      @media (hover: hover) {
+        color: var(--foreground);
+        @supports (color: color-mix(in lab, red, red)) {
+          color: color-mix(in oklab, var(--foreground) 90%, transparent);
+        }
       }
     }
   }

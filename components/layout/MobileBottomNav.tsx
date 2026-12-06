@@ -89,15 +89,15 @@ export function MobileBottomNav({
     <>
       <nav
         aria-label="Mobile Bottom Navigation"
-        className="md:hidden fixed left-3 bottom-3 z-40 h-[74px] w-[calc(100%-84px)] max-w-[360px] rounded-full border border-border bg-card/95 backdrop-blur-md shadow-lg px-2"
+        className="md:hidden fixed left-3 bottom-3 z-40 h-[68px] w-[calc(100%-84px)] max-w-[360px] rounded-full border border-border bg-card/95 backdrop-blur-md shadow-lg px-2"
       >
         <div className="grid grid-cols-4 h-full items-center justify-items-center">
-          {/* 1. Home (44x44 icon, 74x58 tappable area, no label) */}
+          {/* 1. Home (44x44 icon, 68x58 tappable area, no label) */}
           <button
             type="button"
             onClick={handleGoHome}
             aria-label="Home"
-            className={`h-[74px] w-[58px] inline-flex items-center justify-center transition-colors cursor-pointer rounded-full ${
+            className={`h-[68px] w-[58px] inline-flex items-center justify-center transition-colors cursor-pointer rounded-full ${
               isHomeActive && !accountSheetOpen
                 ? 'text-[#2E5339] dark:text-[#FFFFFF]'
                 : 'text-muted-foreground hover:text-foreground'
@@ -106,12 +106,12 @@ export function MobileBottomNav({
             <Home className="w-[44px] h-[44px] p-2" aria-hidden="true" />
           </button>
 
-          {/* 2. Inbox (between Home & Accounts, 44x44 icon, 74x58 tappable area, no label) */}
+          {/* 2. Inbox (between Home & Wallet, 44x44 icon, 68x58 tappable area, no label) */}
           <Link
             href="/referrals/inbox"
             onClick={() => setAccountSheetOpen(false)}
             aria-label={inboxCount > 0 ? `Inbox (${inboxCount} referrals)` : 'Inbox'}
-            className={`relative h-[74px] w-[58px] inline-flex items-center justify-center transition-colors rounded-full ${
+            className={`relative h-[68px] w-[58px] inline-flex items-center justify-center transition-colors rounded-full ${
               isInboxActive && !accountSheetOpen
                 ? 'text-[#2E5339] dark:text-[#FFFFFF]'
                 : 'text-muted-foreground hover:text-foreground'
@@ -130,14 +130,14 @@ export function MobileBottomNav({
             </span>
           </Link>
 
-          {/* 3. Wallet (between Inbox & Accounts, 44x44 icon, 74x58 tappable area, no label) */}
+          {/* 3. Wallet (between Inbox & Accounts, 44x44 icon, 68x58 tappable area, no label) */}
           <Link
             href="/wallet"
             onClick={() => setAccountSheetOpen(false)}
             aria-label={
               unreadWalletCount > 0 ? `Wallet (${unreadWalletCount} updates)` : 'Wallet'
             }
-            className={`relative h-[74px] w-[58px] inline-flex items-center justify-center transition-colors rounded-full ${
+            className={`relative h-[68px] w-[58px] inline-flex items-center justify-center transition-colors rounded-full ${
               isWalletActive && !accountSheetOpen
                 ? 'text-[#2E5339] dark:text-[#FFFFFF]'
                 : 'text-muted-foreground hover:text-foreground'
@@ -156,13 +156,13 @@ export function MobileBottomNav({
             </span>
           </Link>
 
-          {/* 4. Accounts (44x44 Circular Avatar, 74x58 tappable area, no label) */}
+          {/* 4. Accounts (44x44 Circular Avatar, 68x58 tappable area, no label) */}
           <button
             type="button"
             onClick={() => setAccountSheetOpen((prev) => !prev)}
             aria-label="Accounts"
             aria-expanded={accountSheetOpen}
-            className={`h-[74px] w-[58px] inline-flex items-center justify-center transition-colors cursor-pointer rounded-full ${
+            className={`h-[68px] w-[58px] inline-flex items-center justify-center transition-colors cursor-pointer rounded-full ${
               isAccountsActive
                 ? 'text-[#2E5339] dark:text-[#FFFFFF]'
                 : 'text-muted-foreground'
