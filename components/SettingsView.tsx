@@ -1435,7 +1435,7 @@ export default function SettingsView({ initialSnapshot, initialTab }: SettingsVi
                 </div>
 
                 <p className="text-xs text-muted-foreground leading-relaxed">
-                  Protect your NairaScout account with an Authenticator App (Google Authenticator,
+                  Protect your Nairascout account with an Authenticator App (Google Authenticator,
                   1Password, Authy). Mandatory for all Platform Administrators.
                 </p>
 
@@ -1579,7 +1579,7 @@ export default function SettingsView({ initialSnapshot, initialTab }: SettingsVi
                       try {
                         const { data, error: enrollErr } = await supabase.auth.mfa.enroll({
                           factorType: 'totp',
-                          friendlyName: 'NairaScout Authenticator',
+                          friendlyName: 'Nairascout Authenticator',
                         });
                         if (enrollErr || !data) {
                           setFeedback({
@@ -2134,7 +2134,7 @@ export default function SettingsView({ initialSnapshot, initialTab }: SettingsVi
                 </div>
                 <p className="font-sans text-sm leading-relaxed text-muted-foreground">
                   Choose Track 1 to close only your Seller store while keeping your Scout identity
-                  and commission wallet active, or Track 2 to permanently close your full NairaScout
+                  and commission wallet active, or Track 2 to permanently close your full Nairascout
                   account while preserving immutable ancestry &amp; ledger history.
                 </p>
               </div>

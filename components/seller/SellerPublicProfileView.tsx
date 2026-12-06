@@ -4,6 +4,7 @@
 import { useMemo, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
+import { useQueryClient } from '@tanstack/react-query';
 import {
   ArrowLeft,
   Building2,
@@ -46,6 +47,7 @@ export default function SellerPublicProfileView({
   listings,
 }: SellerPublicProfileViewProps) {
   const router = useRouter();
+  const queryClient = useQueryClient();
   const [snapshot, setSnapshot] = useState<NairaScoutSnapshot>(initialSnapshot);
   const [globalSearchQuery, setGlobalSearchQuery] = useState('');
   const [locationFilter, setLocationFilter] = useState<string>('All');
@@ -55,7 +57,10 @@ export default function SellerPublicProfileView({
     referralEvent: ProductReferralEvent | null;
   } | null>(null);
   const [sharePanelProduct, setSharePanelProduct] = useState<ProductListing | null>(null);
-  const [referModalProduct, setReferModalProduct] = useState<ProductListing | null>(null);
+  const [referModalState, setReferModalState] = useState<{
+    product: ProductListing;
+    initialRecipientId?: string;
+  } | null>(null);
   const [duplicateProduct, setDuplicateProduct] = useState<ProductListing | null>(null);
   const [feedback, setFeedback] = useState<{ type: 'ok' | 'err'; message: string } | null>(null);
 
@@ -122,6 +127,7 @@ export default function SellerPublicProfileView({
   }): Promise<MarketplaceOrder | null> => {
     const data = await callJsonApi('/api/nairascout', { action: 'checkout', ...payload });
     if (!data?.order) return null;
+    queryClient.invalidateQueries({ queryKey: ['scout-category-sales'] });
     showFeedback(
       'ok',
       `Order ${data.order.id} placed (${
@@ -143,6 +149,7 @@ export default function SellerPublicProfileView({
         ? [data.event]
         : [];
     if (events.length === 0) return null;
+    queryClient.invalidateQueries({ queryKey: ['scout-category-sales'] });
     showFeedback(
       'ok',
       events.length === 1
@@ -366,15 +373,26 @@ export default function SellerPublicProfileView({
                 </p>
               </div>
             ) : (
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6 items-start">
                 {sellerListings.map((product) => (
                   <ProductCard
                     key={product.id}
                     product={product}
+                    snapshot={snapshot}
                     onBuyDirect={(item) =>
                       setCheckoutSession({ product: item, referralEvent: null })
                     }
                     onRefer={(item) => setSharePanelProduct(item)}
+                    onShareBatch={(item, recipientScoutIds) =>
+                      handleSendReferral({
+                        productListingId: item.id,
+                        recipientScoutIds,
+                        note: '',
+                      })
+                    }
+                    onOpenShareModal={(item, initialRecipientId) =>
+                      setReferModalState({ product: item, initialRecipientId })
+                    }
                     onDuplicate={isOwnerSeller ? (item) => setDuplicateProduct(item) : undefined}
                   />
                 ))}
@@ -407,14 +425,15 @@ export default function SellerPublicProfileView({
             note: '',
           })
         }
-        onOpenShareModal={(product) => setReferModalProduct(product)}
+        onOpenShareModal={(product) => setReferModalState({ product })}
       />
 
       <ReferProductModal
-        key={referModalProduct?.id ?? 'seller-refer-closed'}
-        product={referModalProduct}
+        key={referModalState ? `${referModalState.product.id}-${referModalState.initialRecipientId ?? 'all'}` : 'seller-refer-closed'}
+        product={referModalState?.product ?? null}
         snapshot={snapshot}
-        onClose={() => setReferModalProduct(null)}
+        initialRecipientId={referModalState?.initialRecipientId ?? null}
+        onClose={() => setReferModalState(null)}
         onSendReferral={handleSendReferral}
       />
 

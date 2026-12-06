@@ -312,7 +312,7 @@ export function LoginForm({
           </Link>
           <div className="flex items-center gap-3">
             <span className="font-brand font-extrabold text-xl tracking-tight text-foreground">
-              NairaScout
+              Nairascout
             </span>
             <ThemeToggle />
           </div>
@@ -321,7 +321,7 @@ export function LoginForm({
         <div className="bg-card text-card-foreground border border-border rounded-2xl p-7 space-y-6">
           <div>
             <h1 className="font-sans text-2xl font-bold text-foreground">
-              Sign In to NairaScout
+              Sign In to Nairascout
             </h1>
             <p className="mt-1 text-xs text-muted-foreground">
               One primary identity across Scout referrals, Seller operations, and your Wallet.
@@ -553,7 +553,7 @@ export function LoginForm({
         </div>
 
         <p className="text-center text-xs text-muted-foreground">
-          New to NairaScout?{' '}
+          New to Nairascout?{' '}
           <Link href="/auth/register" className="font-semibold text-success hover:underline">
             Create your free Scout account
           </Link>

@@ -6,10 +6,10 @@ export const NAIRASCOUT_VALUE_PROPOSITION =
   'You earn a share of the commission on every product sale we can trace from the buyer to you through a straight-line chain of 13 referrals.';
 
 export const NAIRASCOUT_EARNINGS_DISCLAIMER =
-  'Commissions are earned strictly from genuine, completed, non-reversed qualifying purchases attributed under NairaScout rules. Sending a referral or building a network does not guarantee purchases or income.';
+  'Commissions are earned strictly from genuine, completed, non-reversed qualifying purchases attributed under Nairascout rules. Sending a referral or building a network does not guarantee purchases or income.';
 
 export const NAIRASCOUT_ACCOUNTING_BOUNDARY =
-  'NairaScout maintains internal platform accounting records for Pending Settlement orders and Pending Commission balances. NairaScout is not a bank, deposit-taking institution, investment scheme, or general money-transfer service.';
+  'Nairascout maintains internal platform accounting records for Pending Settlement orders and Pending Commission balances. Nairascout is not a bank, deposit-taking institution, investment scheme, or general money-transfer service.';
 
 export type HelpArticleCategory =
   | 'GETTING_STARTED'
@@ -69,23 +69,23 @@ export const DEFAULT_PLATFORM_POLICIES_SEED: PlatformPolicySeed[] = [
     slug: 'programme-rules',
     title: 'Program Guide & Commercial Model',
     summary:
-      'Explains the 90% Seller / 10% NairaScout revenue split, 20% of 10% (2%) referral pool across up to 13 generations, 14th-Scout exclusion, and non-last-click event attribution.',
+      'Explains the 90% Seller / 10% Nairascout revenue split, 20% of 10% (2%) referral pool across up to 13 generations, 14th-Scout exclusion, and non-last-click event attribution.',
     version: '1.1.0',
     effectiveDate: '2026-11-29T00:00:00.000Z',
     isPublished: true,
     contentMarkdown: `# Program Guide & Commercial Model
 
-**NairaScout… ${NAIRASCOUT_TAGLINE}** ${NAIRASCOUT_VALUE_PROPOSITION}
+**Nairascout… ${NAIRASCOUT_TAGLINE}** ${NAIRASCOUT_VALUE_PROPOSITION}
 
 ## 1. One Primary Identity & Scout-First Participation
-Every person on NairaScout holds a single primary user identity. Free Scout participation is included at registration, and Seller capabilities attach to that same identity only after explicit Seller onboarding and verification approval.
+Every person on Nairascout holds a single primary user identity. Free Scout participation is included at registration, and Seller capabilities attach to that same identity only after explicit Seller onboarding and verification approval.
 
 ## 2. Revenue Split (Eligible Merchandise Revenue)
 - **Seller Proceeds:** **90%** of eligible merchandise revenue (excluding delivery fees and taxes).
-- **NairaScout Platform Fee:** **10%** of eligible merchandise revenue.
-- **Referral Commission Pool:** On qualifying referral-attributed purchases, **20% of NairaScout's 10% fee** (**2%** of eligible merchandise revenue) is allocated across the **13 most recent eligible referrers** in the Seller Scout's permanent referral ancestry (**Gen 1 through Gen 13**).
+- **Nairascout Platform Fee:** **10%** of eligible merchandise revenue.
+- **Referral Commission Pool:** On qualifying referral-attributed purchases, **20% of Nairascout's 10% fee** (**2%** of eligible merchandise revenue) is allocated across the **13 most recent eligible referrers** in the Seller Scout's permanent referral ancestry (**Gen 1 through Gen 13**).
 - **14th-Scout Exclusion Rule:** Distribution strictly stops at Generation 13. Ancestors at Generation 14 or deeper receive ₦0.00.
-- **No Promotion / No Skipping Rule:** If an ancestor slot in Gen 1–13 is ineligible (e.g., restricted, suspended, or closed), their slot remains occupied at ₦0.00 and is never skipped. Any undistributed share is retained by NairaScout.
+- **No Promotion / No Skipping Rule:** If an ancestor slot in Gen 1–13 is ineligible (e.g., restricted, suspended, or closed), their slot remains occupied at ₦0.00 and is never skipped. Any undistributed share is retained by Nairascout.
 
 ## 3. Event-Based Attribution (Non-Last-Click)
 - **Direct Marketplace BUY:** Initiating checkout from the general marketplace feed is always recorded as a **Direct Purchase** with **₦0.00** referral commission, even if the buyer previously viewed or received a referral card.
@@ -132,19 +132,19 @@ ${NAIRASCOUT_ACCOUNTING_BOUNDARY}
     slug: 'platform-boundaries',
     title: 'Platform Boundaries & Consumer Protection Notice',
     summary:
-      'Clarifies NairaScout platform responsibilities versus Seller obligations for inventory, product authenticity, physical delivery, warranties, and consumer rights.',
+      'Clarifies Nairascout platform responsibilities versus Seller obligations for inventory, product authenticity, physical delivery, warranties, and consumer rights.',
     version: '1.0.0',
     effectiveDate: '2026-11-25T00:00:00.000Z',
     isPublished: true,
     contentMarkdown: `# Platform Boundaries & Consumer Protection Notice
 
-## 1. Role of NairaScout
-NairaScout operates a social commerce and traceable referral-marketing technology platform connecting verified independent Sellers, Scouts, and Buyers across Nigeria.
-- NairaScout provides marketplace discovery, traceable referral attribution, order recording, and internal settlement accounting.
+## 1. Role of Nairascout
+Nairascout operates a social commerce and traceable referral-marketing technology platform connecting verified independent Sellers, Scouts, and Buyers across Nigeria.
+- Nairascout provides marketplace discovery, traceable referral attribution, order recording, and internal settlement accounting.
 - ${NAIRASCOUT_ACCOUNTING_BOUNDARY}
 
 ## 2. Independent Seller Responsibilities
-Every Seller on NairaScout operates as an independent merchant and remains solely responsible for:
+Every Seller on Nairascout operates as an independent merchant and remains solely responsible for:
 - **Product Authenticity & Accuracy:** Ensuring all listings, photos, descriptions, prices, and specifications are truthful, lawful, and genuine.
 - **Inventory & Packaging:** Maintaining stock availability and securely packaging items for transit.
 - **Physical Delivery & 10-Day SLA:** Dispatching orders and completing physical delivery within the **10-calendar-day Seller fulfilment SLA**.
@@ -161,15 +161,15 @@ export const DEFAULT_HELP_ARTICLES_SEED: HelpArticleSeed[] = [
   {
     slug: 'welcome-to-nairascout',
     category: 'GETTING_STARTED',
-    title: 'Welcome to NairaScout: Share the Opportunity',
+    title: 'Welcome to Nairascout: Share the Opportunity',
     summary:
-      'Understand how Scout participation, Seller activation, and Buyer checkout work under one unified NairaScout account.',
+      'Understand how Scout participation, Seller activation, and Buyer checkout work under one unified Nairascout account.',
     audienceRole: 'ALL',
     sortOrder: 1,
     isPublished: true,
-    bodyMarkdown: `# Welcome to NairaScout
+    bodyMarkdown: `# Welcome to Nairascout
 
-**NairaScout… ${NAIRASCOUT_TAGLINE}** ${NAIRASCOUT_VALUE_PROPOSITION}
+**Nairascout… ${NAIRASCOUT_TAGLINE}** ${NAIRASCOUT_VALUE_PROPOSITION}
 
 Every member registers once with a single unified identity:
 - **Scout by Default:** Every registered account can browse the marketplace, build a Scouts List, and share traceable product referrals for free.
@@ -183,7 +183,7 @@ Every member registers once with a single unified identity:
     category: 'SCOUTS_REFERRALS',
     title: 'How the 13-Generation Referral Pool Works',
     summary:
-      'See how 20% of NairaScout’s 10% platform fee is distributed across the 13 most recent eligible referrers.',
+      'See how 20% of Nairascout’s 10% platform fee is distributed across the 13 most recent eligible referrers.',
     audienceRole: 'SCOUT',
     sortOrder: 2,
     isPublished: true,
@@ -191,13 +191,13 @@ Every member registers once with a single unified identity:
 
 When a buyer completes a qualifying purchase initiated from a traceable **Referral Card** (**Share**):
 1. The Seller receives **90%** of eligible merchandise revenue (excluding delivery and tax).
-2. NairaScout earns a **10%** marketplace commission.
+2. Nairascout earns a **10%** marketplace commission.
 3. **20% of that 10% commission** (**2%** of eligible merchandise revenue) enters the referral pool.
 4. The pool is allocated across the **13 most recent eligible referrers** (**Gen 1 through Gen 13**) in the Seller Scout's permanent referral ancestry.
 
 ### Key Protections
 - **14th-Scout Exclusion:** Generations deeper than 13 receive ₦0.00.
-- **No Ancestor Skipping:** If an ancestor at any generation slot is ineligible, suspended, or closed, that slot receives ₦0.00 and later ancestors are never promoted to fill it. Undistributed amounts remain with NairaScout.
+- **No Ancestor Skipping:** If an ancestor at any generation slot is ineligible, suspended, or closed, that slot receives ₦0.00 and later ancestors are never promoted to fill it. Undistributed amounts remain with Nairascout.
 - **Use the Calculator:** Test exact Naira and kobo allocations anytime in **Network → Calculator**.`,
   },
   {
@@ -211,7 +211,7 @@ When a buyer completes a qualifying purchase initiated from a traceable **Referr
     isPublished: true,
     bodyMarkdown: `# Direct BUY vs. Referral Card Attribution
 
-NairaScout uses strict **event-based attribution**, never cookie-based last-click guessing:
+Nairascout uses strict **event-based attribution**, never cookie-based last-click guessing:
 - **Direct Marketplace BUY:** Clicking **BUY** on the general discovery feed creates a Direct Order with **₦0.00** referral commission, even if you received a referral earlier.
 - **Referral Card Checkout:** Clicking **Buy** from a Referral Card (or a valid referral link carrying a traceable \`referral_event_id\`) attributes the order to that referral event.
 - **30-Day Referral Window:** Each referral event remains valid for **30 calendar days** from creation.

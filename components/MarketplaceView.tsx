@@ -3,7 +3,11 @@
 import { Fragment, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { X } from '@/components/icons';
-import type { NairaScoutSnapshot, ProductListing } from '@/lib/nairascout-store';
+import type {
+  NairaScoutSnapshot,
+  ProductListing,
+  ProductReferralEvent,
+} from '@/lib/nairascout-store';
 import { DEFAULT_LISTING_CATEGORIES_SEED } from '@/lib/constants/nigeria-and-categories';
 import {
   countActiveMarketplaceFilters,
@@ -29,6 +33,11 @@ interface MarketplaceViewProps {
   onExternalFiltersChange?: (filters: MarketplaceFilterState) => void;
   onStartDirectCheckout: (product: ProductListing) => void;
   onOpenReferModal: (product: ProductListing) => void;
+  onShareBatch?: (
+    product: ProductListing,
+    recipientScoutIds: string[]
+  ) => Promise<ProductReferralEvent[] | null>;
+  onOpenShareModal?: (product: ProductListing, initialRecipientId?: string) => void;
   onDuplicateListing?: (product: ProductListing) => void;
   onGoToReferrals: () => void;
 }
@@ -45,6 +54,8 @@ export default function MarketplaceView({
   onExternalFiltersChange,
   onStartDirectCheckout,
   onOpenReferModal,
+  onShareBatch,
+  onOpenShareModal,
   onDuplicateListing,
   onGoToReferrals,
 }: MarketplaceViewProps) {
@@ -258,13 +269,16 @@ export default function MarketplaceView({
             </div>
           </div>
         ) : (
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6 items-start">
             {filteredProducts.map((product, index) => (
               <Fragment key={product.id}>
                 <ProductCard
                   product={product}
+                  snapshot={snapshot}
                   onBuyDirect={onStartDirectCheckout}
                   onRefer={onOpenReferModal}
+                  onShareBatch={onShareBatch}
+                  onOpenShareModal={onOpenShareModal}
                   onDuplicate={onDuplicateListing}
                 />
                 {(index + 1) % 25 === 0 && (

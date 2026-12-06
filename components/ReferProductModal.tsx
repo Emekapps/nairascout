@@ -109,7 +109,7 @@ export default function ReferProductModal({
         ? `${origin}/auth/register?refScout=${encodeURIComponent(snapshot.activeScout.handle)}`
         : `${origin}/`;
 
-  const shareText = `Check out ${product.title} (${formatWholeNaira(product.priceKobo)}) on NairaScout: ${primaryQuickShareUrl}`;
+  const shareText = `Check out ${product.title} (${formatWholeNaira(product.priceKobo)}) on Nairascout: ${primaryQuickShareUrl}`;
   const whatsappHref = `https://wa.me/?text=${encodeURIComponent(shareText)}`;
   const twitterHref = `https://twitter.com/intent/tweet?text=${encodeURIComponent(shareText)}`;
 
@@ -427,7 +427,7 @@ export default function ReferProductModal({
         )}
 
         <div className="pt-3 border-t border-border text-[11px] text-muted-foreground leading-relaxed space-y-1">
-          <p className="font-semibold text-foreground">NairaScout… {NAIRASCOUT_TAGLINE}</p>
+          <p className="font-semibold text-foreground">Nairascout… {NAIRASCOUT_TAGLINE}</p>
           <p>
             {NAIRASCOUT_EARNINGS_DISCLAIMER}{' '}
             <Link href="/guide" onClick={handleClose} className="underline font-medium text-foreground">

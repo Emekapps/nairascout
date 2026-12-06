@@ -59,7 +59,7 @@ export function AdminMfaGate({ hasVerifiedFactor }: AdminMfaGateProps) {
     try {
       const { data, error: enrollErr } = await supabase.auth.mfa.enroll({
         factorType: 'totp',
-        friendlyName: 'NairaScout Admin TOTP',
+        friendlyName: 'Nairascout Admin TOTP',
       });
       if (enrollErr || !data) {
         setError(enrollErr?.message || 'Could not initialize TOTP enrollment.');

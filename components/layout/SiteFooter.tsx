@@ -19,7 +19,7 @@ export function SiteFooter({ onOpenCalculator, className = 'pb-24 md:pb-0' }: Si
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 flex flex-col lg:flex-row items-start lg:items-center justify-between gap-4 text-xs text-muted-foreground">
         <div className="space-y-1.5 max-w-2xl">
           <p className="font-semibold text-foreground">
-            NairaScout… {NAIRASCOUT_TAGLINE}
+            Nairascout… {NAIRASCOUT_TAGLINE}
           </p>
           <p className="leading-relaxed">{NAIRASCOUT_VALUE_PROPOSITION}</p>
           <p className="text-[11px] opacity-90">{NAIRASCOUT_EARNINGS_DISCLAIMER}</p>

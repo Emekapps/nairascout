@@ -1074,7 +1074,7 @@ export default function NetworkView({
                     </p>
                   </div>
                   <div className="rounded-2xl border border-border bg-card p-4 shadow-xs">
-                    <p className="text-xs text-muted-foreground">NairaScout Fee (10%)</p>
+                    <p className="text-xs text-muted-foreground">Nairascout Fee (10%)</p>
                     <p className="mt-1 font-numeric text-base font-bold text-foreground tabular-nums">
                       {formatKoboToNaira(simResult.marketplaceCommissionKobo)}
                     </p>

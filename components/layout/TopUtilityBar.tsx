@@ -239,7 +239,7 @@ export function TopUtilityBar({
       ) : searching && !searchResults ? (
         <div className="px-4 py-4 flex items-center gap-2 text-xs text-muted-foreground">
           <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
-          Searching NairaScout...
+          Searching Nairascout...
         </div>
       ) : !hasAnyResults ? (
         <div className="px-4 py-4 space-y-1">
@@ -451,7 +451,7 @@ export function TopUtilityBar({
             className="md:hidden shrink-0 cursor-pointer"
           >
             <span className="font-brand font-extrabold text-[27px] leading-none tracking-tight text-[#2E5339] dark:text-[#FFFFFF]">
-              NairaScout
+              Nairascout
             </span>
           </button>
         )}

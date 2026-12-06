@@ -88,7 +88,7 @@ export function DesktopSidebar({
             className="text-left cursor-pointer focus-visible:outline-2 focus-visible:outline-ring rounded-lg"
           >
             <span className="font-brand font-extrabold text-xl tracking-tight text-[#2E5339] dark:text-[#FFFFFF] transition-colors">
-              NairaScout
+              Nairascout
             </span>
           </button>
         ) : (
@@ -97,7 +97,7 @@ export function DesktopSidebar({
             className="text-left focus-visible:outline-2 focus-visible:outline-ring rounded-lg"
           >
             <span className="font-brand font-extrabold text-xl tracking-tight text-[#2E5339] dark:text-[#FFFFFF] transition-colors">
-              NairaScout
+              Nairascout
             </span>
           </Link>
         )}

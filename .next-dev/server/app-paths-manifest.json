@@ -1,4 +1,3 @@
 {
-  "/api/seller/dashboard/route": "app/api/seller/dashboard/route.js",
-  "/seller/hub/page": "app/seller/hub/page.js"
+  "/page": "app/page.js"
 }

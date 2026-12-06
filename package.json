@@ -3,10 +3,10 @@
   "version": "0.1.0",
   "private": true,
   "scripts": {
-    "dev": "next dev",
-    "build": "NODE_OPTIONS='--max-old-space-size=1400' next build",
+    "dev": "NODE_OPTIONS='--max-old-space-size=896' next dev",
+    "build": "NODE_OPTIONS='--max-old-space-size=1200' next build",
     "start": "next start",
-    "lint": "eslint .",
+    "lint": "NODE_OPTIONS='--max-old-space-size=640' eslint .",
     "clean": "next clean"
   },
   "dependencies": {

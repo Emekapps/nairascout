@@ -122,7 +122,7 @@ export function MobileSearchView({
           key="mobile-search-view"
           role="dialog"
           aria-modal="true"
-          aria-label="Search NairaScout"
+          aria-label="Search Nairascout"
           initial={{ opacity: 0, y: 12 }}
           animate={{ opacity: 1, y: 0 }}
           exit={{ opacity: 0, y: 12 }}
@@ -213,7 +213,7 @@ export function MobileSearchView({
               <div className="py-12 text-center space-y-2">
                 <Search className="w-7 h-7 text-muted-foreground mx-auto" aria-hidden="true" />
                 <p className="font-sans text-sm font-semibold text-foreground">
-                  Search NairaScout
+                  Search Nairascout
                 </p>
                 <p className="text-xs text-muted-foreground max-w-xs mx-auto">
                   Type 3 or more characters to see instant suggestions across Products, Categories,
@@ -227,7 +227,7 @@ export function MobileSearchView({
             ) : searching && !searchResults ? (
               <div className="py-8 flex items-center justify-center gap-2 text-xs text-muted-foreground">
                 <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
-                Searching NairaScout...
+                Searching Nairascout...
               </div>
             ) : !hasAnyResults ? (
               <div className="py-10 text-center space-y-3">

@@ -127,7 +127,7 @@ export function SellerOverviewPanel({
 
         {permissions.canViewAnalytics && salesPerformance && (
           <div className="rounded-2xl border border-border bg-card p-5 shadow-xs">
-            <p className="text-xs text-muted-foreground">NairaScout 10% Commission</p>
+            <p className="text-xs text-muted-foreground">Nairascout 10% Commission</p>
             <p className="mt-1 font-numeric text-2xl font-bold text-foreground tabular-nums">
               {formatKoboToNaira(salesPerformance.platformCommission10Kobo)}
             </p>
@@ -528,7 +528,7 @@ export function SellerAnalyticsPanel({
               {formatKoboToNaira(sp.sellerProceeds90Kobo)}
             </p>
             <p className="mt-1 text-[11px] text-muted-foreground">
-              10% NairaScout fee: {formatWholeNaira(sp.platformCommission10Kobo)}
+              10% Nairascout fee: {formatWholeNaira(sp.platformCommission10Kobo)}
             </p>
           </div>
           <div className="p-4 rounded-xl border border-border bg-background">
@@ -657,7 +657,7 @@ export function SellerAnalyticsPanel({
         </div>
 
         <p className="text-[11px] text-muted-foreground">
-          Comprehensive cross-account audit exports and historical reporting archives are governed by NairaScout Platform Reporting.
+          Comprehensive cross-account audit exports and historical reporting archives are governed by Nairascout Platform Reporting.
         </p>
       </section>
 
@@ -863,7 +863,7 @@ export function SellerFinancePanel({ dashboard }: { dashboard: SellerDashboardDa
               </span>
             </div>
             <div>
-              <span className="text-muted-foreground block">NairaScout Commission (10%)</span>
+              <span className="text-muted-foreground block">Nairascout Commission (10%)</span>
               <span className="text-base font-bold text-foreground">
                 {formatKoboToNaira(fs.periodPlatformCommission10Kobo)}
               </span>

@@ -37,11 +37,22 @@ export default function createNextConfig(phase: string): NextConfig {
       ],
     },
     output: 'standalone',
-    transpilePackages: ['motion'],
+    outputFileTracingExcludes: {
+      '*': [
+        'public/assets/aistudio/**',
+        '.next-dev/**',
+        'node_modules/firebase-tools/**',
+        'node_modules/eslint/**',
+        'node_modules/eslint-config-next/**',
+        'node_modules/typescript/**',
+        'node_modules/@swc/core-linux-x64-gnu/**',
+        'node_modules/@swc/core-linux-x64-musl/**',
+      ],
+    },
     webpack: (config, { dev }) => {
-      // Prevent webpack PackFileCacheStrategy ENOENT errors and large in-memory buffer serialization
+      // Prevent webpack PackFileCacheStrategy ENOENT errors and avoid filling in-memory tmpfs with cache files
       config.cache = false;
-      config.parallelism = 1;
+      config.parallelism = dev ? 1 : 4;
       // HMR is disabled in AI Studio via DISABLE_HMR env var.
       // Do not modify—file watching is disabled to prevent flickering during agent edits.
       if (dev && process.env.DISABLE_HMR === 'true') {

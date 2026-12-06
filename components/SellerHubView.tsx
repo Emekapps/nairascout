@@ -1091,7 +1091,7 @@ export default function SellerHubView({
                   className="mt-0.5 accent-foreground"
                 />
                 <span>
-                  I accept NairaScout Seller Terms, the 10-day fulfilment SLA, and the 10%
+                  I accept Nairascout Seller Terms, the 10-day fulfilment SLA, and the 10%
                   marketplace commission schedule (separate from Scout referral commissions).
                 </span>
               </label>

@@ -3,6 +3,7 @@
 import { useRef, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
+import { AnimatePresence } from 'motion/react';
 import {
   ChevronLeft,
   ChevronRight,
@@ -15,19 +16,30 @@ import {
   X,
 } from 'lucide-react';
 import { ShareArrow } from '@/components/icons';
-import type { ProductListing } from '@/lib/nairascout-store';
+import type {
+  NairaScoutSnapshot,
+  ProductListing,
+  ProductReferralEvent,
+} from '@/lib/nairascout-store';
 import { formatWholeNaira } from '@/lib/commission-engine';
 import { getVideoEmbedInfo } from '@/lib/media/video-links';
 import ProductImage from '@/components/ProductImage';
 import { UserAvatar } from '@/components/shared/UserAvatar';
+import { InlineProductReferralPanel } from './InlineProductReferralPanel';
 
 // NS-UI-337, NS-UI-339, NS-UI-344, NS-UI-345: Refined ProductCard typography, 40px circle logo -> Seller Profile,
 // Verified badge top-right on carousel, smooth horizontal swipe track, price+delivery on title row, icon action cluster
 interface ProductCardProps {
   product: ProductListing;
+  snapshot?: NairaScoutSnapshot;
   onInspect?: (product: ProductListing) => void;
   onBuyDirect: (product: ProductListing) => void;
-  onRefer: (product: ProductListing) => void;
+  onRefer?: (product: ProductListing) => void;
+  onShareBatch?: (
+    product: ProductListing,
+    recipientScoutIds: string[]
+  ) => Promise<ProductReferralEvent[] | null>;
+  onOpenShareModal?: (product: ProductListing, initialRecipientId?: string) => void;
   onDuplicate?: (product: ProductListing) => void;
 }
 
@@ -45,9 +57,12 @@ function formatListingTimestamp(isoDate: string | null | undefined): string {
 
 export function ProductCard({
   product,
+  snapshot,
   onInspect,
   onBuyDirect,
   onRefer,
+  onShareBatch,
+  onOpenShareModal,
   onDuplicate,
 }: ProductCardProps) {
   const router = useRouter();
@@ -67,6 +82,17 @@ export function ProductCard({
   const [dragOffsetPx, setDragOffsetPx] = useState(0);
   const [isDragging, setIsDragging] = useState(false);
   const [videoMode, setVideoMode] = useState(false);
+  const [inlineReferralOpen, setInlineReferralOpen] = useState(false);
+
+  const supportsInlineReferral = Boolean(snapshot && onShareBatch);
+
+  const handleShareActionClick = () => {
+    if (supportsInlineReferral) {
+      setInlineReferralOpen((prev) => !prev);
+      return;
+    }
+    onRefer?.(product);
+  };
 
   const touchStateRef = useRef<{
     startX: number;
@@ -504,10 +530,15 @@ export function ProductCard({
 
             <button
               type="button"
-              onClick={() => onRefer(product)}
+              onClick={handleShareActionClick}
+              aria-expanded={supportsInlineReferral ? inlineReferralOpen : undefined}
               aria-label={`Share ${product.title}`}
               title="Share product referral"
-              className="inline-flex items-center justify-center w-10 h-10 rounded-xl bg-transparent text-foreground hover:opacity-75 transition-opacity cursor-pointer"
+              className={`inline-flex items-center justify-center w-10 h-10 rounded-xl transition-colors cursor-pointer ${
+                inlineReferralOpen
+                  ? 'bg-[#2E5339]/12 text-[#2E5339] dark:bg-[#3A6B49]/25 dark:text-[#6E9470]'
+                  : 'bg-transparent text-foreground hover:opacity-75'
+              }`}
             >
               <ShareArrow className="w-7 h-7 shrink-0" aria-hidden="true" />
             </button>
@@ -540,6 +571,19 @@ export function ProductCard({
             {product.stock} left • {product.unitsSold ?? 0} sold • {product.daysRemaining} days
           </Link>
         </div>
+
+        {/* Inline Sliding Referral Panel + Sales Schedule Panel */}
+        <AnimatePresence initial={false}>
+          {supportsInlineReferral && inlineReferralOpen && snapshot && onShareBatch && (
+            <InlineProductReferralPanel
+              product={product}
+              snapshot={snapshot}
+              onShareBatch={onShareBatch}
+              onOpenShareModal={onOpenShareModal}
+              onClose={() => setInlineReferralOpen(false)}
+            />
+          )}
+        </AnimatePresence>
       </div>
     </article>
   );

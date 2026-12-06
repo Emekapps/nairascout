@@ -1077,7 +1077,7 @@ export async function getSellerDashboardForActor(
       periodPlatformCommission10Kobo,
       periodSellerProceeds90Kobo,
       scoutPool2PctNote:
-        'Your Seller proceeds remain 90% of eligible merchandise revenue. Scout referral commissions (2% pool across up to 13 generations) are funded out of NairaScout’s 10% platform commission—never deducted from your 90%.',
+        'Your Seller proceeds remain 90% of eligible merchandise revenue. Scout referral commissions (2% pool across up to 13 generations) are funded out of Nairascout’s 10% platform commission—never deducted from your 90%.',
       nextSettlementScheduleLabel: nextMonthlySettlementLabel(now),
       settledTransfersCount: subTxRows.filter((t) => t.operation === 'SETTLEMENT_PAID').length,
     };
@@ -1247,7 +1247,7 @@ export function generateSellerDashboardCsv(data: SellerDashboardData): string {
     lines.push(cols.map(escapeCsvCell).join(','));
   };
 
-  pushRow(['NairaScout Seller Dashboard Summary Export']);
+  pushRow(['Nairascout Seller Dashboard Summary Export']);
   pushRow(['Storefront', data.businessOverview.sellerName]);
   pushRow(['Plan', `${data.businessOverview.subscriptionPlanName} (${data.businessOverview.subscriptionStatus})`]);
   pushRow(['Reporting Period', `${data.period.label} (${data.period.fromDateLagos} to ${data.period.toDateLagos} Africa/Lagos)`]);
@@ -1266,7 +1266,7 @@ export function generateSellerDashboardCsv(data: SellerDashboardData): string {
     pushRow(['Eligible Merchandise Sales (NGN)', (data.salesPerformance.eligibleMerchandiseSalesKobo / 100).toFixed(2)]);
     pushRow(['Direct Marketplace Sales (NGN)', (data.salesPerformance.directSalesKobo / 100).toFixed(2)]);
     pushRow(['Referral-Generated Sales (NGN)', (data.salesPerformance.referralGeneratedSalesKobo / 100).toFixed(2)]);
-    pushRow(['NairaScout 10% Commission (NGN)', (data.salesPerformance.platformCommission10Kobo / 100).toFixed(2)]);
+    pushRow(['Nairascout 10% Commission (NGN)', (data.salesPerformance.platformCommission10Kobo / 100).toFixed(2)]);
     pushRow(['Seller 90% Proceeds (NGN)', (data.salesPerformance.sellerProceeds90Kobo / 100).toFixed(2)]);
     pushRow([]);
   }

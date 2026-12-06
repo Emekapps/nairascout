@@ -77,7 +77,7 @@ export function InFeedPromoCarousel({
       icon: Percent,
       label: 'Referral Pool Source',
       value: '20% of 10%',
-      subtext: 'Of eligible NairaScout commission',
+      subtext: 'Of eligible Nairascout commission',
     },
     {
       id: 'metric-depth',
@@ -104,13 +104,13 @@ export function InFeedPromoCarousel({
 
   return (
     <section
-      aria-label="NairaScout Programme & Discovery Highlights"
+      aria-label="Nairascout Programme & Discovery Highlights"
       className="rounded-2xl border border-border bg-card p-5 md:p-6 shadow-sm space-y-4"
     >
       {/* Top Carousel Header & Desktop Arrows */}
       <div className="flex items-center justify-between gap-3">
         <span className="font-sans text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
-          How NairaScout Works ·{' '}
+          How Nairascout Works ·{' '}
           <span className="font-numeric tabular-nums text-foreground">
             {activeSlide + 1} / {TOTAL_SLIDES}
           </span>

@@ -291,7 +291,7 @@ export default function ProductDetailView({
             href="/"
             className="hidden sm:inline-block font-brand font-extrabold text-lg tracking-tight text-foreground whitespace-nowrap shrink-0"
           >
-            NairaScout
+            Nairascout
           </Link>
 
           <div className="flex items-center gap-2.5 shrink-0">
@@ -661,7 +661,7 @@ export default function ProductDetailView({
                       className="w-3.5 h-3.5 text-[#C88A2B] dark:text-[#E0A13B]"
                       aria-hidden="true"
                     />
-                    {unitsSold} sold on NairaScout
+                    {unitsSold} sold on Nairascout
                   </span>
                   <span aria-hidden="true" className="text-muted-foreground">
                     ·
@@ -852,7 +852,7 @@ export default function ProductDetailView({
                 {[
                   'Seller fulfils within 10 calendar days of verified payment',
                   'Direct marketplace purchase or traceable referral attribution',
-                  'Transparent delivery & return policy backed by NairaScout support',
+                  'Transparent delivery & return policy backed by Nairascout support',
                 ].map((benefit) => (
                   <li key={benefit} className="flex items-start gap-2.5">
                     <span className="w-5 h-5 rounded-full bg-[#5C7C5D] dark:bg-[#6E9470] text-white inline-flex items-center justify-center shrink-0 mt-0.5">
@@ -1062,7 +1062,7 @@ export default function ProductDetailView({
                         {liveProduct.warranty}
                       </p>
                       <p>
-                        Statutory Nigerian consumer rights apply alongside NairaScout dispute
+                        Statutory Nigerian consumer rights apply alongside Nairascout dispute
                         support.
                       </p>
                     </div>

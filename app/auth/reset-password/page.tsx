@@ -127,7 +127,7 @@ export default function ResetPasswordPage() {
           </Link>
           <div className="flex items-center gap-3">
             <span className="font-brand font-extrabold text-xl tracking-tight text-foreground">
-              NairaScout
+              Nairascout
             </span>
             <ThemeToggle />
           </div>
@@ -164,7 +164,7 @@ export default function ResetPasswordPage() {
               </div>
               <p className="text-foreground">
                 Your new password is active and all other sessions have been signed out. Redirecting
-                you to NairaScout...
+                you to Nairascout...
               </p>
             </div>
           ) : hasSession === false ? (

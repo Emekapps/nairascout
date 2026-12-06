@@ -742,6 +742,16 @@ export interface HelpArticleDTO {
   updatedAt: string;
 }
 
+export interface ScoutCategorySaleItem {
+  listingId: string;
+  title: string;
+  imageUrl: string;
+  category: string;
+  unitsSold: number;
+  isCurrentlyParticipating: boolean;
+  status: ProductListing['status'];
+}
+
 export interface NairaScoutSnapshot {
   authenticated: boolean;
   dbConfigured: boolean;
@@ -824,11 +834,12 @@ async function ensureTablesReady(db: NairaScoutDb) {
             })
             .onConflictDoNothing({ target: helpArticles.slug });
         }
-        // NS-UI-320, NS-UI-321, NS-UI-334, NS-UI-339, NS-UI-342: Idempotently update existing DB copy
+        // NS-UI-320, NS-UI-321, NS-UI-334, NS-UI-339, NS-UI-342, NS-UI-350: Idempotently update existing DB copy
         await db.execute(sql`
           UPDATE public.platform_policies
           SET
-            title = REPLACE(title, 'Programme Rules', 'Program Guide'),
+            title = REPLACE(REPLACE(title, 'Programme Rules', 'Program Guide'), 'NairaScout', 'Nairascout'),
+            summary = REPLACE(summary, 'NairaScout', 'Nairascout'),
             content_markdown = REPLACE(
               REPLACE(
                 REPLACE(
@@ -836,56 +847,10 @@ async function ensureTablesReady(db: NairaScoutDb) {
                     REPLACE(
                       REPLACE(
                         REPLACE(
-                          content_markdown,
-                          '**No earning limits.** Earn way more from people in your referral network who find buyers for products you recommend.',
-                          '**NairaScout… Share the opportunity** You earn a share of the commission on every product sale we can trace from the buyer to you through a straight-line chain of 13 referrals.'
-                        ),
-                        'Every product post you share to your contacts is one more product you can earn from when somebody buys the product after seeing it from a contact of your contact. No need to be a vendor. No need to convince anybody to buy. Simply become one among a connected line of persons through whom the product reaches the buyer. That''s how you earn a share of the commission on every sale.',
-                        'You earn a share of the commission on every product sale we can trace from the buyer to you through a straight-line chain of 13 referrals.'
-                      ),
-                      'No earning limits.',
-                      'Share the opportunity'
-                    ),
-                    'Share more, earn more.',
-                    'Share the opportunity'
-                  ),
-                  'Share more, earn more',
-                  'Share the opportunity'
-                ),
-                'Traceable REFER Events:',
-                'Traceable Share Events:'
-              ),
-              'Accounts → Support',
-              'Support in the footer'
-            ),
-            updated_at = NOW()
-          WHERE title LIKE '%Programme Rules%'
-             OR content_markdown LIKE '%No earning limits%'
-             OR content_markdown LIKE '%Share more, earn more%'
-             OR content_markdown LIKE '%Every product post you share%'
-             OR content_markdown LIKE '%Traceable REFER%'
-             OR content_markdown LIKE '%Accounts → Support%';
-        `);
-        await db.execute(sql`
-          UPDATE public.help_articles
-          SET
-            title = REPLACE(REPLACE(REPLACE(title, 'One Identity, No Earning Limits', 'Share the Opportunity'), 'Share More, Earn More', 'Share the Opportunity'), 'Share more, earn more', 'Share the opportunity'),
-            summary = REPLACE(REPLACE(summary, 'Sprawl', 'Growth Plus'), 'REFER', 'Share'),
-            body_markdown = REPLACE(
-              REPLACE(
-                REPLACE(
-                  REPLACE(
-                    REPLACE(
-                      REPLACE(
-                        REPLACE(
                           REPLACE(
-                            REPLACE(
-                              body_markdown,
-                              'Sprawl',
-                              'Growth Plus'
-                            ),
+                            content_markdown,
                             '**No earning limits.** Earn way more from people in your referral network who find buyers for products you recommend.',
-                            '**NairaScout… Share the opportunity** You earn a share of the commission on every product sale we can trace from the buyer to you through a straight-line chain of 13 referrals.'
+                            '**Nairascout… Share the opportunity** You earn a share of the commission on every product sale we can trace from the buyer to you through a straight-line chain of 13 referrals.'
                           ),
                           'Every product post you share to your contacts is one more product you can earn from when somebody buys the product after seeing it from a contact of your contact. No need to be a vendor. No need to convince anybody to buy. Simply become one among a connected line of persons through whom the product reaches the buyer. That''s how you earn a share of the commission on every sale.',
                           'You earn a share of the commission on every product sale we can trace from the buyer to you through a straight-line chain of 13 referrals.'
@@ -899,17 +864,77 @@ async function ensureTablesReady(db: NairaScoutDb) {
                     'Share more, earn more',
                     'Share the opportunity'
                   ),
-                  '**Referral Card** (\`REFER\`)',
-                  '**Referral Card** (**Share**)'
+                  'Traceable REFER Events:',
+                  'Traceable Share Events:'
                 ),
-                'Always use **REFER**',
-                'Always use **Share**'
+                'Accounts → Support',
+                'Support in the footer'
               ),
-              'Accounts → Support',
-              'Support in the footer'
+              'NairaScout',
+              'Nairascout'
+            ),
+            updated_at = NOW()
+          WHERE title LIKE '%Programme Rules%'
+             OR title LIKE '%NairaScout%'
+             OR summary LIKE '%NairaScout%'
+             OR content_markdown LIKE '%NairaScout%'
+             OR content_markdown LIKE '%No earning limits%'
+             OR content_markdown LIKE '%Share more, earn more%'
+             OR content_markdown LIKE '%Every product post you share%'
+             OR content_markdown LIKE '%Traceable REFER%'
+             OR content_markdown LIKE '%Accounts → Support%';
+        `);
+        await db.execute(sql`
+          UPDATE public.help_articles
+          SET
+            title = REPLACE(REPLACE(REPLACE(REPLACE(title, 'One Identity, No Earning Limits', 'Share the Opportunity'), 'Share More, Earn More', 'Share the Opportunity'), 'Share more, earn more', 'Share the opportunity'), 'NairaScout', 'Nairascout'),
+            summary = REPLACE(REPLACE(REPLACE(summary, 'Sprawl', 'Growth Plus'), 'REFER', 'Share'), 'NairaScout', 'Nairascout'),
+            body_markdown = REPLACE(
+              REPLACE(
+                REPLACE(
+                  REPLACE(
+                    REPLACE(
+                      REPLACE(
+                        REPLACE(
+                          REPLACE(
+                            REPLACE(
+                              REPLACE(
+                                body_markdown,
+                                'Sprawl',
+                                'Growth Plus'
+                              ),
+                              '**No earning limits.** Earn way more from people in your referral network who find buyers for products you recommend.',
+                              '**Nairascout… Share the opportunity** You earn a share of the commission on every product sale we can trace from the buyer to you through a straight-line chain of 13 referrals.'
+                            ),
+                            'Every product post you share to your contacts is one more product you can earn from when somebody buys the product after seeing it from a contact of your contact. No need to be a vendor. No need to convince anybody to buy. Simply become one among a connected line of persons through whom the product reaches the buyer. That''s how you earn a share of the commission on every sale.',
+                            'You earn a share of the commission on every product sale we can trace from the buyer to you through a straight-line chain of 13 referrals.'
+                          ),
+                          'No earning limits.',
+                          'Share the opportunity'
+                        ),
+                        'Share more, earn more.',
+                        'Share the opportunity'
+                      ),
+                      'Share more, earn more',
+                      'Share the opportunity'
+                    ),
+                    '**Referral Card** (\`REFER\`)',
+                    '**Referral Card** (**Share**)'
+                  ),
+                  'Always use **REFER**',
+                  'Always use **Share**'
+                ),
+                'Accounts → Support',
+                'Support in the footer'
+              ),
+              'NairaScout',
+              'Nairascout'
             ),
             updated_at = NOW()
           WHERE summary LIKE '%Sprawl%'
+             OR title LIKE '%NairaScout%'
+             OR summary LIKE '%NairaScout%'
+             OR body_markdown LIKE '%NairaScout%'
              OR title LIKE '%Share More, Earn More%'
              OR body_markdown LIKE '%Sprawl%'
              OR body_markdown LIKE '%No earning limits%'
@@ -917,6 +942,10 @@ async function ensureTablesReady(db: NairaScoutDb) {
              OR body_markdown LIKE '%Every product post you share%'
              OR body_markdown LIKE '%REFER%'
              OR body_markdown LIKE '%Accounts → Support%';
+
+          UPDATE public.product_listings
+          SET return_policy = REPLACE(return_policy, 'NairaScout', 'Nairascout')
+          WHERE return_policy LIKE '%NairaScout%';
         `);
       })().catch((seedErr) => {
         globalForFoundationSeed.__nsFoundationSeeded = undefined;
@@ -1510,7 +1539,7 @@ export async function ensureUserProvisionedInDb(
             title: 'Free Scout Account Provisioned',
             body: directReferrerId
               ? `Your permanent referral ancestry (${attributionSource}) is locked. You can refer products or activate Seller capabilities anytime.`
-              : 'Welcome to NairaScout. Browse the marketplace, connect on Scouts List, or activate Seller capabilities anytime.',
+              : 'Welcome to Nairascout. Browse the marketplace, connect on Scouts List, or activate Seller capabilities anytime.',
             actionUrl: '/',
             isRead: false,
           })
@@ -3062,7 +3091,7 @@ export async function createReferralBatchForActor(
 
   const createdEvents: ProductReferralEvent[] = [];
   const expiresAt = new Date(Date.now() + 10 * 24 * 60 * 60 * 1000);
-  const noteText = input.note.trim() || `Recommended ${product.title} on NairaScout.`;
+  const noteText = input.note.trim() || `Recommended ${product.title} on Nairascout.`;
 
   await db.transaction(async (tx) => {
     for (const rid of validRecipientIds) {
@@ -3153,6 +3182,188 @@ export async function createReferralEventForActor(
     note: input.note,
   });
   return events[0]!;
+}
+
+// NS-UI-350: Real DB query for a Scout's category referral participation & commission-shared sales volume
+export async function getScoutCategorySalesSchedule(
+  actorUserId: string,
+  scoutId: string,
+  category: string
+): Promise<ScoutCategorySaleItem[]> {
+  const db = requireDb();
+  await ensureTablesReady(db);
+
+  const ctx = await loadDbAuthContext(actorUserId);
+  assertAccountOperational(ctx);
+
+  if (!isUuid(scoutId)) {
+    throw new AuthorizationError('Scout not found.', 404, 'SCOUT_NOT_FOUND');
+  }
+  const normalizedCategory = category.trim();
+  if (!normalizedCategory) {
+    throw new AuthorizationError('Product category is required.', 400, 'INVALID_CATEGORY');
+  }
+
+  if (actorUserId !== scoutId) {
+    const [contactRow] = await db
+      .select({ id: scoutsListContacts.id })
+      .from(scoutsListContacts)
+      .where(
+        and(
+          eq(scoutsListContacts.ownerUserId, actorUserId),
+          eq(scoutsListContacts.contactUserId, scoutId)
+        )
+      )
+      .limit(1);
+    if (!contactRow) {
+      throw new AuthorizationError(
+        'This Scout is not in your active Scouts List.',
+        403,
+        'FORBIDDEN'
+      );
+    }
+
+    const [blockRow] = await db
+      .select({ id: userBlocks.id })
+      .from(userBlocks)
+      .where(
+        or(
+          and(eq(userBlocks.blockerId, actorUserId), eq(userBlocks.blockedId, scoutId)),
+          and(eq(userBlocks.blockerId, scoutId), eq(userBlocks.blockedId, actorUserId))
+        )
+      )
+      .limit(1);
+    if (blockRow) {
+      throw new AuthorizationError('Cannot view sales schedule for a blocked user.', 403, 'USER_BLOCKED');
+    }
+  }
+
+  const categoryListings = await db
+    .select()
+    .from(productListings)
+    .where(sql`LOWER(${productListings.category}) = LOWER(${normalizedCategory})`)
+    .orderBy(desc(productListings.createdAt));
+
+  if (categoryListings.length === 0) {
+    return [];
+  }
+
+  const categoryListingIds = categoryListings.map((l) => l.id);
+
+  const [referralEventsRows, orderRows, ledgerRows] = await Promise.all([
+    db
+      .select()
+      .from(productReferralEvents)
+      .where(
+        and(
+          inArray(productReferralEvents.productListingId, categoryListingIds),
+          or(
+            eq(productReferralEvents.senderScoutId, scoutId),
+            eq(productReferralEvents.recipientScoutId, scoutId)
+          )
+        )
+      ),
+    db
+      .select()
+      .from(marketplaceOrders)
+      .where(
+        and(
+          inArray(marketplaceOrders.productListingId, categoryListingIds),
+          sql`${marketplaceOrders.fulfilmentStatus} <> 'Refunded'`
+        )
+      ),
+    db
+      .select()
+      .from(commissionLedgerEntries)
+      .where(eq(commissionLedgerEntries.beneficiaryScoutId, scoutId))
+      .orderBy(asc(commissionLedgerEntries.createdAt)),
+  ]);
+
+  // Determine net commission participation per orderId from append-only ledger
+  const ledgerStateByRootRef = new Map<string, { orderId: string; status: string; amountKobo: number }>();
+  for (const row of ledgerRows) {
+    const rootKey = row.linkedToReference || row.reference;
+    ledgerStateByRootRef.set(rootKey, {
+      orderId: row.orderId,
+      status: row.status,
+      amountKobo: Number(row.amountKobo || 0),
+    });
+  }
+  const activeCommissionOrderIds = new Set<string>();
+  const reversedOrderIds = new Set<string>();
+  for (const state of ledgerStateByRootRef.values()) {
+    if (state.status === 'Reversed') {
+      reversedOrderIds.add(state.orderId);
+    } else if (state.amountKobo > 0) {
+      activeCommissionOrderIds.add(state.orderId);
+    }
+  }
+
+  const unitsSoldByListing = new Map<string, number>();
+  const commissionParticipatedListings = new Set<string>();
+
+  for (const order of orderRows) {
+    if (reversedOrderIds.has(order.id)) continue;
+    const hasLedgerShare = activeCommissionOrderIds.has(order.id);
+    const hasAllocationShare = Boolean(
+      order.commissionSnapshot?.allocations?.some(
+        (alloc) => alloc.scoutId === scoutId && alloc.eligible && Number(alloc.amountKobo) > 0
+      )
+    );
+    if (hasLedgerShare || hasAllocationShare) {
+      commissionParticipatedListings.add(order.productListingId);
+      unitsSoldByListing.set(
+        order.productListingId,
+        (unitsSoldByListing.get(order.productListingId) ?? 0) + Number(order.quantity || 0)
+      );
+    }
+  }
+
+  const nowMs = Date.now();
+  const hasAnyRefEventListings = new Set<string>();
+  const hasActiveRefEventListings = new Set<string>();
+  for (const ev of referralEventsRows) {
+    hasAnyRefEventListings.add(ev.productListingId);
+    if (ev.status === 'active' && ev.expiresAt.getTime() >= nowMs) {
+      hasActiveRefEventListings.add(ev.productListingId);
+    }
+  }
+
+  const items: Array<ScoutCategorySaleItem & { createdAtMs: number }> = [];
+  for (const listing of categoryListings) {
+    const participated =
+      hasAnyRefEventListings.has(listing.id) || commissionParticipatedListings.has(listing.id);
+    if (!participated) continue;
+
+    const unitsSold = unitsSoldByListing.get(listing.id) ?? 0;
+    const isCurrentlyParticipating =
+      listing.status === 'PUBLISHED' &&
+      (hasActiveRefEventListings.has(listing.id) || commissionParticipatedListings.has(listing.id));
+
+    const cleanedImages = sanitizeListingImageUrls(listing.imageUrls);
+    const primaryImage = cleanedImages[0] || listing.imageUrl;
+
+    items.push({
+      listingId: listing.id,
+      title: listing.title,
+      imageUrl: primaryImage,
+      category: listing.category,
+      unitsSold,
+      isCurrentlyParticipating,
+      status: listing.status as ProductListing['status'],
+      createdAtMs: listing.createdAt.getTime(),
+    });
+  }
+
+  items.sort((a, b) => {
+    if (b.unitsSold !== a.unitsSold) return b.unitsSold - a.unitsSold;
+    if (a.isCurrentlyParticipating !== b.isCurrentlyParticipating) {
+      return a.isCurrentlyParticipating ? -1 : 1;
+    }
+    return b.createdAtMs - a.createdAtMs;
+  });
+
+  return items.map(({ createdAtMs: _ts, ...rest }) => rest);
 }
 
 export async function inviteToScoutsListForActor(
@@ -4190,7 +4401,7 @@ export async function createSellerDraftListing(
       videoLinks: validatedVideos,
       daysRemaining: planSpec.listingDurationDays,
       specifications: ['Seller draft listing', '10-day publication duration once published'],
-      returnPolicy: 'Standard 7-day NairaScout return terms',
+      returnPolicy: 'Standard 7-day Nairascout return terms',
       warranty: 'Seller fulfilment guarantee',
     })
     .returning();
@@ -5593,7 +5804,7 @@ export async function manageSellerTeamForActor(
   const memberUser = userRows[0];
   if (!memberUser) {
     throw new AuthorizationError(
-      'Invited user must have a registered NairaScout account first.',
+      'Invited user must have a registered Nairascout account first.',
       404,
       'USER_NOT_FOUND'
     );
@@ -7475,7 +7686,7 @@ export async function adminReinstateClosedAccount(
     await tx.insert(notifications).values({
       userId: targetUser.id,
       category: 'TRUST',
-      title: 'NairaScout Account Reinstated',
+      title: 'Nairascout Account Reinstated',
       body: `Your closed account has been explicitly reinstated to ACTIVE status by Super Admin review: ${reason}`,
       actionUrl: '/settings',
       isRead: false,
@@ -8896,7 +9107,7 @@ export async function recordSecurityEventForActor(
       },
       OTHER_SESSIONS_REVOKED: {
         title: 'Other Devices Signed Out',
-        body: 'All other active sessions on your NairaScout account were signed out.',
+        body: 'All other active sessions on your Nairascout account were signed out.',
       },
       EMAIL_CHANGE_REQUESTED: {
         title: 'Email Change Requested',
@@ -8904,11 +9115,11 @@ export async function recordSecurityEventForActor(
       },
       MFA_ENABLED: {
         title: 'Two-Factor Authentication Enabled',
-        body: 'TOTP Authenticator 2FA is now active on your NairaScout account.',
+        body: 'TOTP Authenticator 2FA is now active on your Nairascout account.',
       },
       MFA_DISABLED: {
         title: 'Two-Factor Authentication Disabled',
-        body: 'TOTP Authenticator 2FA was disabled on your NairaScout account.',
+        body: 'TOTP Authenticator 2FA was disabled on your Nairascout account.',
       },
     };
 
@@ -9169,7 +9380,7 @@ export async function adminApproveRecoveryRequest(
     .limit(1);
   if (emailTaken[0] && emailTaken[0].id !== targetUserId) {
     throw new AuthorizationError(
-      `The update email ${newEmail} is already registered to another NairaScout account.`,
+      `The update email ${newEmail} is already registered to another Nairascout account.`,
       409,
       'EMAIL_ALREADY_IN_USE'
     );

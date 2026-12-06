@@ -737,7 +737,7 @@ export default function AdminConsoleView({
             <p className="text-sm text-muted-foreground">
               {authenticated
                 ? 'Your current session does not hold a platform administrator role in public.platform_admin_roles.'
-                : 'Sign in with an administrator account granted in public.platform_admin_roles to access NairaScout governance.'}
+                : 'Sign in with an administrator account granted in public.platform_admin_roles to access Nairascout governance.'}
             </p>
             <div className="flex justify-center gap-3 pt-2">
               {!authenticated && (
@@ -803,7 +803,7 @@ export default function AdminConsoleView({
               Workspace
             </Link>
             <span className="font-sans text-base sm:text-lg font-bold text-foreground">
-              NairaScout Governance
+              Nairascout Governance
             </span>
           </div>
 

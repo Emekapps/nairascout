@@ -79,7 +79,7 @@ export default function ProgrammeRulesView({
             Program Guide
           </h1>
           <p className="font-sans text-sm sm:text-base font-semibold text-foreground">
-            NairaScout… {NAIRASCOUT_TAGLINE}{' '}
+            Nairascout… {NAIRASCOUT_TAGLINE}{' '}
             <span className="font-normal text-muted-foreground">{NAIRASCOUT_VALUE_PROPOSITION}</span>
           </p>
         </div>

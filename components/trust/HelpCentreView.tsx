@@ -99,7 +99,7 @@ export default function HelpCentreView({
             <div className="space-y-1">
               <div className="inline-flex items-center gap-2 text-xs font-semibold text-success">
                 <HelpCircle className="w-4 h-4" aria-hidden="true" />
-                <span>NairaScout Knowledge Base · {NAIRASCOUT_TAGLINE}</span>
+                <span>Nairascout Knowledge Base · {NAIRASCOUT_TAGLINE}</span>
               </div>
               <h1 className="font-sans text-2xl sm:text-3xl font-bold tracking-tight text-foreground">
                 Help Centre

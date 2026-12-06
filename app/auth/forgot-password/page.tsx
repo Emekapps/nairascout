@@ -81,7 +81,7 @@ export default function ForgotPasswordPage() {
           </Link>
           <div className="flex items-center gap-3">
             <span className="font-brand font-extrabold text-xl tracking-tight text-foreground">
-              NairaScout
+              Nairascout
             </span>
             <ThemeToggle />
           </div>

@@ -105,8 +105,8 @@ export default function SupportView({ initialSnapshot }: SupportViewProps) {
           </h1>
           <p className="text-xs sm:text-sm text-muted-foreground max-w-2xl leading-relaxed">
             {snapshot.activeScout
-              ? `Signed in as ${snapshot.activeScout.displayName} (@${snapshot.activeScout.handle}) · NairaScout… ${NAIRASCOUT_TAGLINE}`
-              : `Raise attribution, fulfilment, commission, or abuse review cases · NairaScout… ${NAIRASCOUT_TAGLINE}`}
+              ? `Signed in as ${snapshot.activeScout.displayName} (@${snapshot.activeScout.handle}) · Nairascout… ${NAIRASCOUT_TAGLINE}`
+              : `Raise attribution, fulfilment, commission, or abuse review cases · Nairascout… ${NAIRASCOUT_TAGLINE}`}
           </p>
         </div>
 

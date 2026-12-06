@@ -37,7 +37,7 @@ export default function ClosureView({ initialSnapshot }: ClosureViewProps) {
             </h1>
             <p className="text-sm text-muted-foreground">
               Review open order obligations, close Seller capabilities independently, or close your
-              full NairaScout account while preserving immutable ancestry &amp; ledger history.
+              full Nairascout account while preserving immutable ancestry &amp; ledger history.
             </p>
             <div className="flex justify-center gap-3 pt-2">
               <Link
@@ -149,7 +149,7 @@ export default function ClosureView({ initialSnapshot }: ClosureViewProps) {
           </h1>
           <p className="mt-1.5 text-sm text-muted-foreground max-w-2xl">
             Close only your Seller capability while remaining an active Scout, or permanently close
-            your entire NairaScout identity while preserving immutable referral ancestry and ledger
+            your entire Nairascout identity while preserving immutable referral ancestry and ledger
             entries.
           </p>
         </div>
@@ -266,7 +266,7 @@ export default function ClosureView({ initialSnapshot }: ClosureViewProps) {
               <AlertTriangle className="w-5 h-5 text-destructive shrink-0 mt-0.5" aria-hidden="true" />
               <div>
                 <h2 className="font-sans text-lg font-bold text-foreground">
-                  Track 2: Close Full NairaScout Account
+                  Track 2: Close Full Nairascout Account
                 </h2>
                 <p className="mt-1 text-xs text-muted-foreground leading-relaxed">
                   Disables authentication, closes any Seller capabilities, blocks future referrals,

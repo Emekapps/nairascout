@@ -246,7 +246,7 @@ export function RegisterWizard({
 
     if (!termsAccepted) {
       setError(
-        'You must agree to the NairaScout Terms of Service and acknowledge the Privacy Notice to create an account.'
+        'You must agree to the Nairascout Terms of Service and acknowledge the Privacy Notice to create an account.'
       );
       return;
     }
@@ -287,7 +287,7 @@ export function RegisterWizard({
         setError(
           pwData?.errors?.[0] ||
             pwData?.error ||
-            'Password does not meet NairaScout security requirements.'
+            'Password does not meet Nairascout security requirements.'
         );
         return;
       }
@@ -518,7 +518,7 @@ export function RegisterWizard({
           </Link>
           <div className="flex items-center gap-3">
             <span className="font-brand font-extrabold text-xl tracking-tight text-foreground">
-              NairaScout
+              Nairascout
             </span>
             <ThemeToggle />
           </div>
@@ -857,7 +857,7 @@ export function RegisterWizard({
                             className="mt-0.5 accent-foreground"
                           />
                           <span className="text-foreground leading-relaxed">
-                            I agree to the NairaScout{' '}
+                            I agree to the Nairascout{' '}
                             <Link
                               href="/guide?policy=terms-of-service"
                               target="_blank"

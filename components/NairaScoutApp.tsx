@@ -81,7 +81,10 @@ export default function NairaScoutApp({
     referralEvent: ProductReferralEvent | null;
   } | null>(null);
   const [sharePanelProduct, setSharePanelProduct] = useState<ProductListing | null>(null);
-  const [referModalProduct, setReferModalProduct] = useState<ProductListing | null>(null);
+  const [referModalState, setReferModalState] = useState<{
+    product: ProductListing;
+    initialRecipientId?: string;
+  } | null>(null);
   const [duplicateProduct, setDuplicateProduct] = useState<ProductListing | null>(null);
   const [feedback, setFeedback] = useState<{ type: 'ok' | 'err'; message: string } | null>(null);
 
@@ -143,6 +146,7 @@ export default function NairaScoutApp({
     void queryClient.invalidateQueries({ queryKey: ['scout-stats'] });
     void queryClient.invalidateQueries({ queryKey: ['scout-activity'] });
     void queryClient.invalidateQueries({ queryKey: ['scout-commissions'] });
+    void queryClient.invalidateQueries({ queryKey: ['scout-category-sales'] });
     void queryClient.invalidateQueries({ queryKey: ['seller-dashboard'] });
   };
 
@@ -601,6 +605,16 @@ export default function NairaScoutApp({
                 setCheckoutSession({ product, referralEvent: null })
               }
               onOpenReferModal={(product) => setSharePanelProduct(product)}
+              onShareBatch={(product, recipientScoutIds) =>
+                handleSendReferral({
+                  productListingId: product.id,
+                  recipientScoutIds,
+                  note: '',
+                })
+              }
+              onOpenShareModal={(product, initialRecipientId) =>
+                setReferModalState({ product, initialRecipientId })
+              }
               onDuplicateListing={
                 isActiveSeller ? (product) => setDuplicateProduct(product) : undefined
               }
@@ -681,14 +695,15 @@ export default function NairaScoutApp({
             note: '',
           })
         }
-        onOpenShareModal={(product) => setReferModalProduct(product)}
+        onOpenShareModal={(product) => setReferModalState({ product })}
       />
 
       <ReferProductModal
-        key={referModalProduct?.id ?? 'closed'}
-        product={referModalProduct}
+        key={referModalState ? `${referModalState.product.id}-${referModalState.initialRecipientId ?? 'all'}` : 'closed'}
+        product={referModalState?.product ?? null}
         snapshot={snapshot}
-        onClose={() => setReferModalProduct(null)}
+        initialRecipientId={referModalState?.initialRecipientId ?? null}
+        onClose={() => setReferModalState(null)}
         onSendReferral={handleSendReferral}
       />
 
