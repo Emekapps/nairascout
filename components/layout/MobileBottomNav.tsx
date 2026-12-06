@@ -8,19 +8,14 @@ import { AnimatePresence, motion, useDragControls, type PanInfo } from 'motion/r
 import {
   Calculator,
   ChevronRight,
-  GitBranch,
   Home,
   Inbox,
   LogIn,
   LogOut,
-  Package,
-  ReceiptText,
-  Send,
   Settings,
   Shield,
   Store,
   User,
-  Users,
   Wallet,
   X,
 } from '@/components/icons';
@@ -65,12 +60,6 @@ export function MobileBottomNav({
     activeScout?.sellerProfile?.sellerStatus !== 'CLOSED' &&
     (isVerifiedSeller ||
       (Boolean(activeScout?.sellerRole) && activeScout?.sellerRole !== 'BUSINESS_OWNER'));
-  const canSeeListingsLink =
-    activeScout?.sellerRole === 'BUSINESS_OWNER' ||
-    Boolean(activeScout?.sellerPermissions?.canManageListings);
-  const canSeeOrdersLink =
-    activeScout?.sellerRole === 'BUSINESS_OWNER' ||
-    Boolean(activeScout?.sellerPermissions?.canManageOrders);
 
   const isHomeActive =
     pathname === '/' && (!activeTab || activeTab === 'marketplace');
@@ -334,97 +323,18 @@ export function MobileBottomNav({
 
                 {/* Verified Seller & Team Member Pages */}
                 {canAccessSellerPortal && (
-                  <>
-                    <Link
-                      href="/seller/hub"
-                      onClick={() => setAccountSheetOpen(false)}
-                      className="w-full flex items-center justify-between gap-3 px-3.5 py-3 rounded-xl bg-muted/60 text-sm font-semibold text-foreground"
-                    >
-                      <span className="flex items-center gap-3">
-                        <Store className="w-4 h-4 text-[#2E5339] dark:text-[#6E9470]" aria-hidden="true" />
-                        Seller Hub
-                      </span>
-                      <ChevronRight className="w-4 h-4 text-muted-foreground" aria-hidden="true" />
-                    </Link>
-
-                    {canSeeListingsLink && (
-                      <Link
-                        href="/seller/listings"
-                        onClick={() => setAccountSheetOpen(false)}
-                        className="w-full flex items-center justify-between gap-3 px-3.5 py-3 rounded-xl hover:bg-muted text-sm font-medium text-foreground"
-                      >
-                        <span className="flex items-center gap-3">
-                          <Package className="w-4 h-4 text-muted-foreground" aria-hidden="true" />
-                          Listings
-                        </span>
-                        <ChevronRight className="w-4 h-4 text-muted-foreground" aria-hidden="true" />
-                      </Link>
-                    )}
-
-                    {canSeeOrdersLink && (
-                      <Link
-                        href="/seller/orders"
-                        onClick={() => setAccountSheetOpen(false)}
-                        className="w-full flex items-center justify-between gap-3 px-3.5 py-3 rounded-xl hover:bg-muted text-sm font-medium text-foreground"
-                      >
-                        <span className="flex items-center gap-3">
-                          <ReceiptText className="w-4 h-4 text-muted-foreground" aria-hidden="true" />
-                          Order Fulfilment
-                        </span>
-                        <ChevronRight className="w-4 h-4 text-muted-foreground" aria-hidden="true" />
-                      </Link>
-                    )}
-                  </>
+                  <Link
+                    href="/seller/hub"
+                    onClick={() => setAccountSheetOpen(false)}
+                    className="w-full flex items-center justify-between gap-3 px-3.5 py-3 rounded-xl bg-muted/60 text-sm font-semibold text-foreground"
+                  >
+                    <span className="flex items-center gap-3">
+                      <Store className="w-4 h-4 text-[#2E5339] dark:text-[#6E9470]" aria-hidden="true" />
+                      Seller Hub
+                    </span>
+                    <ChevronRight className="w-4 h-4 text-muted-foreground" aria-hidden="true" />
+                  </Link>
                 )}
-
-                {/* Sent, Scouts List, Ancestry, Financial Ledger, Commission Calculator (moved from More sheet) */}
-                <Link
-                  href="/referrals/sent"
-                  onClick={() => setAccountSheetOpen(false)}
-                  className="w-full flex items-center justify-between gap-3 px-3.5 py-3 rounded-xl hover:bg-muted text-sm font-medium text-foreground"
-                >
-                  <span className="flex items-center gap-3">
-                    <Send className="w-4 h-4 text-muted-foreground" aria-hidden="true" />
-                    Sent
-                  </span>
-                  <ChevronRight className="w-4 h-4 text-muted-foreground" aria-hidden="true" />
-                </Link>
-
-                <Link
-                  href="/network/scouts"
-                  onClick={() => setAccountSheetOpen(false)}
-                  className="w-full flex items-center justify-between gap-3 px-3.5 py-3 rounded-xl hover:bg-muted text-sm font-medium text-foreground"
-                >
-                  <span className="flex items-center gap-3">
-                    <Users className="w-4 h-4 text-muted-foreground" aria-hidden="true" />
-                    Scouts List
-                  </span>
-                  <ChevronRight className="w-4 h-4 text-muted-foreground" aria-hidden="true" />
-                </Link>
-
-                <Link
-                  href="/network/ancestry"
-                  onClick={() => setAccountSheetOpen(false)}
-                  className="w-full flex items-center justify-between gap-3 px-3.5 py-3 rounded-xl hover:bg-muted text-sm font-medium text-foreground"
-                >
-                  <span className="flex items-center gap-3">
-                    <GitBranch className="w-4 h-4 text-muted-foreground" aria-hidden="true" />
-                    Ancestry
-                  </span>
-                  <ChevronRight className="w-4 h-4 text-muted-foreground" aria-hidden="true" />
-                </Link>
-
-                <Link
-                  href="/wallet/ledger"
-                  onClick={() => setAccountSheetOpen(false)}
-                  className="w-full flex items-center justify-between gap-3 px-3.5 py-3 rounded-xl hover:bg-muted text-sm font-medium text-foreground"
-                >
-                  <span className="flex items-center gap-3">
-                    <ReceiptText className="w-4 h-4 text-muted-foreground" aria-hidden="true" />
-                    Financial Ledger
-                  </span>
-                  <ChevronRight className="w-4 h-4 text-muted-foreground" aria-hidden="true" />
-                </Link>
 
                 <Link
                   href="/network/calculator"

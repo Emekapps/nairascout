@@ -472,9 +472,9 @@ export function ProductCard({
       )}
 
       {/* Details & Action Buttons directly on Page Canvas */}
-      <div className="pt-3.5 flex-1 flex flex-col justify-between gap-3">
+      <div className="pt-3 flex-1 flex flex-col gap-1">
         <div>
-          {/* Product Name (18px / weight 400) + Stacked Price (18px) & Delivery Fee (12px) */}
+          {/* Product Name (18px / weight 400) + Price (18px) */}
           <Link
             href={detailHref}
             className="flex items-start justify-between gap-3 group/title"
@@ -485,9 +485,6 @@ export function ProductCard({
             <div className="shrink-0 text-right">
               <p className="font-numeric text-[18px] font-bold leading-[24px] tabular-nums text-foreground whitespace-nowrap">
                 {formatWholeNaira(product.priceKobo)}
-              </p>
-              <p className="font-sans text-[12px] font-normal leading-[16px] tabular-nums text-muted-foreground whitespace-nowrap">
-                +{formatWholeNaira(product.deliveryFeeKobo)} for delivery
               </p>
             </div>
           </Link>
@@ -500,9 +497,9 @@ export function ProductCard({
           </Link>
         </div>
 
-        {/* Bottom Row: Left = CreditCard (Buy) + ShareArrow (Share) + CopyPlus (Duplicate); Right = Stock left • Sold • Days */}
-        <div className="pt-2.5 flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-2 shrink-0">
+        {/* Bottom Row: Left = CreditCard (Buy) + ShareArrow (Share) + CopyPlus (Duplicate); Right = Stock left • Days */}
+        <div className="pt-0 flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-1 shrink-0">
             <button
               type="button"
               disabled={product.stock <= 0 || Boolean(product.isStorePaused)}
@@ -518,12 +515,12 @@ export function ProductCard({
               className="inline-flex items-center justify-center w-10 h-10 rounded-xl bg-transparent text-foreground hover:opacity-75 disabled:opacity-35 disabled:cursor-not-allowed transition-opacity cursor-pointer"
             >
               <CreditCard
-                size={28}
+                size={10}
                 strokeWidth={2}
                 strokeLinecap="round"
                 strokeLinejoin="round"
                 fill="none"
-                className="w-7 h-7 shrink-0"
+                className="w-[10px] h-[10px] shrink-0"
                 aria-hidden="true"
               />
             </button>
@@ -540,7 +537,7 @@ export function ProductCard({
                   : 'bg-transparent text-foreground hover:opacity-75'
               }`}
             >
-              <ShareArrow className="w-7 h-7 shrink-0" aria-hidden="true" />
+              <ShareArrow size={10} className="w-[10px] h-[10px] shrink-0" aria-hidden="true" />
             </button>
 
             {onDuplicate && (
@@ -552,12 +549,12 @@ export function ProductCard({
                 className="inline-flex items-center justify-center w-10 h-10 rounded-xl bg-transparent text-foreground hover:opacity-75 transition-opacity cursor-pointer"
               >
                 <CopyPlus
-                  size={28}
+                  size={10}
                   strokeWidth={2}
                   strokeLinecap="round"
                   strokeLinejoin="round"
                   fill="none"
-                  className="w-7 h-7 shrink-0"
+                  className="w-[10px] h-[10px] shrink-0"
                   aria-hidden="true"
                 />
               </button>
@@ -568,7 +565,7 @@ export function ProductCard({
             href={detailHref}
             className="font-numeric text-xs font-normal tabular-nums text-muted-foreground hover:text-foreground transition-colors whitespace-nowrap truncate"
           >
-            {product.stock} left • {product.unitsSold ?? 0} sold • {product.daysRemaining} days
+            {product.stock} left • {product.daysRemaining} days
           </Link>
         </div>
 

@@ -663,16 +663,6 @@ export default function ProductDetailView({
                     />
                     {unitsSold} sold on Nairascout
                   </span>
-                  <span aria-hidden="true" className="text-muted-foreground">
-                    ·
-                  </span>
-                  <span className="text-[#5C7C5D] dark:text-[#6E9470]">
-                    {liveProduct.isSellerVerified ? 'Verified Seller' : 'Marketplace Seller'}
-                  </span>
-                  <span aria-hidden="true" className="text-muted-foreground">
-                    ·
-                  </span>
-                  <span className="text-muted-foreground font-normal">10-Day Fulfilment SLA</span>
                 </div>
 
                 <p className="text-sm text-[#596059] dark:text-[#B2B8B2] leading-relaxed line-clamp-2">
@@ -878,8 +868,8 @@ export default function ProductDetailView({
                 </div>
               )}
 
-              {/* NS-PDP-006: Action Buttons */}
-              <div className="space-y-2.5 pt-1">
+              {/* NS-PDP-006: Action Buttons (Desktop/Tablet only; mobile uses fixed bottom bar) */}
+              <div className="hidden md:block space-y-2.5 pt-1">
                 <button
                   type="button"
                   disabled={purchaseDisabled}

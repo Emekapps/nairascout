@@ -563,7 +563,7 @@ export function TopUtilityBar({
               onClick={() => setMobileSearchExpanded((prev) => !prev)}
               aria-label={mobileSearchExpanded ? 'Close search bar' : 'Open search'}
               aria-expanded={mobileSearchExpanded}
-              className="md:hidden inline-flex items-center justify-center h-[74px] w-[58px] rounded-xl text-foreground hover:bg-muted/70 transition-colors cursor-pointer"
+              className="md:hidden inline-flex items-center justify-center h-[68px] w-[52px] rounded-xl text-foreground hover:bg-muted/70 transition-colors cursor-pointer"
             >
               {mobileSearchExpanded ? (
                 <X className="w-[44px] h-[44px] p-2.5" aria-hidden="true" />
@@ -578,13 +578,13 @@ export function TopUtilityBar({
             aria-label={
               unreadCount > 0 ? `Notifications (${unreadCount} unread)` : 'Notifications'
             }
-            className="relative inline-flex items-center justify-center h-[74px] w-[58px] md:w-10 md:h-10 rounded-xl md:rounded-lg md:border md:border-border md:bg-card text-foreground hover:bg-muted/70 transition-colors"
+            className="relative inline-flex items-center justify-center h-[68px] w-[52px] md:w-10 md:h-10 rounded-xl md:rounded-lg md:border md:border-border md:bg-card text-foreground hover:bg-muted/70 transition-colors"
           >
             <Bell className="w-[44px] h-[44px] p-2.5 md:w-4 md:h-4 md:p-0" aria-hidden="true" />
             {unreadCount > 0 && (
               <span
                 aria-hidden="true"
-                className="absolute top-3.5 right-1.5 md:-top-1 md:-right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-[#5C7C5D] dark:bg-[#6E9470] text-white font-numeric text-[10px] font-bold tabular-nums flex items-center justify-center shadow-xs"
+                className="absolute top-3 right-1 md:-top-1 md:-right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-[#5C7C5D] dark:bg-[#6E9470] text-white font-numeric text-[10px] font-bold tabular-nums flex items-center justify-center shadow-xs"
               >
                 {unreadCount > 99 ? '99+' : unreadCount}
               </span>
