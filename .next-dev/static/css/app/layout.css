@@ -576,24 +576,6 @@ font-style: normal;
   .col-span-full {
     grid-column: 1 / -1;
   }
-  .\!container {
-    width: 100% !important;
-    @media (width >= 40rem) {
-      max-width: 40rem !important;
-    }
-    @media (width >= 48rem) {
-      max-width: 48rem !important;
-    }
-    @media (width >= 64rem) {
-      max-width: 64rem !important;
-    }
-    @media (width >= 80rem) {
-      max-width: 80rem !important;
-    }
-    @media (width >= 96rem) {
-      max-width: 96rem !important;
-    }
-  }
   .container {
     width: 100%;
     @media (width >= 40rem) {
@@ -829,6 +811,9 @@ font-style: normal;
   .h-\[68px\] {
     height: 68px;
   }
+  .h-\[84px\] {
+    height: 84px;
+  }
   .h-\[92dvh\] {
     height: 92dvh;
   }
@@ -1002,6 +987,9 @@ font-style: normal;
   }
   .w-\[58px\] {
     width: 58px;
+  }
+  .w-\[120px\] {
+    width: 120px;
   }
   .w-\[184px\] {
     width: 184px;

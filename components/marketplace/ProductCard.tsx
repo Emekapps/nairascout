@@ -393,7 +393,7 @@ export function ProductCard({
                 }}
                 aria-label={`Play ${primaryVideo.platform} video inline`}
                 title={`Watch ${primaryVideo.platform} video`}
-                className="group/vidthumb absolute top-2.5 left-2.5 z-10 w-20 h-14 rounded-xl overflow-hidden bg-[#1E241E] border-2 border-white/90 shadow-lg cursor-pointer focus-visible:outline-2 focus-visible:outline-ring"
+                className="group/vidthumb absolute top-2.5 left-2.5 z-10 w-[120px] h-[84px] rounded-xl overflow-hidden bg-[#1E241E] border-2 border-white/90 shadow-lg cursor-pointer focus-visible:outline-2 focus-visible:outline-ring"
               >
                 {primaryVideo.platform === 'Upload' && embedInfo?.embedUrl ? (
                   <video

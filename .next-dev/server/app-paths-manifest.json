@@ -1,4 +1,3 @@
 {
-  "/api/media/video-thumbnail/route": "app/api/media/video-thumbnail/route.js",
   "/page": "app/page.js"
 }
