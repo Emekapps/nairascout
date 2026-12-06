@@ -1,6 +1,6 @@
 'use client';
 
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { AnimatePresence, motion } from 'motion/react';
@@ -11,7 +11,6 @@ import {
   CreditCard,
   ExternalLink,
   Play,
-  ShieldCheck,
   Store,
   X,
 } from 'lucide-react';
@@ -22,7 +21,7 @@ import type {
   ProductReferralEvent,
 } from '@/lib/nairascout-store';
 import { formatWholeNaira } from '@/lib/commission-engine';
-import { getVideoEmbedInfo } from '@/lib/media/video-links';
+import { getVideoEmbedInfo, getVideoThumbnailUrl } from '@/lib/media/video-links';
 import ProductImage from '@/components/ProductImage';
 import { UserAvatar } from '@/components/shared/UserAvatar';
 import { InlineProductReferralPanel } from './InlineProductReferralPanel';
@@ -84,6 +83,43 @@ export function ProductCard({
   const [videoMode, setVideoMode] = useState(false);
   const [inlineReferralOpen, setInlineReferralOpen] = useState(false);
   const [descriptionExpanded, setDescriptionExpanded] = useState(false);
+  const [fetchedVideoThumb, setFetchedVideoThumb] = useState<{
+    sourceUrl: string;
+    thumbnailUrl: string;
+  } | null>(null);
+  const [thumbFailedUrl, setThumbFailedUrl] = useState<string | null>(null);
+
+  const staticVideoThumb = primaryVideo ? getVideoThumbnailUrl(primaryVideo) : null;
+  const primaryVideoUrl = primaryVideo?.url ?? null;
+  const primaryVideoPlatform = primaryVideo?.platform ?? null;
+
+  useEffect(() => {
+    if (!primaryVideoUrl || primaryVideoPlatform !== 'TikTok') return;
+    const controller = new AbortController();
+    fetch(`/api/media/video-thumbnail?url=${encodeURIComponent(primaryVideoUrl)}`, {
+      signal: controller.signal,
+    })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data: { thumbnailUrl?: string | null } | null) => {
+        if (data?.thumbnailUrl) {
+          setFetchedVideoThumb({
+            sourceUrl: primaryVideoUrl,
+            thumbnailUrl: data.thumbnailUrl,
+          });
+        }
+      })
+      .catch(() => {
+        // Fallback thumbnail handles unavailable TikTok oEmbed cleanly
+      });
+    return () => controller.abort();
+  }, [primaryVideoUrl, primaryVideoPlatform]);
+
+  const resolvedVideoThumb =
+    staticVideoThumb ||
+    (fetchedVideoThumb && fetchedVideoThumb.sourceUrl === primaryVideoUrl
+      ? fetchedVideoThumb.thumbnailUrl
+      : null);
+  const showResolvedThumb = Boolean(resolvedVideoThumb && thumbFailedUrl !== resolvedVideoThumb);
 
   const supportsInlineReferral = Boolean(snapshot && onShareBatch);
 
@@ -346,15 +382,51 @@ export function ProductCard({
               )}
             </div>
 
-            {/* Verified Badge on Top-Left of Image Slider */}
-            {product.isSellerVerified && (
-              <span
-                title="KYC Verified Seller"
-                className="absolute top-2.5 left-2.5 inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-[#1E241E]/85 text-white border border-white/20 text-[11px] font-semibold backdrop-blur-xs shadow-sm pointer-events-none"
+            {/* Top-Left Video Thumbnail Overlay with Centered Play Button */}
+            {primaryVideo && (
+              <button
+                type="button"
+                onTouchStart={(e) => e.stopPropagation()}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setVideoMode(true);
+                }}
+                aria-label={`Play ${primaryVideo.platform} video inline`}
+                title={`Watch ${primaryVideo.platform} video`}
+                className="group/vidthumb absolute top-2.5 left-2.5 z-10 w-20 h-14 rounded-xl overflow-hidden bg-[#1E241E] border-2 border-white/90 shadow-lg cursor-pointer focus-visible:outline-2 focus-visible:outline-ring"
               >
-                <ShieldCheck className="w-3.5 h-3.5 text-[#6E9470]" aria-hidden="true" />
-                Verified
-              </span>
+                {primaryVideo.platform === 'Upload' && embedInfo?.embedUrl ? (
+                  <video
+                    src={embedInfo.embedUrl}
+                    preload="metadata"
+                    muted
+                    playsInline
+                    className="w-full h-full object-cover"
+                  />
+                ) : showResolvedThumb && resolvedVideoThumb ? (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img
+                    src={resolvedVideoThumb}
+                    alt={`${product.title} ${primaryVideo.platform} video thumbnail`}
+                    referrerPolicy="no-referrer"
+                    onError={() => setThumbFailedUrl(resolvedVideoThumb)}
+                    className="w-full h-full object-cover"
+                  />
+                ) : images[0] || product.imageUrl ? (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img
+                    src={images[0] || product.imageUrl}
+                    alt={`${product.title} video preview`}
+                    referrerPolicy="no-referrer"
+                    className="w-full h-full object-cover opacity-80"
+                  />
+                ) : null}
+                <span className="absolute inset-0 flex items-center justify-center bg-black/25 group-hover/vidthumb:bg-black/40 transition-colors">
+                  <span className="w-7 h-7 rounded-full bg-black/75 text-white flex items-center justify-center shadow-sm ring-1 ring-white/60">
+                    <Play className="w-3.5 h-3.5 fill-current ml-0.5" aria-hidden="true" />
+                  </span>
+                </span>
+              </button>
             )}
 
             {images.length > 1 && (
@@ -398,21 +470,6 @@ export function ProductCard({
               </>
             )}
 
-            {/* Bottom-right Deep Link Video Button */}
-            {primaryVideo && (
-              <button
-                type="button"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  setVideoMode(true);
-                }}
-                aria-label={`Play ${primaryVideo.platform} video inline`}
-                className="absolute bottom-2.5 right-2.5 inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#1E241E]/90 text-white border border-white/20 hover:bg-[#1E241E] text-[11px] font-semibold shadow-md backdrop-blur-xs cursor-pointer"
-              >
-                <Play className="w-3 h-3 fill-current" aria-hidden="true" />
-                <span>{primaryVideo.platform}</span>
-              </button>
-            )}
           </div>
         </div>
       )}
@@ -424,7 +481,10 @@ export function ProductCard({
           <div className="flex items-start gap-2.5">
             <Link
               href={sellerProfileHref}
-              aria-label={`View ${product.sellerName} Seller Profile`}
+              aria-label={`View ${product.sellerName} Seller Profile${
+                product.isSellerVerified ? ' (Verified Business)' : ''
+              }`}
+              title={product.isSellerVerified ? 'Verified Business' : product.sellerName}
               className="relative inline-flex shrink-0 rounded-full focus-visible:outline-2 focus-visible:outline-ring mt-0.5"
             >
               <UserAvatar
@@ -432,14 +492,12 @@ export function ProductCard({
                 displayName={product.sellerName}
                 size="md"
                 shape="circle"
-                className="!w-10 !h-10 bg-secondary text-secondary-foreground border-border"
+                className={`!w-10 !h-10 bg-secondary text-secondary-foreground ${
+                  product.isSellerVerified
+                    ? 'border-transparent ring-[2.5px] ring-[#84CC16] dark:ring-[#A3E635] ring-offset-2 ring-offset-background'
+                    : 'border-border'
+                }`}
               />
-              {product.hasActiveSellerBadge && (
-                <span
-                  aria-label="Active Seller"
-                  className="absolute bottom-0 right-0 w-2.5 h-2.5 rounded-full bg-[#10B981] border-2 border-background"
-                />
-              )}
             </Link>
 
             <Link

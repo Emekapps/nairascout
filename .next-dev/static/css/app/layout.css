@@ -540,6 +540,9 @@ font-style: normal;
   .left-4 {
     left: calc(var(--spacing) * 4);
   }
+  .z-10 {
+    z-index: 10;
+  }
   .z-20 {
     z-index: 20;
   }
@@ -674,6 +677,9 @@ font-style: normal;
   }
   .mb-4 {
     margin-bottom: calc(var(--spacing) * 4);
+  }
+  .ml-0\.5 {
+    margin-left: calc(var(--spacing) * 0.5);
   }
   .ml-auto {
     margin-left: auto;
@@ -1612,6 +1618,12 @@ font-style: normal;
       border-color: color-mix(in oklab, var(--color-white) 20%, transparent);
     }
   }
+  .border-white\/90 {
+    border-color: color-mix(in srgb, #fff 90%, transparent);
+    @supports (color: color-mix(in lab, red, red)) {
+      border-color: color-mix(in oklab, var(--color-white) 90%, transparent);
+    }
+  }
   .bg-\[\#000000\] {
     background-color: #000000;
   }
@@ -1737,6 +1749,12 @@ font-style: normal;
   }
   .bg-black {
     background-color: var(--color-black);
+  }
+  .bg-black\/25 {
+    background-color: color-mix(in srgb, #000 25%, transparent);
+    @supports (color: color-mix(in lab, red, red)) {
+      background-color: color-mix(in oklab, var(--color-black) 25%, transparent);
+    }
   }
   .bg-black\/45 {
     background-color: color-mix(in srgb, #000 45%, transparent);
@@ -2349,9 +2367,6 @@ font-style: normal;
   .text-\[\#6B4214\] {
     color: #6B4214;
   }
-  .text-\[\#6E9470\] {
-    color: #6E9470;
-  }
   .text-\[\#10B981\] {
     color: #10B981;
   }
@@ -2580,6 +2595,10 @@ font-style: normal;
     --tw-ring-shadow: var(--tw-ring-inset,) 0 0 0 calc(2px + var(--tw-ring-offset-width)) var(--tw-ring-color, currentcolor);
     box-shadow: var(--tw-inset-shadow), var(--tw-inset-ring-shadow), var(--tw-ring-offset-shadow), var(--tw-ring-shadow), var(--tw-shadow);
   }
+  .ring-\[2\.5px\] {
+    --tw-ring-shadow: var(--tw-ring-inset,) 0 0 0 calc(2.5px + var(--tw-ring-offset-width)) var(--tw-ring-color, currentcolor);
+    box-shadow: var(--tw-inset-shadow), var(--tw-inset-ring-shadow), var(--tw-ring-offset-shadow), var(--tw-ring-shadow), var(--tw-shadow);
+  }
   .shadow-emerald-950\/40 {
     --tw-shadow-color: color-mix(in srgb, oklch(26.2% 0.051 172.552) 40%, transparent);
     @supports (color: color-mix(in lab, red, red)) {
@@ -2592,6 +2611,9 @@ font-style: normal;
   .ring-\[\#5C7C5D\]\/40 {
     --tw-ring-color: color-mix(in oklab, #5C7C5D 40%, transparent);
   }
+  .ring-\[\#84CC16\] {
+    --tw-ring-color: #84CC16;
+  }
   .ring-border {
     --tw-ring-color: var(--border);
   }
@@ -2603,6 +2625,19 @@ font-style: normal;
   }
   .ring-primary {
     --tw-ring-color: var(--primary);
+  }
+  .ring-white\/60 {
+    --tw-ring-color: color-mix(in srgb, #fff 60%, transparent);
+    @supports (color: color-mix(in lab, red, red)) {
+      --tw-ring-color: color-mix(in oklab, var(--color-white) 60%, transparent);
+    }
+  }
+  .ring-offset-2 {
+    --tw-ring-offset-width: 2px;
+    --tw-ring-offset-shadow: var(--tw-ring-inset,) 0 0 0 var(--tw-ring-offset-width) var(--tw-ring-offset-color);
+  }
+  .ring-offset-background {
+    --tw-ring-offset-color: var(--background);
   }
   .outline {
     outline-style: var(--tw-outline-style);
@@ -2720,6 +2755,16 @@ font-style: normal;
     &:is(:where(.group\/title):hover *) {
       @media (hover: hover) {
         text-decoration-line: underline;
+      }
+    }
+  }
+  .group-hover\/vidthumb\:bg-black\/40 {
+    &:is(:where(.group\/vidthumb):hover *) {
+      @media (hover: hover) {
+        background-color: color-mix(in srgb, #000 40%, transparent);
+        @supports (color: color-mix(in lab, red, red)) {
+          background-color: color-mix(in oklab, var(--color-black) 40%, transparent);
+        }
       }
     }
   }
@@ -4067,6 +4112,11 @@ font-style: normal;
   .dark\:ring-\[\#6E9470\] {
     &:where(.dark, .dark *) {
       --tw-ring-color: #6E9470;
+    }
+  }
+  .dark\:ring-\[\#A3E635\] {
+    &:where(.dark, .dark *) {
+      --tw-ring-color: #A3E635;
     }
   }
   .dark\:hover\:border-\[\#6E9470\] {

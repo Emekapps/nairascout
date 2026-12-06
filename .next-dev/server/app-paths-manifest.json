@@ -1,4 +1,4 @@
 {
-  "/page": "app/page.js",
-  "/seller/hub/page": "app/seller/hub/page.js"
+  "/api/media/video-thumbnail/route": "app/api/media/video-thumbnail/route.js",
+  "/page": "app/page.js"
 }

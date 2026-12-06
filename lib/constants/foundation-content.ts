@@ -1,9 +1,8 @@
 // NS-FND-001, NS-FND-002, NS-FND-003, NS-FND-004: Approved Product Positioning, Compliance Copy & Seed Content
 
-export const NAIRASCOUT_TAGLINE = 'Share the opportunity';
+export const NAIRASCOUT_TAGLINE = 'No more see finish';
 
-export const NAIRASCOUT_VALUE_PROPOSITION =
-  'You earn a share of the commission on every product sale we can trace from the buyer to you through a straight-line chain of 13 referrals.';
+export const NAIRASCOUT_VALUE_PROPOSITION = 'Make money discovering products worth sharing.';
 
 export const NAIRASCOUT_EARNINGS_DISCLAIMER =
   'Commissions are earned strictly from genuine, completed, non-reversed qualifying purchases attributed under Nairascout rules. Sending a referral or building a network does not guarantee purchases or income.';
@@ -161,7 +160,7 @@ export const DEFAULT_HELP_ARTICLES_SEED: HelpArticleSeed[] = [
   {
     slug: 'welcome-to-nairascout',
     category: 'GETTING_STARTED',
-    title: 'Welcome to Nairascout: Share the Opportunity',
+    title: 'Welcome to Nairascout: No More See Finish',
     summary:
       'Understand how Scout participation, Seller activation, and Buyer checkout work under one unified Nairascout account.',
     audienceRole: 'ALL',

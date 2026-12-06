@@ -188,6 +188,22 @@ export function getVideoEmbedInfo(
   };
 }
 
+export function getVideoThumbnailUrl(link: ListingVideoLink): string | null {
+  let parsed: URL | null = null;
+  try {
+    parsed = new URL(link.url);
+  } catch {
+    return null;
+  }
+
+  if (link.platform === 'YouTube') {
+    const ytId = extractYouTubeVideoId(parsed);
+    return ytId ? `https://i.ytimg.com/vi/${ytId}/hqdefault.jpg` : null;
+  }
+
+  return null;
+}
+
 export function sanitizeListingImageUrls(rawUrls: unknown): string[] {
   if (!Array.isArray(rawUrls)) return [];
   const cleaned: string[] = [];

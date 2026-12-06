@@ -11,10 +11,10 @@
       "static/chunks/main-app.js",
       "static/chunks/app/page.js"
     ],
-    "/seller/hub/page": [
+    "/api/media/video-thumbnail/route": [
       "static/chunks/webpack.js",
       "static/chunks/main-app.js",
-      "static/chunks/app/seller/hub/page.js"
+      "static/chunks/app/api/media/video-thumbnail/route.js"
     ]
   }
 }

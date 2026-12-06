@@ -848,21 +848,29 @@ async function ensureTablesReady(db: NairaScoutDb) {
                       REPLACE(
                         REPLACE(
                           REPLACE(
-                            content_markdown,
-                            '**No earning limits.** Earn way more from people in your referral network who find buyers for products you recommend.',
-                            '**Nairascout… Share the opportunity** You earn a share of the commission on every product sale we can trace from the buyer to you through a straight-line chain of 13 referrals.'
+                            REPLACE(
+                              REPLACE(
+                                content_markdown,
+                                '**No earning limits.** Earn way more from people in your referral network who find buyers for products you recommend.',
+                                '**Nairascout… No more see finish** Make money discovering products worth sharing.'
+                              ),
+                              'Every product post you share to your contacts is one more product you can earn from when somebody buys the product after seeing it from a contact of your contact. No need to be a vendor. No need to convince anybody to buy. Simply become one among a connected line of persons through whom the product reaches the buyer. That''s how you earn a share of the commission on every sale.',
+                              'Make money discovering products worth sharing.'
+                            ),
+                            'You earn a share of the commission on every product sale we can trace from the buyer to you through a straight-line chain of 13 referrals.',
+                            'Make money discovering products worth sharing.'
                           ),
-                          'Every product post you share to your contacts is one more product you can earn from when somebody buys the product after seeing it from a contact of your contact. No need to be a vendor. No need to convince anybody to buy. Simply become one among a connected line of persons through whom the product reaches the buyer. That''s how you earn a share of the commission on every sale.',
-                          'You earn a share of the commission on every product sale we can trace from the buyer to you through a straight-line chain of 13 referrals.'
+                          'Share the opportunity',
+                          'No more see finish'
                         ),
                         'No earning limits.',
-                        'Share the opportunity'
+                        'No more see finish'
                       ),
                       'Share more, earn more.',
-                      'Share the opportunity'
+                      'No more see finish'
                     ),
                     'Share more, earn more',
-                    'Share the opportunity'
+                    'No more see finish'
                   ),
                   'Traceable REFER Events:',
                   'Traceable Share Events:'
@@ -880,6 +888,8 @@ async function ensureTablesReady(db: NairaScoutDb) {
              OR content_markdown LIKE '%NairaScout%'
              OR content_markdown LIKE '%No earning limits%'
              OR content_markdown LIKE '%Share more, earn more%'
+             OR content_markdown LIKE '%Share the opportunity%'
+             OR content_markdown LIKE '%straight-line chain of 13 referrals%'
              OR content_markdown LIKE '%Every product post you share%'
              OR content_markdown LIKE '%Traceable REFER%'
              OR content_markdown LIKE '%Accounts → Support%';
@@ -887,7 +897,7 @@ async function ensureTablesReady(db: NairaScoutDb) {
         await db.execute(sql`
           UPDATE public.help_articles
           SET
-            title = REPLACE(REPLACE(REPLACE(REPLACE(title, 'One Identity, No Earning Limits', 'Share the Opportunity'), 'Share More, Earn More', 'Share the Opportunity'), 'Share more, earn more', 'Share the opportunity'), 'NairaScout', 'Nairascout'),
+            title = REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(title, 'One Identity, No Earning Limits', 'No More See Finish'), 'Share More, Earn More', 'No More See Finish'), 'Share the Opportunity', 'No More See Finish'), 'Share more, earn more', 'No more see finish'), 'NairaScout', 'Nairascout'),
             summary = REPLACE(REPLACE(REPLACE(summary, 'Sprawl', 'Growth Plus'), 'REFER', 'Share'), 'NairaScout', 'Nairascout'),
             body_markdown = REPLACE(
               REPLACE(
@@ -899,24 +909,32 @@ async function ensureTablesReady(db: NairaScoutDb) {
                           REPLACE(
                             REPLACE(
                               REPLACE(
-                                body_markdown,
-                                'Sprawl',
-                                'Growth Plus'
+                                REPLACE(
+                                  REPLACE(
+                                    body_markdown,
+                                    'Sprawl',
+                                    'Growth Plus'
+                                  ),
+                                  '**No earning limits.** Earn way more from people in your referral network who find buyers for products you recommend.',
+                                  '**Nairascout… No more see finish** Make money discovering products worth sharing.'
+                                ),
+                                'Every product post you share to your contacts is one more product you can earn from when somebody buys the product after seeing it from a contact of your contact. No need to be a vendor. No need to convince anybody to buy. Simply become one among a connected line of persons through whom the product reaches the buyer. That''s how you earn a share of the commission on every sale.',
+                                'Make money discovering products worth sharing.'
                               ),
-                              '**No earning limits.** Earn way more from people in your referral network who find buyers for products you recommend.',
-                              '**Nairascout… Share the opportunity** You earn a share of the commission on every product sale we can trace from the buyer to you through a straight-line chain of 13 referrals.'
+                              'You earn a share of the commission on every product sale we can trace from the buyer to you through a straight-line chain of 13 referrals.',
+                              'Make money discovering products worth sharing.'
                             ),
-                            'Every product post you share to your contacts is one more product you can earn from when somebody buys the product after seeing it from a contact of your contact. No need to be a vendor. No need to convince anybody to buy. Simply become one among a connected line of persons through whom the product reaches the buyer. That''s how you earn a share of the commission on every sale.',
-                            'You earn a share of the commission on every product sale we can trace from the buyer to you through a straight-line chain of 13 referrals.'
+                            'Share the opportunity',
+                            'No more see finish'
                           ),
                           'No earning limits.',
-                          'Share the opportunity'
+                          'No more see finish'
                         ),
                         'Share more, earn more.',
-                        'Share the opportunity'
+                        'No more see finish'
                       ),
                       'Share more, earn more',
-                      'Share the opportunity'
+                      'No more see finish'
                     ),
                     '**Referral Card** (\`REFER\`)',
                     '**Referral Card** (**Share**)'
@@ -933,12 +951,15 @@ async function ensureTablesReady(db: NairaScoutDb) {
             updated_at = NOW()
           WHERE summary LIKE '%Sprawl%'
              OR title LIKE '%NairaScout%'
+             OR title LIKE '%Share the Opportunity%'
              OR summary LIKE '%NairaScout%'
              OR body_markdown LIKE '%NairaScout%'
              OR title LIKE '%Share More, Earn More%'
              OR body_markdown LIKE '%Sprawl%'
              OR body_markdown LIKE '%No earning limits%'
              OR body_markdown LIKE '%Share more, earn more%'
+             OR body_markdown LIKE '%Share the opportunity%'
+             OR body_markdown LIKE '%straight-line chain of 13 referrals%'
              OR body_markdown LIKE '%Every product post you share%'
              OR body_markdown LIKE '%REFER%'
              OR body_markdown LIKE '%Accounts → Support%';
