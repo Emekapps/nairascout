@@ -1,6 +1,6 @@
 'use client';
 
-// NS-UI-310, NS-UI-314, NS-UI-342: 4-Tab Icon-Only Bottom Nav Bar (Home, Inbox, Wallet, Accounts) & Updated Accounts Drawer
+// NS-UI-310, NS-UI-314, NS-UI-342: 5-Tab Icon-Only Bottom Nav Bar (Home, Inbox, Add, Wallet, Accounts) & Updated Accounts Drawer
 import { useState } from 'react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
@@ -12,6 +12,7 @@ import {
   Inbox,
   LogIn,
   LogOut,
+  Plus,
   Settings,
   Shield,
   Store,
@@ -35,6 +36,9 @@ interface MobileBottomNavProps {
   authenticated: boolean;
   activeScout: ActiveScoutDTO | null;
   onLogout: () => Promise<void>;
+  isAddActive?: boolean;
+  onToggleAdd?: () => void;
+  onCloseAdd?: () => void;
 }
 
 export function MobileBottomNav({
@@ -46,6 +50,9 @@ export function MobileBottomNav({
   authenticated,
   activeScout,
   onLogout,
+  isAddActive = false,
+  onToggleAdd,
+  onCloseAdd,
 }: MobileBottomNavProps) {
   const pathname = usePathname();
   const router = useRouter();
@@ -76,8 +83,14 @@ export function MobileBottomNav({
     pathname?.startsWith('/network') ||
     pathname?.startsWith('/wallet/ledger');
 
+  const suppressRouteActive = accountSheetOpen || isAddActive;
+  const activeTabClass = 'text-[#2E5339] dark:text-[#FFFFFF]';
+  const inactiveTabClass =
+    'text-[#A1A7A1] dark:text-[#5E6661] hover:text-[#2E5339] dark:hover:text-[#FFFFFF]';
+
   const handleGoHome = () => {
     setAccountSheetOpen(false);
+    onCloseAdd?.();
     if (pathname === '/' && onSelectTab) {
       onSelectTab('marketplace');
     } else {
@@ -91,30 +104,29 @@ export function MobileBottomNav({
         aria-label="Mobile Bottom Navigation"
         className="md:hidden fixed inset-x-0 bottom-0 z-40 h-[64px] border-t border-border bg-background/95 backdrop-blur-md"
       >
-        <div className="max-w-lg mx-auto grid grid-cols-4 h-full items-center justify-items-center px-2">
+        <div className="max-w-lg mx-auto grid grid-cols-5 h-full items-center justify-items-center px-2">
           {/* 1. Home (44x44 icon, 64x48 tappable area, no label) */}
           <button
             type="button"
             onClick={handleGoHome}
             aria-label="Home"
             className={`h-[64px] w-[48px] inline-flex items-center justify-center transition-colors cursor-pointer ${
-              isHomeActive && !accountSheetOpen
-                ? 'text-[#2E5339] dark:text-[#FFFFFF]'
-                : 'text-muted-foreground hover:text-foreground'
+              isHomeActive && !suppressRouteActive ? activeTabClass : inactiveTabClass
             }`}
           >
             <Home className="w-[44px] h-[44px] p-2" aria-hidden="true" />
           </button>
 
-          {/* 2. Inbox (between Home & Wallet, 44x44 icon, 64x48 tappable area, no label) */}
+          {/* 2. Inbox (between Home & Add, 44x44 icon, 64x48 tappable area, no label) */}
           <Link
             href="/referrals/inbox"
-            onClick={() => setAccountSheetOpen(false)}
+            onClick={() => {
+              setAccountSheetOpen(false);
+              onCloseAdd?.();
+            }}
             aria-label={inboxCount > 0 ? `Inbox (${inboxCount} referrals)` : 'Inbox'}
             className={`relative h-[64px] w-[48px] inline-flex items-center justify-center transition-colors ${
-              isInboxActive && !accountSheetOpen
-                ? 'text-[#2E5339] dark:text-[#FFFFFF]'
-                : 'text-muted-foreground hover:text-foreground'
+              isInboxActive && !suppressRouteActive ? activeTabClass : inactiveTabClass
             }`}
           >
             <span className="relative inline-flex items-center justify-center w-[44px] h-[44px]">
@@ -130,17 +142,35 @@ export function MobileBottomNav({
             </span>
           </Link>
 
-          {/* 3. Wallet (between Inbox & Accounts, 44x44 icon, 64x48 tappable area, no label) */}
+          {/* 3. Add (middle tab between Inbox & Wallet, 44x44 icon, 64x48 tappable area, no label) */}
+          <button
+            type="button"
+            data-add-tab-trigger="true"
+            onClick={() => {
+              setAccountSheetOpen(false);
+              onToggleAdd?.();
+            }}
+            aria-label="Add Listing"
+            aria-expanded={isAddActive}
+            className={`h-[64px] w-[48px] inline-flex items-center justify-center transition-colors cursor-pointer ${
+              isAddActive && !accountSheetOpen ? activeTabClass : inactiveTabClass
+            }`}
+          >
+            <Plus className="w-[44px] h-[44px] p-2" aria-hidden="true" />
+          </button>
+
+          {/* 4. Wallet (between Add & Accounts, 44x44 icon, 64x48 tappable area, no label) */}
           <Link
             href="/wallet"
-            onClick={() => setAccountSheetOpen(false)}
+            onClick={() => {
+              setAccountSheetOpen(false);
+              onCloseAdd?.();
+            }}
             aria-label={
               unreadWalletCount > 0 ? `Wallet (${unreadWalletCount} updates)` : 'Wallet'
             }
             className={`relative h-[64px] w-[48px] inline-flex items-center justify-center transition-colors ${
-              isWalletActive && !accountSheetOpen
-                ? 'text-[#2E5339] dark:text-[#FFFFFF]'
-                : 'text-muted-foreground hover:text-foreground'
+              isWalletActive && !suppressRouteActive ? activeTabClass : inactiveTabClass
             }`}
           >
             <span className="relative inline-flex items-center justify-center w-[44px] h-[44px]">
@@ -156,16 +186,17 @@ export function MobileBottomNav({
             </span>
           </Link>
 
-          {/* 4. Accounts (40x40 Circular Avatar, 64x48 tappable area, no label) */}
+          {/* 5. Accounts (40x40 Circular Avatar, 64x48 tappable area, no label) */}
           <button
             type="button"
-            onClick={() => setAccountSheetOpen((prev) => !prev)}
+            onClick={() => {
+              onCloseAdd?.();
+              setAccountSheetOpen((prev) => !prev);
+            }}
             aria-label="Accounts"
             aria-expanded={accountSheetOpen}
             className={`h-[64px] w-[48px] inline-flex items-center justify-center transition-colors cursor-pointer ${
-              isAccountsActive
-                ? 'text-[#2E5339] dark:text-[#FFFFFF]'
-                : 'text-muted-foreground'
+              isAccountsActive && !isAddActive ? activeTabClass : inactiveTabClass
             }`}
           >
             <span className="w-[40px] h-[40px] inline-flex items-center justify-center">
@@ -177,19 +208,19 @@ export function MobileBottomNav({
                   size="lg"
                   className={`!w-[40px] !h-[40px] ${
                     accountSheetOpen
-                      ? 'ring-2 ring-[#2E5339] dark:ring-[#6E9470]'
-                      : 'ring-1 ring-border'
+                      ? 'ring-2 ring-[#2E5339] dark:ring-[#FFFFFF]'
+                      : 'ring-1 ring-border opacity-85'
                   }`}
                 />
               ) : (
                 <span
-                  className={`w-[40px] h-[40px] rounded-full bg-muted flex items-center justify-center border ${
+                  className={`w-[40px] h-[40px] rounded-full bg-muted flex items-center justify-center border transition-colors ${
                     accountSheetOpen
-                      ? 'border-[#2E5339] ring-2 ring-[#2E5339]'
+                      ? 'border-[#2E5339] ring-2 ring-[#2E5339] dark:border-[#FFFFFF] dark:ring-[#FFFFFF]'
                       : 'border-border'
                   }`}
                 >
-                  <User className="w-5 h-5 text-muted-foreground" aria-hidden="true" />
+                  <User className="w-5 h-5" aria-hidden="true" />
                 </span>
               )}
             </span>

@@ -1,7 +1,7 @@
 'use client';
 
-// NS-UI-310: AppShell wiring 3-Tab Mobile Bottom Nav, Desktop Sidebar & Top Utility Bar
-import { useMemo } from 'react';
+// NS-UI-310: AppShell wiring 5-Tab Mobile Bottom Nav, Desktop Sidebar & Top Utility Bar
+import { useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import type {
   ActiveScoutDTO,
@@ -81,6 +81,8 @@ export function AppShell({
   children,
 }: AppShellProps) {
   const router = useRouter();
+  const [addCardOpen, setAddCardOpen] = useState(false);
+  const [addWizardOpen, setAddWizardOpen] = useState(false);
 
   const unreadWalletCount = useMemo(
     () =>
@@ -150,6 +152,9 @@ export function AppShell({
         authenticated={authenticated}
         activeScout={activeScout}
         onLogout={onLogout}
+        isAddActive={addCardOpen || addWizardOpen}
+        onToggleAdd={() => setAddCardOpen((prev) => !prev)}
+        onCloseAdd={() => setAddCardOpen(false)}
       />
 
       <VerifiedSellerFab
@@ -158,6 +163,9 @@ export function AppShell({
         categories={categories}
         onSnapshotUpdate={onSnapshotUpdate}
         hasBottomNav
+        cardOpen={addCardOpen}
+        onCardOpenChange={setAddCardOpen}
+        onWizardOpenChange={setAddWizardOpen}
       />
     </div>
   );

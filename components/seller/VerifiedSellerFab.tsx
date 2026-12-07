@@ -32,6 +32,9 @@ interface VerifiedSellerFabProps {
   categories?: ListingCategoryDTO[];
   onSnapshotUpdate?: (snapshot: NairaScoutSnapshot) => void;
   hasBottomNav?: boolean;
+  cardOpen?: boolean;
+  onCardOpenChange?: (open: boolean) => void;
+  onWizardOpenChange?: (open: boolean) => void;
 }
 
 type CardSubView = 'menu' | 'camera-preview' | 'images-preview' | 'video-sheet';
@@ -48,14 +51,30 @@ export function VerifiedSellerFab({
   categories,
   onSnapshotUpdate,
   hasBottomNav = false,
+  cardOpen: controlledCardOpen,
+  onCardOpenChange,
+  onWizardOpenChange,
 }: VerifiedSellerFabProps) {
   const pathname = usePathname();
   const router = useRouter();
 
-  const [cardOpen, setCardOpen] = useState(false);
+  const [internalCardOpen, setInternalCardOpen] = useState(false);
+  const cardOpen = controlledCardOpen !== undefined ? controlledCardOpen : internalCardOpen;
+  const setCardOpen = (next: boolean | ((prev: boolean) => boolean)) => {
+    const resolved = typeof next === 'function' ? next(cardOpen) : next;
+    if (controlledCardOpen === undefined) {
+      setInternalCardOpen(resolved);
+    }
+    onCardOpenChange?.(resolved);
+  };
+
   const [subView, setSubView] = useState<CardSubView>('menu');
   const [wizardModalDraft, setWizardModalDraft] = useState<CreateListingDraftPrefill | null>(null);
-  const [wizardOpen, setWizardOpen] = useState(false);
+  const [wizardOpen, setWizardOpenState] = useState(false);
+  const setWizardOpen = (open: boolean) => {
+    setWizardOpenState(open);
+    onWizardOpenChange?.(open);
+  };
 
   const [cameraCapture, setCameraCapture] = useState<CapturedPreview | null>(null);
   const [selectedImages, setSelectedImages] = useState<CapturedPreview[]>([]);
@@ -78,12 +97,20 @@ export function VerifiedSellerFab({
     if (!cardOpen) return;
     const handleKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
-        setCardOpen(false);
+        if (controlledCardOpen === undefined) {
+          setInternalCardOpen(false);
+        }
+        onCardOpenChange?.(false);
       }
     };
     const handlePointer = (e: MouseEvent) => {
-      if (cardContainerRef.current && !cardContainerRef.current.contains(e.target as Node)) {
-        setCardOpen(false);
+      const target = e.target as HTMLElement | null;
+      if (target?.closest('[data-add-tab-trigger="true"]')) return;
+      if (cardContainerRef.current && !cardContainerRef.current.contains(target as Node)) {
+        if (controlledCardOpen === undefined) {
+          setInternalCardOpen(false);
+        }
+        onCardOpenChange?.(false);
       }
     };
     document.addEventListener('keydown', handleKey);
@@ -92,7 +119,7 @@ export function VerifiedSellerFab({
       document.removeEventListener('keydown', handleKey);
       document.removeEventListener('mousedown', handlePointer);
     };
-  }, [cardOpen]);
+  }, [cardOpen, controlledCardOpen, onCardOpenChange]);
 
   if (
     pathname === '/seller/listings/new' ||
@@ -336,7 +363,12 @@ export function VerifiedSellerFab({
         />
 
         {/* Lasting Creation Selection Card above Circular FAB */}
-        <AnimatePresence>
+        <AnimatePresence
+          onExitComplete={() => {
+            setCardError(null);
+            setSubView('menu');
+          }}
+        >
           {cardOpen && (
             <motion.div
               key="fab-creation-card"
@@ -344,9 +376,11 @@ export function VerifiedSellerFab({
               animate={{ opacity: 1, y: 0, scale: 1 }}
               exit={{ opacity: 0, y: 18, scale: 0.94 }}
               transition={{ duration: 0.18, ease: [0.22, 1, 0.36, 1] }}
-              className={`fixed right-3 ${
-                hasBottomNav ? 'bottom-[140px]' : 'bottom-[84px]'
-              } md:right-6 md:bottom-[88px] z-45 w-[296px] sm:w-[324px] rounded-2xl border border-border bg-card text-card-foreground shadow-2xl p-4 space-y-3`}
+              className={`fixed ${
+                hasBottomNav
+                  ? 'left-1/2 -translate-x-1/2 bottom-[76px] md:left-auto md:translate-x-0 md:right-6 md:bottom-[88px]'
+                  : 'right-3 bottom-[84px] md:right-6 md:bottom-[88px]'
+              } z-45 w-[calc(100vw-24px)] max-w-[324px] rounded-2xl border border-border bg-card text-card-foreground shadow-2xl p-4 space-y-3`}
               role="dialog"
               aria-label="Create Listing Media Options"
             >
@@ -627,7 +661,7 @@ export function VerifiedSellerFab({
           )}
         </AnimatePresence>
 
-        {/* Universal Circular Floating Action Button */}
+        {/* Desktop Floating Action Button (mobile uses middle Add tab in bottom nav when hasBottomNav is true) */}
         <button
           type="button"
           onClick={() => {
@@ -638,9 +672,11 @@ export function VerifiedSellerFab({
           aria-label="Create Listing"
           aria-expanded={cardOpen}
           title="Create Listing"
-          className={`fixed right-3 ${
-            hasBottomNav ? 'bottom-[76px]' : 'bottom-5'
-          } md:right-6 md:bottom-6 z-40 w-14 h-14 rounded-full bg-[#2E5339] text-white dark:bg-[#3A6B49] dark:text-white shadow-lg flex items-center justify-center hover:opacity-95 active:scale-95 transition-all focus-visible:outline-2 focus-visible:outline-ring cursor-pointer`}
+          className={`fixed ${
+            hasBottomNav
+              ? 'hidden md:flex md:right-6 md:bottom-6'
+              : 'flex right-3 bottom-5 md:right-6 md:bottom-6'
+          } z-40 w-14 h-14 rounded-full bg-[#2E5339] text-white dark:bg-[#3A6B49] dark:text-white shadow-lg items-center justify-center hover:opacity-95 active:scale-95 transition-all focus-visible:outline-2 focus-visible:outline-ring cursor-pointer`}
         >
           {cardOpen ? (
             <X className="w-6 h-6" aria-hidden="true" />

@@ -393,7 +393,7 @@ export function ProductCard({
                 }}
                 aria-label={`Play ${primaryVideo.platform} video inline`}
                 title={`Watch ${primaryVideo.platform} video`}
-                className="group/vidthumb absolute top-2.5 left-2.5 z-10 w-[120px] h-[84px] rounded-xl overflow-hidden bg-[#1E241E] border-2 border-white/90 shadow-lg cursor-pointer focus-visible:outline-2 focus-visible:outline-ring"
+                className="group/vidthumb absolute top-2.5 left-2.5 z-10 w-[100px] h-[70px] rounded-xl overflow-hidden bg-[#1E241E] border-2 border-white/90 shadow-lg cursor-pointer focus-visible:outline-2 focus-visible:outline-ring"
               >
                 {primaryVideo.platform === 'Upload' && embedInfo?.embedUrl ? (
                   <video
@@ -494,7 +494,7 @@ export function ProductCard({
                 shape="circle"
                 className={`!w-10 !h-10 bg-secondary text-secondary-foreground ${
                   product.isSellerVerified
-                    ? 'border-transparent ring-[2.5px] ring-[#84CC16] dark:ring-[#A3E635] ring-offset-2 ring-offset-background'
+                    ? 'border-transparent ring-[2.5px] ring-[#2E5339] dark:ring-[#3A6B49] ring-offset-2 ring-offset-background'
                     : 'border-border'
                 }`}
               />
