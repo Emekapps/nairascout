@@ -1,20 +1,24 @@
 import crypto from 'node:crypto';
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
-import { AuthorizationError, assertCanManageSellerDrafts } from '@/lib/auth/rbac';
+import {
+  AuthorizationError,
+  assertCanManageSellerDrafts,
+  getEffectivePlanEntitlements,
+} from '@/lib/auth/rbac';
 import {
   extractSessionIdentityFromRequest,
   loadDbAuthContext,
   verifyMutationOrigin,
 } from '@/lib/auth/session';
 import { formatPostgresError } from '@/lib/db';
+import { validateAndStripListingImage } from '@/lib/media/image-processor';
 import {
   createSupabaseAdminClient,
   createSupabaseServerClient,
 } from '@/lib/supabase/server';
 
-const MAX_IMAGE_BYTES = 5 * 1024 * 1024; // 5 MB per image
-const MAX_VIDEO_BYTES = 25 * 1024 * 1024; // 25 MB per video clip
+const MAX_BUCKET_FILE_BYTES = 1024 * 1024 * 1024; // 1 GB max for Growth Plus video uploads
 const ALLOWED_MIME_TYPES = new Set([
   'image/jpeg',
   'image/png',
@@ -101,16 +105,24 @@ async function getStorageClientForActor(req: NextRequest) {
       'video/quicktime',
     ];
     if (!bucket) {
-      await adminClient.storage.createBucket(BUCKET_NAME, {
-        public: true,
-        fileSizeLimit: MAX_VIDEO_BYTES,
-        allowedMimeTypes: allowedMimes,
-      });
-    } else if ((bucket.file_size_limit ?? 0) < MAX_VIDEO_BYTES) {
+      await adminClient.storage
+        .createBucket(BUCKET_NAME, {
+          public: true,
+          fileSizeLimit: MAX_BUCKET_FILE_BYTES,
+          allowedMimeTypes: allowedMimes,
+        })
+        .catch(() =>
+          adminClient.storage.createBucket(BUCKET_NAME, {
+            public: true,
+            fileSizeLimit: 50 * 1024 * 1024,
+            allowedMimeTypes: allowedMimes,
+          })
+        );
+    } else if ((bucket.file_size_limit ?? 0) < MAX_BUCKET_FILE_BYTES) {
       await adminClient.storage
         .updateBucket(BUCKET_NAME, {
           public: true,
-          fileSizeLimit: MAX_VIDEO_BYTES,
+          fileSizeLimit: MAX_BUCKET_FILE_BYTES,
           allowedMimeTypes: allowedMimes,
         })
         .catch(() => undefined);
@@ -137,7 +149,7 @@ async function getStorageClientForActor(req: NextRequest) {
   return await createSupabaseServerClient();
 }
 
-// NS-SEL-002, NS-SEL-006 & NS-UI-338: Product listing image/video upload into Supabase Storage `listing-media`
+// NS-SEL-002, NS-SEL-006, NS-PRD8-003 & NS-UI-338: Product listing image/video upload into Supabase Storage `listing-media`
 export async function POST(req: NextRequest) {
   if (!verifyMutationOrigin(req)) {
     return NextResponse.json({ error: 'Invalid request origin.' }, { status: 403 });
@@ -151,6 +163,11 @@ export async function POST(req: NextRequest) {
   try {
     const ctx = await loadDbAuthContext(identity.userId);
     assertCanManageSellerDrafts(ctx);
+
+    const entitlements = getEffectivePlanEntitlements(
+      ctx!.seller!.subscriptionPlan,
+      ctx!.seller!.subscriptionStatus
+    );
 
     const formData = await req.formData();
     const file = formData.get('file');
@@ -180,17 +197,38 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const maxBytes = detected.kind === 'video' ? MAX_VIDEO_BYTES : MAX_IMAGE_BYTES;
-    if (file.size <= 0 || file.size > maxBytes) {
-      return NextResponse.json(
-        {
-          error:
-            detected.kind === 'video'
-              ? 'Product video must be 25 MB or smaller.'
-              : 'Product image must be between 1 byte and 5 MB.',
-        },
-        { status: 400 }
-      );
+    let uploadBytes = bytes;
+    let width: number | undefined;
+    let height: number | undefined;
+
+    if (detected.kind === 'image') {
+      const processed = validateAndStripListingImage(bytes);
+      if (!processed.ok) {
+        return NextResponse.json({ error: processed.error }, { status: 400 });
+      }
+      uploadBytes = processed.cleanBytes;
+      width = processed.width;
+      height = processed.height;
+    } else {
+      if (entitlements.maxVideosPerListing <= 0 || entitlements.maxVideoSizeMb <= 0) {
+        return NextResponse.json(
+          {
+            error:
+              'Your current plan (Starter) does not include product video uploads. Upgrade to Traction, Growth, or Growth Plus.',
+            code: 'VIDEO_PLAN_UPGRADE_REQUIRED',
+          },
+          { status: 403 }
+        );
+      }
+      const maxVideoBytes = entitlements.maxVideoSizeMb * 1024 * 1024;
+      if (file.size <= 0 || file.size > maxVideoBytes) {
+        return NextResponse.json(
+          {
+            error: `Product video must be ${entitlements.maxVideoSizeMb} MB or smaller on your active plan.`,
+          },
+          { status: 400 }
+        );
+      }
     }
 
     const storageClient = await getStorageClientForActor(req);
@@ -206,7 +244,7 @@ export async function POST(req: NextRequest) {
 
     const { error: uploadError } = await storageClient.storage
       .from(BUCKET_NAME)
-      .upload(objectPath, bytes, {
+      .upload(objectPath, uploadBytes, {
         contentType: detected.mimeType,
         cacheControl: '3600',
         upsert: false,
@@ -233,7 +271,12 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    return NextResponse.json({ ok: true, url: publicUrl, mediaKind: detected.kind });
+    return NextResponse.json({
+      ok: true,
+      url: publicUrl,
+      mediaKind: detected.kind,
+      ...(width && height ? { width, height } : {}),
+    });
   } catch (err) {
     if (err instanceof AuthorizationError) {
       return NextResponse.json(

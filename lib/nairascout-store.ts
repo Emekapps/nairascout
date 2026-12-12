@@ -87,14 +87,45 @@ import {
 import {
   commissionLedgerEntries,
   ensureCommerceTables,
+  inventoryLedger,
+  listingHistory,
   listingPublicationEvents,
   marketplaceOrders,
   notifications,
   productListings,
   productReferralEvents,
+  products,
   sellerSubscriptionTransactions,
   supportCases,
 } from './db/commerce-schema';
+import {
+  CategorySpecSchema,
+  DEFAULT_LOW_STOCK_THRESHOLD,
+  DeliveryCoverageConfig,
+  LISTING_EXPIRY_REMINDER_HOURS,
+  ListingAvailabilityStatus,
+  ListingModerationStatus,
+  ListingTermsSnapshot,
+  MAX_BRAND_CHARS,
+  MAX_FULL_DESC_CHARS,
+  MAX_MODEL_CHARS,
+  MAX_SHORT_DESC_CHARS,
+  MAX_TITLE_CHARS,
+  MIN_UNIT_PRICE_KOBO,
+  MIN_UNIT_PRICE_NAIRA,
+  ProductCondition,
+  StructuredSpecEntry,
+  computeAvailabilityStatus,
+  computeListingExpiryDate,
+  computeLiveDaysRemaining,
+  detectMaterialListingEdit,
+  normalizeProductCondition,
+  resolveReturnPolicyText,
+  resolveWarrantyText,
+  runAutomatedListingScreening,
+  sanitizeDeliveryCoverage,
+  sanitizeStructuredSpecs,
+} from './listing-governance';
 
 const SCOUT_BIO_MAX_LENGTH = 250;
 const RESERVED_IMPERSONATION_TERMS = [
@@ -401,11 +432,19 @@ export interface ProductListing {
   id: string;
   productId: string;
   title: string;
+  shortDescription?: string | null;
   description: string;
   category: string;
+  subcategory?: string | null;
+  brand?: string | null;
+  modelNumber?: string | null;
+  condition?: ProductCondition;
+  structuredSpecs?: StructuredSpecEntry[];
   priceKobo: number;
   deliveryFeeKobo: number;
   stock: number;
+  lowStockThreshold?: number;
+  availabilityStatus?: ListingAvailabilityStatus;
   sellerScoutId: string;
   sellerProfileId: string;
   sellerName: string;
@@ -418,13 +457,21 @@ export interface ProductListing {
   storePauseReason?: string | null;
   storeReopenAt?: string | null;
   status: 'DRAFT' | 'PUBLISHED' | 'EXPIRED' | 'WITHDRAWN' | 'SUSPENDED';
+  moderationStatus?: ListingModerationStatus;
+  moderationNotes?: string | null;
+  moderatedAt?: string | null;
   imageSeed: string;
   imageUrl: string;
   imageUrls: string[];
   videoLinks: ListingVideoLink[];
   daysRemaining: number;
+  expiresAt?: string | null;
   specifications: string[];
+  deliveryCoverage?: DeliveryCoverageConfig;
+  returnPolicyTemplate?: string;
   returnPolicy: string;
+  warrantyTemplate?: string;
+  warrantyDuration?: string | null;
   warranty: string;
   impressions: number;
   referralShares: number;
@@ -432,6 +479,33 @@ export interface ProductListing {
   createdAt: string;
   publishedAt?: string | null;
   variants?: ProductVariantOption[];
+}
+
+export interface ListingHistoryEntryDTO {
+  id: string;
+  listingId: string;
+  productId: string;
+  actorUserId: string | null;
+  actorHandle: string;
+  actorRole: string;
+  eventType: string;
+  beforeSnapshot: Record<string, unknown> | null;
+  afterSnapshot: Record<string, unknown> | null;
+  reason: string | null;
+  createdAt: string;
+}
+
+export interface InventoryLedgerEntryDTO {
+  id: string;
+  listingId: string;
+  actorHandle: string;
+  delta: number;
+  previousStock: number;
+  newStock: number;
+  source: string;
+  orderId: string | null;
+  reason: string | null;
+  createdAt: string;
 }
 
 export interface PublicSellerProfileDTO {
@@ -708,12 +782,46 @@ export interface NigerianLgaDTO {
 
 export interface ListingCategoryDTO {
   id: string;
+  parentId?: string | null;
   name: string;
   slug: string;
   description: string | null;
+  specSchema?: CategorySpecSchema;
   isActive: boolean;
   sortOrder: number;
   createdAt: string;
+}
+
+export interface AdminManagedListingRow {
+  id: string;
+  productId: string;
+  title: string;
+  shortDescription: string | null;
+  category: string;
+  subcategory: string | null;
+  brand: string | null;
+  modelNumber: string | null;
+  condition: string;
+  priceKobo: number;
+  deliveryFeeKobo: number;
+  stock: number;
+  availabilityStatus: ListingAvailabilityStatus;
+  status: ProductListing['status'];
+  moderationStatus: ListingModerationStatus;
+  moderationNotes: string | null;
+  moderatedBy: string | null;
+  moderatedAt: string | null;
+  sellerProfileId: string;
+  sellerScoutId: string;
+  sellerName: string;
+  sellerHandle: string;
+  sellerCity: string;
+  imageUrl: string;
+  daysRemaining: number;
+  expiresAt: string | null;
+  publishedAt: string | null;
+  createdAt: string;
+  updatedAt: string;
 }
 
 export interface PlatformPolicyDTO {
@@ -1643,6 +1751,157 @@ export async function getNigerianLgas(stateCodeOrName?: string): Promise<Nigeria
   );
 }
 
+function mapListingRowToDto(
+  p: typeof productListings.$inferSelect,
+  flags: {
+    sellerLogoUrl: string | null;
+    hasActiveSellerBadge: boolean;
+    isSellerVerified: boolean;
+    isStorePaused?: boolean;
+    storePauseReason?: string | null;
+    storeReopenAt?: string | null;
+    fallbackSellerLga?: string | null;
+  },
+  options?: {
+    unitsSold?: number;
+    variants?: ProductVariantOption[];
+  }
+): ProductListing {
+  const cleanedImages = sanitizeListingImageUrls(p.imageUrls);
+  const resolvedImages =
+    cleanedImages.length > 0 ? cleanedImages : p.imageUrl ? [p.imageUrl] : [];
+  const cleanedVideos = sanitizeStoredVideoLinks(p.videoLinks);
+  const effectiveExpiresAt =
+    p.expiresAt ??
+    (p.publishedAt && p.status === 'PUBLISHED' ? computeListingExpiryDate(p.publishedAt) : null);
+  const liveDaysRemaining = computeLiveDaysRemaining(effectiveExpiresAt, p.status);
+  const liveAvailability = computeAvailabilityStatus({
+    stock: p.stock,
+    lowStockThreshold: p.lowStockThreshold ?? DEFAULT_LOW_STOCK_THRESHOLD,
+    currentAvailability: p.availabilityStatus,
+  });
+
+  return {
+    id: p.id,
+    productId: p.productId,
+    title: p.title,
+    shortDescription: p.shortDescription ?? null,
+    description: p.description,
+    category: p.category,
+    subcategory: p.subcategory ?? null,
+    brand: p.brand ?? null,
+    modelNumber: p.modelNumber ?? null,
+    condition: normalizeProductCondition(p.condition),
+    structuredSpecs: sanitizeStructuredSpecs(p.structuredSpecs),
+    priceKobo: Number(p.priceKobo),
+    deliveryFeeKobo: Number(p.deliveryFeeKobo),
+    stock: p.stock,
+    lowStockThreshold: p.lowStockThreshold ?? DEFAULT_LOW_STOCK_THRESHOLD,
+    availabilityStatus: liveAvailability,
+    sellerScoutId: p.sellerScoutId,
+    sellerProfileId: p.sellerProfileId,
+    sellerName: p.sellerName,
+    sellerLogoUrl: flags.sellerLogoUrl,
+    sellerCity: p.sellerCity,
+    sellerLga: p.sellerLga ?? flags.fallbackSellerLga ?? null,
+    hasActiveSellerBadge: flags.hasActiveSellerBadge,
+    isSellerVerified: flags.isSellerVerified,
+    isStorePaused: flags.isStorePaused,
+    storePauseReason: flags.storePauseReason,
+    storeReopenAt: flags.storeReopenAt,
+    status: p.status as ProductListing['status'],
+    moderationStatus: (p.moderationStatus || 'APPROVED') as ListingModerationStatus,
+    moderationNotes: p.moderationNotes ?? null,
+    moderatedAt: p.moderatedAt ? p.moderatedAt.toISOString() : null,
+    imageSeed: p.imageSeed,
+    imageUrl: resolvedImages[0] || p.imageUrl || '',
+    imageUrls: resolvedImages,
+    videoLinks: cleanedVideos,
+    daysRemaining: liveDaysRemaining,
+    expiresAt: effectiveExpiresAt ? effectiveExpiresAt.toISOString() : null,
+    specifications: Array.isArray(p.specifications) ? p.specifications : [],
+    deliveryCoverage: sanitizeDeliveryCoverage(p.deliveryCoverage, p.sellerCity),
+    returnPolicyTemplate: p.returnPolicyTemplate || 'STANDARD_7_DAY',
+    returnPolicy: p.returnPolicy,
+    warrantyTemplate: p.warrantyTemplate || 'SELLER_WARRANTY',
+    warrantyDuration: p.warrantyDuration ?? null,
+    warranty: p.warranty,
+    impressions: p.impressions,
+    referralShares: p.referralShares,
+    unitsSold: options?.unitsSold ?? 0,
+    createdAt: p.createdAt.toISOString(),
+    publishedAt: p.publishedAt ? p.publishedAt.toISOString() : null,
+    variants: options?.variants,
+  };
+}
+
+// NS-PRD8-013..015: Exact 10-day timestamp expiry enforcement & 48h pre-expiry / expiry Seller notifications
+async function reconcileExpiredListings(db: NairaScoutDb): Promise<void> {
+  const now = new Date();
+  const reminderCutoff = new Date(now.getTime() + LISTING_EXPIRY_REMINDER_HOURS * 60 * 60 * 1000);
+  const published = await db
+    .select()
+    .from(productListings)
+    .where(eq(productListings.status, 'PUBLISHED'));
+
+  for (const row of published) {
+    const expiresAt =
+      row.expiresAt ?? (row.publishedAt ? computeListingExpiryDate(row.publishedAt) : null);
+    if (!expiresAt) continue;
+
+    if (expiresAt.getTime() <= now.getTime()) {
+      await db.transaction(async (tx) => {
+        await tx
+          .update(productListings)
+          .set({
+            status: 'EXPIRED',
+            daysRemaining: 0,
+            expiresAt,
+            expiryNotifiedAt: row.expiryNotifiedAt ?? now,
+            updatedAt: now,
+          })
+          .where(and(eq(productListings.id, row.id), eq(productListings.status, 'PUBLISHED')));
+
+        await tx.insert(listingHistory).values({
+          listingId: row.id,
+          productId: row.productId,
+          sellerProfileId: row.sellerProfileId,
+          actorUserId: null,
+          actorRole: 'SYSTEM',
+          eventType: 'EXPIRED',
+          beforeSnapshot: { status: 'PUBLISHED', expiresAt: expiresAt.toISOString() },
+          afterSnapshot: { status: 'EXPIRED', daysRemaining: 0 },
+          reason: '10-day publication window elapsed',
+        });
+
+        if (!row.expiryNotifiedAt) {
+          await tx.insert(notifications).values({
+            userId: row.sellerScoutId,
+            category: 'SELLER',
+            title: 'Listing Expired After 10-Day Duration',
+            body: `Your listing "${row.title}" (${row.id}) expired on ${expiresAt.toISOString().slice(0, 10)}. You can republish it anytime from Seller Listings.`,
+            actionUrl: '/seller/listings',
+            isRead: false,
+          });
+        }
+      });
+    } else if (expiresAt.getTime() <= reminderCutoff.getTime() && !row.expiryReminderSentAt) {
+      await db
+        .update(productListings)
+        .set({ expiryReminderSentAt: now })
+        .where(eq(productListings.id, row.id));
+      await db.insert(notifications).values({
+        userId: row.sellerScoutId,
+        category: 'SELLER',
+        title: 'Listing Expiring Within 48 Hours',
+        body: `Your listing "${row.title}" (${row.id}) will expire on ${expiresAt.toISOString().slice(0, 10)}. Republish if you wish to keep it active.`,
+        actionUrl: '/seller/listings',
+        isRead: false,
+      });
+    }
+  }
+}
+
 export async function getListingCategories(options?: {
   includeInactive?: boolean;
 }): Promise<ListingCategoryDTO[]> {
@@ -1651,9 +1910,11 @@ export async function getListingCategories(options?: {
   if (!db) {
     return DEFAULT_LISTING_CATEGORIES_SEED.map((c, idx) => ({
       id: `default-${idx + 1}`,
+      parentId: null,
       name: c.name,
       slug: c.slug,
       description: c.description ?? null,
+      specSchema: { fields: [], requiredDisclosures: [] },
       isActive: c.isActive ?? true,
       sortOrder: c.sortOrder,
       createdAt: new Date(0).toISOString(),
@@ -1673,9 +1934,11 @@ export async function getListingCategories(options?: {
 
   return rows.map((r) => ({
     id: r.id,
+    parentId: r.parentId ?? null,
     name: r.name,
     slug: r.slug,
     description: r.description ?? null,
+    specSchema: (r.specSchema as CategorySpecSchema) ?? { fields: [], requiredDisclosures: [] },
     isActive: r.isActive,
     sortOrder: r.sortOrder,
     createdAt: r.createdAt.toISOString(),
@@ -1763,9 +2026,11 @@ export async function getNairaScoutSnapshot(
       })),
       categories: DEFAULT_LISTING_CATEGORIES_SEED.map((c, idx) => ({
         id: `default-${idx + 1}`,
+        parentId: null,
         name: c.name,
         slug: c.slug,
         description: c.description ?? null,
+        specSchema: { fields: [], requiredDisclosures: [] },
         isActive: true,
         sortOrder: c.sortOrder,
         createdAt: new Date(0).toISOString(),
@@ -1815,6 +2080,7 @@ export async function getNairaScoutSnapshot(
     }
   }
   const allSellers = didReconcile ? await db.select().from(sellerProfiles) : rawSellers;
+  await reconcileExpiredListings(db);
   const sellerById = new Map(allSellers.map((s) => [s.id, s]));
   const allVerifs = await db.select().from(verificationRecords);
 
@@ -1889,49 +2155,26 @@ export async function getNairaScoutSnapshot(
   const publishedProducts: ProductListing[] = publishedRows
     .filter((p) => {
       const flags = getSellerFlags(p.sellerProfileId);
-      return flags.hasActiveSellerBadge && flags.isSellerVerified;
+      const moderationOk = !p.moderationStatus || p.moderationStatus === 'APPROVED';
+      const notExpired = !p.expiresAt || p.expiresAt.getTime() > Date.now();
+      return flags.hasActiveSellerBadge && flags.isSellerVerified && moderationOk && notExpired;
     })
     .map((p) => {
       const flags = getSellerFlags(p.sellerProfileId);
       const cleanedImages = sanitizeListingImageUrls(p.imageUrls);
-      const resolvedImages = cleanedImages.length > 0 ? cleanedImages : p.imageUrl ? [p.imageUrl] : [];
-      const cleanedVideos = sanitizeStoredVideoLinks(p.videoLinks);
-      return {
-        id: p.id,
-        productId: p.productId,
-        title: p.title,
-        description: p.description,
-        category: p.category,
-        priceKobo: Number(p.priceKobo),
-        deliveryFeeKobo: Number(p.deliveryFeeKobo),
-        stock: p.stock,
-        sellerScoutId: p.sellerScoutId,
-        sellerProfileId: p.sellerProfileId,
-        sellerName: p.sellerName,
-        sellerCity: p.sellerCity,
-        sellerLga: p.sellerLga ?? sellerById.get(p.sellerProfileId)?.sellerLga ?? null,
-        sellerLogoUrl: flags.sellerLogoUrl,
-        hasActiveSellerBadge: flags.hasActiveSellerBadge,
-        isSellerVerified: flags.isSellerVerified,
-        isStorePaused: flags.isStorePaused,
-        storePauseReason: flags.storePauseReason,
-        storeReopenAt: flags.storeReopenAt,
-        status: p.status as ProductListing['status'],
-        imageSeed: p.imageSeed,
-        imageUrl: resolvedImages[0] || p.imageUrl,
-        imageUrls: resolvedImages,
-        videoLinks: cleanedVideos,
-        daysRemaining: p.daysRemaining,
-        specifications: p.specifications,
-        returnPolicy: p.returnPolicy,
-        warranty: p.warranty,
-        impressions: p.impressions,
-        referralShares: p.referralShares,
-        unitsSold: unitsSoldByListingId.get(p.id) ?? 0,
-        createdAt: p.createdAt.toISOString(),
-        publishedAt: p.publishedAt?.toISOString() ?? null,
-        variants: extractProductVariants(p.specifications, resolvedImages),
-      };
+      const resolvedImages =
+        cleanedImages.length > 0 ? cleanedImages : p.imageUrl ? [p.imageUrl] : [];
+      return mapListingRowToDto(
+        p,
+        {
+          ...flags,
+          fallbackSellerLga: sellerById.get(p.sellerProfileId)?.sellerLga ?? null,
+        },
+        {
+          unitsSold: unitsSoldByListingId.get(p.id) ?? 0,
+          variants: extractProductVariants(p.specifications, resolvedImages),
+        }
+      );
     });
 
   const allScouts = await db.select().from(scoutProfiles);
@@ -2099,44 +2342,19 @@ export async function getNairaScoutSnapshot(
   const sellerListings: ProductListing[] = sellerListingRows.map((p) => {
     const flags = getSellerFlags(p.sellerProfileId);
     const cleanedImages = sanitizeListingImageUrls(p.imageUrls);
-    const resolvedImages = cleanedImages.length > 0 ? cleanedImages : p.imageUrl ? [p.imageUrl] : [];
-    const cleanedVideos = sanitizeStoredVideoLinks(p.videoLinks);
-    return {
-      id: p.id,
-      productId: p.productId,
-      title: p.title,
-      description: p.description,
-      category: p.category,
-      priceKobo: Number(p.priceKobo),
-      deliveryFeeKobo: Number(p.deliveryFeeKobo),
-      stock: p.stock,
-      sellerScoutId: p.sellerScoutId,
-      sellerProfileId: p.sellerProfileId,
-      sellerName: p.sellerName,
-      sellerCity: p.sellerCity,
-      sellerLga: p.sellerLga ?? sellerProfile?.sellerLga ?? null,
-      sellerLogoUrl: flags.sellerLogoUrl,
-      hasActiveSellerBadge: flags.hasActiveSellerBadge,
-      isSellerVerified: flags.isSellerVerified,
-      isStorePaused: flags.isStorePaused,
-      storePauseReason: flags.storePauseReason,
-      storeReopenAt: flags.storeReopenAt,
-      status: p.status as ProductListing['status'],
-      imageSeed: p.imageSeed,
-      imageUrl: resolvedImages[0] || p.imageUrl,
-      imageUrls: resolvedImages,
-      videoLinks: cleanedVideos,
-      daysRemaining: p.daysRemaining,
-      specifications: p.specifications,
-      returnPolicy: p.returnPolicy,
-      warranty: p.warranty,
-      impressions: p.impressions,
-      referralShares: p.referralShares,
-      unitsSold: unitsSoldByListingId.get(p.id) ?? 0,
-      createdAt: p.createdAt.toISOString(),
-      publishedAt: p.publishedAt?.toISOString() ?? null,
-      variants: extractProductVariants(p.specifications, resolvedImages),
-    };
+    const resolvedImages =
+      cleanedImages.length > 0 ? cleanedImages : p.imageUrl ? [p.imageUrl] : [];
+    return mapListingRowToDto(
+      p,
+      {
+        ...flags,
+        fallbackSellerLga: sellerProfile?.sellerLga ?? null,
+      },
+      {
+        unitsSold: unitsSoldByListingId.get(p.id) ?? 0,
+        variants: extractProductVariants(p.specifications, resolvedImages),
+      }
+    );
   });
 
   const teamRows = sellerProfile
@@ -2729,6 +2947,32 @@ export async function createOrderFromCheckout(
       throw new AuthorizationError('Published product listing not found.', 404, 'LISTING_NOT_FOUND');
     }
 
+    // NS-PRD8-014 & NS-PRD8-016: Block checkout on expired, unapproved, or unavailable listings
+    if (product.expiresAt && product.expiresAt.getTime() <= Date.now()) {
+      throw new AuthorizationError(
+        'This listing has expired after its 10-day duration and is unavailable for purchase.',
+        409,
+        'LISTING_EXPIRED'
+      );
+    }
+    if (product.moderationStatus && product.moderationStatus !== 'APPROVED') {
+      throw new AuthorizationError(
+        'This listing is currently under moderation review and cannot accept new orders.',
+        409,
+        'LISTING_UNDER_REVIEW'
+      );
+    }
+    if (
+      product.availabilityStatus === 'TEMPORARILY_UNAVAILABLE' ||
+      product.availabilityStatus === 'DISCONTINUED'
+    ) {
+      throw new AuthorizationError(
+        `This product is marked ${product.availabilityStatus.replace(/_/g, ' ').toLowerCase()} by the Seller.`,
+        409,
+        'LISTING_UNAVAILABLE'
+      );
+    }
+
     // NS-SEL-155: Enforce Seller storefront availability (ACTIVE, VERIFIED, and unpaused) on checkout
     const [sellerRow] = await tx
       .select()
@@ -2797,9 +3041,20 @@ export async function createOrderFromCheckout(
         .where(eq(productReferralEvents.id, refEvent.id));
     }
 
+    const nextStock = product.stock - qty;
+    const nextAvailability = computeAvailabilityStatus({
+      stock: nextStock,
+      lowStockThreshold: product.lowStockThreshold ?? DEFAULT_LOW_STOCK_THRESHOLD,
+      currentAvailability: product.availabilityStatus,
+    });
+
     await tx
       .update(productListings)
-      .set({ stock: product.stock - qty })
+      .set({
+        stock: nextStock,
+        availabilityStatus: nextAvailability,
+        updatedAt: new Date(),
+      })
       .where(eq(productListings.id, product.id));
 
     const eligibleMerchandiseKobo = Number(product.priceKobo) * qty;
@@ -2820,6 +3075,21 @@ export async function createOrderFromCheckout(
     const now = new Date();
     const deadline = new Date(now.getTime() + 10 * 24 * 60 * 60 * 1000);
 
+    const termsSnapshot: ListingTermsSnapshot = {
+      priceKobo: Number(product.priceKobo),
+      deliveryFeeKobo,
+      returnPolicy: product.returnPolicy,
+      returnPolicyTemplate: product.returnPolicyTemplate || 'STANDARD_7_DAY',
+      warranty: product.warranty,
+      warrantyTemplate: product.warrantyTemplate || 'SELLER_WARRANTY',
+      warrantyDuration: product.warrantyDuration ?? null,
+      condition: normalizeProductCondition(product.condition),
+      brand: product.brand ?? null,
+      modelNumber: product.modelNumber ?? null,
+      deliveryCoverage: sanitizeDeliveryCoverage(product.deliveryCoverage, product.sellerCity),
+      capturedAt: now.toISOString(),
+    };
+
     await tx.insert(marketplaceOrders).values({
       id: orderId,
       buyerScoutId: actorUserId,
@@ -2837,6 +3107,19 @@ export async function createOrderFromCheckout(
       fulfilmentStatus: 'Paid',
       fulfilmentDeadline: deadline,
       commissionSnapshot: breakdown,
+      termsSnapshot,
+    });
+
+    await tx.insert(inventoryLedger).values({
+      listingId: product.id,
+      sellerProfileId: product.sellerProfileId,
+      actorUserId,
+      delta: -qty,
+      previousStock: product.stock,
+      newStock: nextStock,
+      source: 'CHECKOUT_DEDUCTION',
+      orderId,
+      reason: `Immediate stock deduction for order ${orderId}`,
     });
 
     for (const alloc of breakdown.allocations) {
@@ -4303,18 +4586,31 @@ export async function activateSellerOnboarding(
   });
 }
 
-// NS-SEL-002 & NS-SEL-006: Create Seller draft product listing with multi-image (max 6) and plan-capped video links
+// NS-SEL-002, NS-SEL-006 & NS-PRD8-001..005: Create Seller draft listing with canonical Product record,
+// ₦5,000 minimum unit price, strict char caps, structured fields, and NO silent stock-photo fallback.
 export async function createSellerDraftListing(
   actorUserId: string,
   input: {
     title: string;
+    shortDescription?: string | null;
     category: string;
+    subcategory?: string | null;
+    brand?: string | null;
+    modelNumber?: string | null;
+    condition?: string | null;
+    structuredSpecs?: StructuredSpecEntry[];
     priceNaira: number;
     deliveryFeeNaira: number;
     stock: number;
+    lowStockThreshold?: number;
     description: string;
     imageUrls?: string[];
     videoLinks?: Array<string | { url: string; platform?: string }>;
+    deliveryCoverage?: DeliveryCoverageConfig | null;
+    returnPolicyTemplate?: string | null;
+    returnPolicyCustomNote?: string | null;
+    warrantyTemplate?: string | null;
+    warrantyDuration?: string | null;
   }
 ): Promise<ProductListing> {
   const db = requireDb();
@@ -4324,16 +4620,65 @@ export async function createSellerDraftListing(
   assertCanManageSellerDrafts(ctx);
 
   const title = input.title.trim();
+  const shortDescription = input.shortDescription?.trim() || null;
   const description = input.description.trim();
   const category = input.category.trim();
+  const subcategory = input.subcategory?.trim() || null;
+  const brand = input.brand?.trim() || null;
+  const modelNumber = input.modelNumber?.trim() || null;
+  const condition = normalizeProductCondition(input.condition);
+  const structuredSpecs = sanitizeStructuredSpecs(input.structuredSpecs);
+
   if (!title) {
     throw new AuthorizationError('Product Name is required.', 400, 'TITLE_REQUIRED');
+  }
+  if (title.length > MAX_TITLE_CHARS) {
+    throw new AuthorizationError(
+      `Product Name cannot exceed ${MAX_TITLE_CHARS} characters.`,
+      400,
+      'TITLE_TOO_LONG'
+    );
+  }
+  if (shortDescription && shortDescription.length > MAX_SHORT_DESC_CHARS) {
+    throw new AuthorizationError(
+      `Short summary cannot exceed ${MAX_SHORT_DESC_CHARS} characters.`,
+      400,
+      'SHORT_DESC_TOO_LONG'
+    );
   }
   if (!category) {
     throw new AuthorizationError('Category is required.', 400, 'CATEGORY_REQUIRED');
   }
   if (!description) {
     throw new AuthorizationError('Description is required.', 400, 'DESCRIPTION_REQUIRED');
+  }
+  if (description.length > MAX_FULL_DESC_CHARS) {
+    throw new AuthorizationError(
+      `Full description cannot exceed ${MAX_FULL_DESC_CHARS} characters.`,
+      400,
+      'DESCRIPTION_TOO_LONG'
+    );
+  }
+  if (brand && brand.length > MAX_BRAND_CHARS) {
+    throw new AuthorizationError(
+      `Brand name cannot exceed ${MAX_BRAND_CHARS} characters.`,
+      400,
+      'BRAND_TOO_LONG'
+    );
+  }
+  if (modelNumber && modelNumber.length > MAX_MODEL_CHARS) {
+    throw new AuthorizationError(
+      `Model number cannot exceed ${MAX_MODEL_CHARS} characters.`,
+      400,
+      'MODEL_TOO_LONG'
+    );
+  }
+  if (!Number.isFinite(input.priceNaira) || input.priceNaira < MIN_UNIT_PRICE_NAIRA) {
+    throw new AuthorizationError(
+      `Minimum unit selling price is ₦${MIN_UNIT_PRICE_NAIRA.toLocaleString('en-NG')}.`,
+      400,
+      'PRICE_BELOW_MINIMUM'
+    );
   }
 
   const sellerRows = await db
@@ -4363,7 +4708,9 @@ export async function createSellerDraftListing(
       'IMAGE_LIMIT_EXCEEDED'
     );
   }
-  const cleanedImages = sanitizeListingImageUrls(rawImageInputs);
+  const cleanedImages = sanitizeListingImageUrls(rawImageInputs).filter(
+    (u) => !u.includes('picsum.photos')
+  );
 
   const rawVideoEntries = (Array.isArray(input.videoLinks) ? input.videoLinks : [])
     .map((v) => (typeof v === 'string' ? v.trim() : typeof v?.url === 'string' ? v.url.trim() : ''))
@@ -4396,85 +4743,160 @@ export async function createSellerDraftListing(
   const id = `LST-${suffix}`;
   const productId = `PRD-${suffix}`;
   const seed = `nairascout-item-${suffix}`;
-  const fallbackImageUrl = `https://picsum.photos/seed/${seed}/800/600`;
-  const resolvedImages = cleanedImages.length > 0 ? cleanedImages : [fallbackImageUrl];
+  const stockCount = Math.max(0, Math.round(input.stock || 0));
+  const threshold = Math.max(
+    1,
+    Math.min(1000, Math.round(input.lowStockThreshold ?? DEFAULT_LOW_STOCK_THRESHOLD))
+  );
+  const availability = computeAvailabilityStatus({
+    stock: stockCount,
+    lowStockThreshold: threshold,
+  });
+  const sellerState = seller.sellerState || ownerScout?.locationState || 'Lagos';
+  const deliveryCoverage = sanitizeDeliveryCoverage(input.deliveryCoverage, sellerState);
+  const resolvedReturn = resolveReturnPolicyText(
+    input.returnPolicyTemplate,
+    input.returnPolicyCustomNote
+  );
+  const resolvedWarranty = resolveWarrantyText(input.warrantyTemplate, input.warrantyDuration);
 
-  const [inserted] = await db
-    .insert(productListings)
-    .values({
-      id,
-      productId,
+  const specLines = [
+    ...(brand ? [`Brand: ${brand}`] : []),
+    ...(modelNumber ? [`Model: ${modelNumber}`] : []),
+    `Condition: ${condition}`,
+    ...structuredSpecs.map((s) => `${s.key}: ${s.value}`),
+  ];
+
+  const [inserted] = await db.transaction(async (tx) => {
+    await tx.insert(products).values({
+      id: productId,
+      sellerProfileId: seller.id,
+      ownerUserId: seller.ownerUserId,
       title,
+      shortDescription,
       description,
       category,
-      priceKobo: Math.round(Math.max(500, input.priceNaira) * 100),
-      deliveryFeeKobo: Math.round(Math.max(0, input.deliveryFeeNaira) * 100),
-      stock: Math.max(1, Math.round(input.stock)),
-      sellerScoutId: seller.ownerUserId,
+      subcategory,
+      brand,
+      modelNumber,
+      condition,
+      structuredSpecs,
+    });
+
+    const [createdListing] = await tx
+      .insert(productListings)
+      .values({
+        id,
+        productId,
+        title,
+        shortDescription,
+        description,
+        category,
+        subcategory,
+        brand,
+        modelNumber,
+        condition,
+        structuredSpecs,
+        priceKobo: Math.round(input.priceNaira * 100),
+        deliveryFeeKobo: Math.round(Math.max(0, input.deliveryFeeNaira) * 100),
+        stock: stockCount,
+        lowStockThreshold: threshold,
+        availabilityStatus: availability,
+        sellerScoutId: seller.ownerUserId,
+        sellerProfileId: seller.id,
+        sellerName: seller.sellerName,
+        sellerCity: sellerState,
+        sellerLga: seller.sellerLga ?? ownerScout?.locationLga ?? null,
+        status: 'DRAFT',
+        moderationStatus: 'APPROVED',
+        imageSeed: seed,
+        imageUrl: cleanedImages[0] ?? '',
+        imageUrls: cleanedImages,
+        videoLinks: validatedVideos,
+        daysRemaining: planSpec.listingDurationDays,
+        specifications: specLines.length > 0 ? specLines : ['10-day publication duration once published'],
+        deliveryCoverage,
+        returnPolicyTemplate: resolvedReturn.code,
+        returnPolicy: resolvedReturn.text,
+        warrantyTemplate: resolvedWarranty.code,
+        warrantyDuration: resolvedWarranty.duration,
+        warranty: resolvedWarranty.text,
+      })
+      .returning();
+
+    await tx.insert(inventoryLedger).values({
+      listingId: id,
       sellerProfileId: seller.id,
-      sellerName: seller.sellerName,
-      sellerCity: seller.sellerState || ownerScout?.locationState || 'Lagos',
-      sellerLga: seller.sellerLga ?? ownerScout?.locationLga ?? null,
-      status: 'DRAFT',
-      imageSeed: seed,
-      imageUrl: resolvedImages[0],
-      imageUrls: resolvedImages,
-      videoLinks: validatedVideos,
-      daysRemaining: planSpec.listingDurationDays,
-      specifications: ['Seller draft listing', '10-day publication duration once published'],
-      returnPolicy: 'Standard 7-day Nairascout return terms',
-      warranty: 'Seller fulfilment guarantee',
-    })
-    .returning();
+      actorUserId,
+      delta: stockCount,
+      previousStock: 0,
+      newStock: stockCount,
+      source: 'INITIAL',
+      reason: 'Initial draft inventory configured',
+    });
+
+    await tx.insert(listingHistory).values({
+      listingId: id,
+      productId,
+      sellerProfileId: seller.id,
+      actorUserId,
+      actorRole: 'SELLER',
+      eventType: 'CREATED',
+      beforeSnapshot: null,
+      afterSnapshot: {
+        title,
+        category,
+        priceKobo: Number(createdListing.priceKobo),
+        stock: stockCount,
+        status: 'DRAFT',
+      },
+      reason: 'Seller created listing draft',
+    });
+
+    return [createdListing];
+  });
 
   invalidateSellerDashboardCache(seller.id);
 
-  return {
-    id: inserted.id,
-    productId: inserted.productId,
-    title: inserted.title,
-    description: inserted.description,
-    category: inserted.category,
-    priceKobo: Number(inserted.priceKobo),
-    deliveryFeeKobo: Number(inserted.deliveryFeeKobo),
-    stock: inserted.stock,
-    sellerScoutId: inserted.sellerScoutId,
-    sellerProfileId: inserted.sellerProfileId,
-    sellerName: inserted.sellerName,
+  return mapListingRowToDto(inserted, {
     sellerLogoUrl: seller.logoUrl ?? null,
-    sellerCity: inserted.sellerCity,
-    sellerLga: inserted.sellerLga ?? null,
     hasActiveSellerBadge: normalizeSellerStatus(seller.sellerStatus) === 'ACTIVE',
-    isSellerVerified: normalizeVerificationStatus(ctx!.seller!.sellerVerificationStatus) === 'VERIFIED',
-    status: 'DRAFT',
-    imageSeed: inserted.imageSeed,
-    imageUrl: inserted.imageUrl,
-    imageUrls: sanitizeListingImageUrls(inserted.imageUrls),
-    videoLinks: sanitizeStoredVideoLinks(inserted.videoLinks),
-    daysRemaining: inserted.daysRemaining,
-    specifications: inserted.specifications,
-    returnPolicy: inserted.returnPolicy,
-    warranty: inserted.warranty,
-    impressions: inserted.impressions,
-    referralShares: inserted.referralShares,
-    createdAt: inserted.createdAt.toISOString(),
-    publishedAt: inserted.publishedAt ? inserted.publishedAt.toISOString() : null,
-  };
+    isSellerVerified:
+      normalizeVerificationStatus(ctx!.seller!.sellerVerificationStatus) === 'VERIFIED',
+    isStorePaused: Boolean(seller.isStorePaused),
+    storePauseReason: seller.storePauseReason ?? null,
+    storeReopenAt: seller.storeReopenAt?.toISOString() ?? null,
+    fallbackSellerLga: seller.sellerLga ?? ownerScout?.locationLga ?? null,
+  });
 }
 
-// NS-SEL-074: Edit listing details (price, stock, copy, media) WITHOUT consuming monthly publication quota
+// NS-SEL-074 & NS-PRD8-017: Edit listing details, inventory, availability, and media WITHOUT
+// consuming monthly publication quota. Material edits on PUBLISHED listings trigger re-moderation.
 export async function updateSellerListingById(
   actorUserId: string,
   listingId: string,
   patch: {
     title?: string;
+    shortDescription?: string | null;
     category?: string;
+    subcategory?: string | null;
+    brand?: string | null;
+    modelNumber?: string | null;
+    condition?: string | null;
+    structuredSpecs?: StructuredSpecEntry[];
     priceNaira?: number;
     deliveryFeeNaira?: number;
     stock?: number;
+    lowStockThreshold?: number;
+    availabilityOverride?: 'AUTO' | 'TEMPORARILY_UNAVAILABLE' | 'DISCONTINUED';
     description?: string;
     imageUrls?: string[];
     videoLinks?: Array<string | { url: string; platform?: string }>;
+    deliveryCoverage?: DeliveryCoverageConfig | null;
+    returnPolicyTemplate?: string | null;
+    returnPolicyCustomNote?: string | null;
+    warrantyTemplate?: string | null;
+    warrantyDuration?: string | null;
   }
 ): Promise<ProductListing> {
   const db = requireDb();
@@ -4507,7 +4929,74 @@ export async function updateSellerListingById(
     normalizeSubscriptionStatus(seller.subscriptionStatus)
   );
 
-  let nextImages = sanitizeListingImageUrls(existing.imageUrls);
+  const nextTitle = patch.title !== undefined ? patch.title.trim() : existing.title;
+  if (!nextTitle) {
+    throw new AuthorizationError('Product Name is required.', 400, 'TITLE_REQUIRED');
+  }
+  if (nextTitle.length > MAX_TITLE_CHARS) {
+    throw new AuthorizationError(
+      `Product Name cannot exceed ${MAX_TITLE_CHARS} characters.`,
+      400,
+      'TITLE_TOO_LONG'
+    );
+  }
+  const nextShortDesc =
+    patch.shortDescription !== undefined
+      ? patch.shortDescription?.trim() || null
+      : existing.shortDescription ?? null;
+  if (nextShortDesc && nextShortDesc.length > MAX_SHORT_DESC_CHARS) {
+    throw new AuthorizationError(
+      `Short summary cannot exceed ${MAX_SHORT_DESC_CHARS} characters.`,
+      400,
+      'SHORT_DESC_TOO_LONG'
+    );
+  }
+  const nextDesc = patch.description !== undefined ? patch.description.trim() : existing.description;
+  if (!nextDesc) {
+    throw new AuthorizationError('Description is required.', 400, 'DESCRIPTION_REQUIRED');
+  }
+  if (nextDesc.length > MAX_FULL_DESC_CHARS) {
+    throw new AuthorizationError(
+      `Full description cannot exceed ${MAX_FULL_DESC_CHARS} characters.`,
+      400,
+      'DESCRIPTION_TOO_LONG'
+    );
+  }
+  const nextBrand =
+    patch.brand !== undefined ? patch.brand?.trim() || null : existing.brand ?? null;
+  if (nextBrand && nextBrand.length > MAX_BRAND_CHARS) {
+    throw new AuthorizationError(
+      `Brand name cannot exceed ${MAX_BRAND_CHARS} characters.`,
+      400,
+      'BRAND_TOO_LONG'
+    );
+  }
+  const nextModel =
+    patch.modelNumber !== undefined
+      ? patch.modelNumber?.trim() || null
+      : existing.modelNumber ?? null;
+  if (nextModel && nextModel.length > MAX_MODEL_CHARS) {
+    throw new AuthorizationError(
+      `Model number cannot exceed ${MAX_MODEL_CHARS} characters.`,
+      400,
+      'MODEL_TOO_LONG'
+    );
+  }
+
+  let nextPriceKobo = Number(existing.priceKobo);
+  if (patch.priceNaira !== undefined) {
+    if (!Number.isFinite(patch.priceNaira) || patch.priceNaira < MIN_UNIT_PRICE_NAIRA) {
+      throw new AuthorizationError(
+        `Minimum unit selling price is ₦${MIN_UNIT_PRICE_NAIRA.toLocaleString('en-NG')}.`,
+        400,
+        'PRICE_BELOW_MINIMUM'
+      );
+    }
+    nextPriceKobo = Math.round(patch.priceNaira * 100);
+  }
+
+  const existingImages = sanitizeListingImageUrls(existing.imageUrls);
+  let nextImages = existingImages;
   if (patch.imageUrls !== undefined) {
     if (patch.imageUrls.length > MAX_LISTING_IMAGES) {
       throw new AuthorizationError(
@@ -4516,22 +5005,25 @@ export async function updateSellerListingById(
         'IMAGE_LIMIT_EXCEEDED'
       );
     }
-    const cleaned = sanitizeListingImageUrls(patch.imageUrls);
-    if (cleaned.length > 0) nextImages = cleaned;
+    const cleaned = sanitizeListingImageUrls(patch.imageUrls).filter(
+      (u) => !u.includes('picsum.photos')
+    );
+    if (existing.status === 'PUBLISHED' && cleaned.length === 0) {
+      throw new AuthorizationError(
+        'Published listings must retain at least 1 product image.',
+        400,
+        'IMAGE_REQUIRED'
+      );
+    }
+    nextImages = cleaned;
   }
 
-  let nextVideos = sanitizeStoredVideoLinks(existing.videoLinks);
+  const existingVideos = sanitizeStoredVideoLinks(existing.videoLinks);
+  let nextVideos = existingVideos;
   if (patch.videoLinks !== undefined) {
     const rawVideoEntries = patch.videoLinks
       .map((v) => (typeof v === 'string' ? v.trim() : typeof v?.url === 'string' ? v.url.trim() : ''))
       .filter(Boolean);
-    if (rawVideoEntries.length > entitlements.maxVideosPerListing) {
-      throw new AuthorizationError(
-        `Your plan allows up to ${entitlements.maxVideosPerListing} video link(s) per listing.`,
-        403,
-        'VIDEO_QUOTA_EXCEEDED'
-      );
-    }
     const parsedVideos: ListingVideoLink[] = [];
     for (const rawUrl of rawVideoEntries) {
       const parsed = parseAndNormalizeVideoLink(rawUrl);
@@ -4544,11 +5036,31 @@ export async function updateSellerListingById(
       }
       parsedVideos.push(parsed);
     }
+
+    // NS-PRD8-022 (8.22.16): Downgraded Sellers keep existing published videos until listing expiry,
+    // and can remove/reorder them, but cannot add new videos above their current plan limit.
+    const existingUrlSet = new Set(existingVideos.map((v) => v.url));
+    const keepingOnlyRetainedVideos =
+      existing.status === 'PUBLISHED' &&
+      parsedVideos.every((v) => existingUrlSet.has(v.url)) &&
+      parsedVideos.length <= existingVideos.length;
+
+    if (!keepingOnlyRetainedVideos && parsedVideos.length > entitlements.maxVideosPerListing) {
+      throw new AuthorizationError(
+        `Your current plan allows up to ${entitlements.maxVideosPerListing} video link(s) per listing.`,
+        403,
+        'VIDEO_QUOTA_EXCEEDED'
+      );
+    }
     nextVideos = parsedVideos;
   }
 
   const nextCategory = patch.category?.trim() || existing.category;
-  if (existing.status === 'PUBLISHED' && nextCategory !== existing.category && entitlements.maxCategories !== 'ALL') {
+  if (
+    existing.status === 'PUBLISHED' &&
+    nextCategory !== existing.category &&
+    entitlements.maxCategories !== 'ALL'
+  ) {
     const published = await db
       .select({ category: productListings.category })
       .from(productListings)
@@ -4568,67 +5080,249 @@ export async function updateSellerListingById(
     }
   }
 
-  const [updated] = await db
-    .update(productListings)
-    .set({
-      title: patch.title?.trim() || existing.title,
-      category: nextCategory,
-      description: patch.description?.trim() || existing.description,
-      priceKobo:
-        typeof patch.priceNaira === 'number' && Number.isFinite(patch.priceNaira)
-          ? Math.round(Math.max(500, patch.priceNaira) * 100)
-          : existing.priceKobo,
-      deliveryFeeKobo:
-        typeof patch.deliveryFeeNaira === 'number' && Number.isFinite(patch.deliveryFeeNaira)
-          ? Math.round(Math.max(0, patch.deliveryFeeNaira) * 100)
-          : existing.deliveryFeeKobo,
-      stock:
-        typeof patch.stock === 'number' && Number.isFinite(patch.stock)
-          ? Math.max(0, Math.round(patch.stock))
-          : existing.stock,
-      imageUrl: nextImages[0] || existing.imageUrl,
-      imageUrls: nextImages,
-      videoLinks: nextVideos,
-    })
-    .where(eq(productListings.id, existing.id))
-    .returning();
+  const nextSubcategory =
+    patch.subcategory !== undefined
+      ? patch.subcategory?.trim() || null
+      : existing.subcategory ?? null;
+  const nextCondition =
+    patch.condition !== undefined
+      ? normalizeProductCondition(patch.condition)
+      : normalizeProductCondition(existing.condition);
+  const nextSpecs =
+    patch.structuredSpecs !== undefined
+      ? sanitizeStructuredSpecs(patch.structuredSpecs)
+      : sanitizeStructuredSpecs(existing.structuredSpecs);
+  const nextStock =
+    typeof patch.stock === 'number' && Number.isFinite(patch.stock)
+      ? Math.max(0, Math.round(patch.stock))
+      : existing.stock;
+  const nextThreshold =
+    typeof patch.lowStockThreshold === 'number' && Number.isFinite(patch.lowStockThreshold)
+      ? Math.max(1, Math.min(1000, Math.round(patch.lowStockThreshold)))
+      : existing.lowStockThreshold ?? DEFAULT_LOW_STOCK_THRESHOLD;
+  const nextAvailability = computeAvailabilityStatus({
+    stock: nextStock,
+    lowStockThreshold: nextThreshold,
+    currentAvailability: existing.availabilityStatus,
+    manualOverride: patch.availabilityOverride ?? null,
+  });
+
+  const nextDeliveryCoverage =
+    patch.deliveryCoverage !== undefined
+      ? sanitizeDeliveryCoverage(patch.deliveryCoverage, existing.sellerCity)
+      : sanitizeDeliveryCoverage(existing.deliveryCoverage, existing.sellerCity);
+
+  const nextReturn =
+    patch.returnPolicyTemplate !== undefined || patch.returnPolicyCustomNote !== undefined
+      ? resolveReturnPolicyText(
+          patch.returnPolicyTemplate ?? existing.returnPolicyTemplate,
+          patch.returnPolicyCustomNote
+        )
+      : {
+          code: existing.returnPolicyTemplate || 'STANDARD_7_DAY',
+          text: existing.returnPolicy,
+        };
+
+  const nextWarranty =
+    patch.warrantyTemplate !== undefined || patch.warrantyDuration !== undefined
+      ? resolveWarrantyText(
+          patch.warrantyTemplate ?? existing.warrantyTemplate,
+          patch.warrantyDuration !== undefined ? patch.warrantyDuration : existing.warrantyDuration
+        )
+      : {
+          code: existing.warrantyTemplate || 'SELLER_WARRANTY',
+          duration: existing.warrantyDuration ?? null,
+          text: existing.warranty,
+        };
+
+  const specLines = [
+    ...(nextBrand ? [`Brand: ${nextBrand}`] : []),
+    ...(nextModel ? [`Model: ${nextModel}`] : []),
+    `Condition: ${nextCondition}`,
+    ...nextSpecs.map((s) => `${s.key}: ${s.value}`),
+  ];
+
+  // NS-PRD8-016 & NS-PRD8-017: Automated content screen + material edit detection on PUBLISHED listings
+  const screening = runAutomatedListingScreening({
+    title: nextTitle,
+    shortDescription: nextShortDesc,
+    description: nextDesc,
+    brand: nextBrand,
+    structuredSpecs: nextSpecs,
+  });
+
+  const materialCheck =
+    existing.status === 'PUBLISHED'
+      ? detectMaterialListingEdit(
+          {
+            title: existing.title,
+            category: existing.category,
+            condition: normalizeProductCondition(existing.condition),
+            brand: existing.brand ?? null,
+            modelNumber: existing.modelNumber ?? null,
+            shortDescription: existing.shortDescription ?? null,
+            description: existing.description,
+            imageUrls: existingImages,
+            videoLinks: existingVideos,
+            returnPolicyTemplate: existing.returnPolicyTemplate || 'STANDARD_7_DAY',
+            warrantyTemplate: existing.warrantyTemplate || 'SELLER_WARRANTY',
+            structuredSpecs: sanitizeStructuredSpecs(existing.structuredSpecs),
+          },
+          {
+            title: nextTitle,
+            category: nextCategory,
+            condition: nextCondition,
+            brand: nextBrand,
+            modelNumber: nextModel,
+            shortDescription: nextShortDesc,
+            description: nextDesc,
+            imageUrls: nextImages,
+            videoLinks: nextVideos,
+            returnPolicyTemplate: nextReturn.code,
+            warrantyTemplate: nextWarranty.code,
+            structuredSpecs: nextSpecs,
+          }
+        )
+      : { isMaterial: false, reasons: [] };
+
+  let nextModerationStatus = (existing.moderationStatus || 'APPROVED') as ListingModerationStatus;
+  let nextModerationNotes = existing.moderationNotes ?? null;
+
+  if (!screening.passed) {
+    nextModerationStatus = 'PENDING_REVIEW';
+    nextModerationNotes = `Automated moderation flag: ${screening.flags.join('; ')}`;
+  } else if (existing.moderationStatus === 'CHANGES_REQUIRED') {
+    nextModerationStatus = 'PENDING_REVIEW';
+    nextModerationNotes = 'Seller submitted requested edits for moderation review.';
+  } else if (materialCheck.isMaterial) {
+    nextModerationStatus = 'PENDING_REVIEW';
+    nextModerationNotes = `Material edit pending moderation review: ${materialCheck.reasons.join(', ')}`;
+  }
+
+  const now = new Date();
+  const [updated] = await db.transaction(async (tx) => {
+    const [saved] = await tx
+      .update(productListings)
+      .set({
+        title: nextTitle,
+        shortDescription: nextShortDesc,
+        category: nextCategory,
+        subcategory: nextSubcategory,
+        brand: nextBrand,
+        modelNumber: nextModel,
+        condition: nextCondition,
+        structuredSpecs: nextSpecs,
+        specifications: specLines.length > 0 ? specLines : existing.specifications,
+        description: nextDesc,
+        priceKobo: nextPriceKobo,
+        deliveryFeeKobo:
+          typeof patch.deliveryFeeNaira === 'number' && Number.isFinite(patch.deliveryFeeNaira)
+            ? Math.round(Math.max(0, patch.deliveryFeeNaira) * 100)
+            : existing.deliveryFeeKobo,
+        stock: nextStock,
+        lowStockThreshold: nextThreshold,
+        availabilityStatus: nextAvailability,
+        imageUrl: nextImages[0] ?? '',
+        imageUrls: nextImages,
+        videoLinks: nextVideos,
+        deliveryCoverage: nextDeliveryCoverage,
+        returnPolicyTemplate: nextReturn.code,
+        returnPolicy: nextReturn.text,
+        warrantyTemplate: nextWarranty.code,
+        warrantyDuration: nextWarranty.duration,
+        warranty: nextWarranty.text,
+        moderationStatus: nextModerationStatus,
+        moderationNotes: nextModerationNotes,
+        updatedAt: now,
+      })
+      .where(eq(productListings.id, existing.id))
+      .returning();
+
+    await tx
+      .update(products)
+      .set({
+        title: nextTitle,
+        shortDescription: nextShortDesc,
+        description: nextDesc,
+        category: nextCategory,
+        subcategory: nextSubcategory,
+        brand: nextBrand,
+        modelNumber: nextModel,
+        condition: nextCondition,
+        structuredSpecs: nextSpecs,
+        updatedAt: now,
+      })
+      .where(eq(products.id, existing.productId));
+
+    if (nextStock !== existing.stock) {
+      await tx.insert(inventoryLedger).values({
+        listingId: existing.id,
+        sellerProfileId: existing.sellerProfileId,
+        actorUserId,
+        delta: nextStock - existing.stock,
+        previousStock: existing.stock,
+        newStock: nextStock,
+        source: 'SELLER_EDIT',
+        reason: 'Seller updated listing inventory count',
+      });
+    }
+
+    const eventType =
+      patch.availabilityOverride && nextAvailability !== existing.availabilityStatus
+        ? 'AVAILABILITY_CHANGED'
+        : nextStock !== existing.stock && nextTitle === existing.title && nextDesc === existing.description
+          ? 'STOCK_ADJUSTED'
+          : 'EDITED';
+
+    await tx.insert(listingHistory).values({
+      listingId: existing.id,
+      productId: existing.productId,
+      sellerProfileId: existing.sellerProfileId,
+      actorUserId,
+      actorRole: 'SELLER',
+      eventType,
+      beforeSnapshot: {
+        title: existing.title,
+        category: existing.category,
+        priceKobo: Number(existing.priceKobo),
+        stock: existing.stock,
+        availabilityStatus: existing.availabilityStatus,
+        moderationStatus: existing.moderationStatus,
+      },
+      afterSnapshot: {
+        title: saved.title,
+        category: saved.category,
+        priceKobo: Number(saved.priceKobo),
+        stock: saved.stock,
+        availabilityStatus: saved.availabilityStatus,
+        moderationStatus: saved.moderationStatus,
+      },
+      reason:
+        materialCheck.isMaterial
+          ? `Material edit (${materialCheck.reasons.join(', ')})`
+          : !screening.passed
+            ? `Flagged edit (${screening.flags.join('; ')})`
+            : 'Seller updated listing details',
+    });
+
+    return [saved];
+  });
 
   invalidateSellerDashboardCache(existing.sellerProfileId);
 
-  return {
-    id: updated.id,
-    productId: updated.productId,
-    title: updated.title,
-    description: updated.description,
-    category: updated.category,
-    priceKobo: Number(updated.priceKobo),
-    deliveryFeeKobo: Number(updated.deliveryFeeKobo),
-    stock: updated.stock,
-    sellerScoutId: updated.sellerScoutId,
-    sellerProfileId: updated.sellerProfileId,
-    sellerName: updated.sellerName,
+  return mapListingRowToDto(updated, {
     sellerLogoUrl: seller.logoUrl ?? null,
-    sellerCity: updated.sellerCity,
-    sellerLga: updated.sellerLga ?? null,
     hasActiveSellerBadge: normalizeSellerStatus(seller.sellerStatus) === 'ACTIVE',
-    isSellerVerified: normalizeVerificationStatus(ctx!.seller!.sellerVerificationStatus) === 'VERIFIED',
-    status: updated.status as ProductListing['status'],
-    imageSeed: updated.imageSeed,
-    imageUrl: updated.imageUrl,
-    imageUrls: sanitizeListingImageUrls(updated.imageUrls),
-    videoLinks: sanitizeStoredVideoLinks(updated.videoLinks),
-    daysRemaining: updated.daysRemaining,
-    specifications: updated.specifications,
-    returnPolicy: updated.returnPolicy,
-    warranty: updated.warranty,
-    impressions: updated.impressions,
-    referralShares: updated.referralShares,
-    createdAt: updated.createdAt.toISOString(),
-    publishedAt: updated.publishedAt ? updated.publishedAt.toISOString() : null,
-  };
+    isSellerVerified:
+      normalizeVerificationStatus(ctx!.seller!.sellerVerificationStatus) === 'VERIFIED',
+    isStorePaused: Boolean(seller.isStorePaused),
+    storePauseReason: seller.storePauseReason ?? null,
+    storeReopenAt: seller.storeReopenAt?.toISOString() ?? null,
+    fallbackSellerLga: seller.sellerLga ?? null,
+  });
 }
 
-// NS-SEL-003, NS-SEL-071 & NS-VER-002: Publish/Republish/Reactivate Seller listing (Africa/Lagos monthly quota)
+// NS-SEL-003, NS-SEL-071, NS-VER-002 & NS-PRD8-003/013/016: Publish/Republish/Reactivate Seller listing
 export async function publishSellerListingById(
   actorUserId: string,
   listingId: string
@@ -4697,39 +5391,82 @@ export async function publishSellerListingById(
     const distinctCats = new Set(activePublished.map((p) => p.category));
 
     if (listing.status === 'PUBLISHED') {
-      const cleanedImages = sanitizeListingImageUrls(listing.imageUrls);
-      const resolvedImages = cleanedImages.length > 0 ? cleanedImages : listing.imageUrl ? [listing.imageUrl] : [];
-      return {
-        id: listing.id,
-        productId: listing.productId,
-        title: listing.title,
-        description: listing.description,
-        category: listing.category,
-        priceKobo: Number(listing.priceKobo),
-        deliveryFeeKobo: Number(listing.deliveryFeeKobo),
-        stock: listing.stock,
-        sellerScoutId: listing.sellerScoutId,
-        sellerProfileId: listing.sellerProfileId,
-        sellerName: listing.sellerName,
+      return mapListingRowToDto(listing, {
         sellerLogoUrl: sellerRow?.logoUrl ?? null,
-        sellerCity: listing.sellerCity,
-        sellerLga: listing.sellerLga ?? null,
         hasActiveSellerBadge: true,
         isSellerVerified: true,
-        status: 'PUBLISHED',
-        imageSeed: listing.imageSeed,
-        imageUrl: resolvedImages[0] || listing.imageUrl,
-        imageUrls: resolvedImages,
-        videoLinks: sanitizeStoredVideoLinks(listing.videoLinks),
-        daysRemaining: listing.daysRemaining,
-        specifications: listing.specifications,
-        returnPolicy: listing.returnPolicy,
-        warranty: listing.warranty,
-        impressions: listing.impressions,
-        referralShares: listing.referralShares,
-        createdAt: listing.createdAt.toISOString(),
-        publishedAt: listing.publishedAt?.toISOString() ?? null,
-      };
+        isStorePaused: Boolean(sellerRow?.isStorePaused),
+        storePauseReason: sellerRow?.storePauseReason ?? null,
+        storeReopenAt: sellerRow?.storeReopenAt?.toISOString() ?? null,
+        fallbackSellerLga: sellerRow?.sellerLga ?? null,
+      });
+    }
+
+    // NS-PRD8-003: Require at least 1 real uploaded product image before publishing
+    const realImages = sanitizeListingImageUrls(listing.imageUrls).filter(
+      (u) => !u.includes('picsum.photos')
+    );
+    if (realImages.length === 0) {
+      throw new AuthorizationError(
+        'Upload at least 1 product image (min 600×600px, JPG/PNG/WebP) before publishing.',
+        400,
+        'IMAGE_REQUIRED'
+      );
+    }
+
+    if (Number(listing.priceKobo) < MIN_UNIT_PRICE_KOBO) {
+      throw new AuthorizationError(
+        `Unit selling price must be at least ₦${MIN_UNIT_PRICE_NAIRA.toLocaleString('en-NG')} before publishing.`,
+        400,
+        'PRICE_BELOW_MINIMUM'
+      );
+    }
+
+    if (listing.stock < 1) {
+      throw new AuthorizationError(
+        'At least 1 unit of stock is required to publish a listing.',
+        400,
+        'STOCK_REQUIRED'
+      );
+    }
+
+    if (listing.moderationStatus === 'REJECTED') {
+      throw new AuthorizationError(
+        listing.moderationNotes || 'This listing was rejected by moderation and cannot be published.',
+        403,
+        'LISTING_REJECTED'
+      );
+    }
+
+    // Validate category exists/active & required category specification schema
+    const catRows = await tx
+      .select()
+      .from(listingCategories)
+      .where(eq(listingCategories.name, listing.category))
+      .limit(1);
+    const catMeta = catRows[0];
+    if (catMeta && !catMeta.isActive) {
+      throw new AuthorizationError(
+        `Category "${listing.category}" has been deactivated. Select an active category before publishing.`,
+        400,
+        'CATEGORY_INACTIVE'
+      );
+    }
+    const specSchema = (catMeta?.specSchema as CategorySpecSchema | undefined) ?? {
+      fields: [],
+      requiredDisclosures: [],
+    };
+    const specsByKey = new Map(
+      sanitizeStructuredSpecs(listing.structuredSpecs).map((s) => [s.key.toLowerCase(), s.value])
+    );
+    for (const reqField of specSchema.fields ?? []) {
+      if (reqField.required && !specsByKey.get(reqField.key.toLowerCase())) {
+        throw new AuthorizationError(
+          `Category "${listing.category}" requires specification "${reqField.label}".`,
+          400,
+          'REQUIRED_SPEC_MISSING'
+        );
+      }
     }
 
     assertCanPublishListing(ctx, {
@@ -4739,17 +5476,99 @@ export async function publishSellerListingById(
       isNewCategory: !distinctCats.has(listing.category),
     });
 
+    // NS-PRD8-022 (8.22.16): Republishing after a downgrade must satisfy current plan's video limit
+    const currentEntitlements = getEffectivePlanEntitlements(
+      ctx!.seller!.subscriptionPlan,
+      ctx!.seller!.subscriptionStatus
+    );
+    const attachedVideos = sanitizeStoredVideoLinks(listing.videoLinks);
+    if (attachedVideos.length > currentEntitlements.maxVideosPerListing) {
+      throw new AuthorizationError(
+        `Your current plan allows up to ${currentEntitlements.maxVideosPerListing} video(s) per listing. Remove excess videos before republishing.`,
+        403,
+        'VIDEO_QUOTA_EXCEEDED'
+      );
+    }
+
+    // Automated moderation screening prior to publish
+    const screening = runAutomatedListingScreening({
+      title: listing.title,
+      shortDescription: listing.shortDescription,
+      description: listing.description,
+      brand: listing.brand,
+      structuredSpecs: sanitizeStructuredSpecs(listing.structuredSpecs),
+    });
+
+    if (!screening.passed || listing.moderationStatus === 'CHANGES_REQUIRED') {
+      const reviewNote = !screening.passed
+        ? `Automated moderation review required: ${screening.flags.join('; ')}`
+        : 'Listing submitted for moderation review before publication.';
+      const [queued] = await tx
+        .update(productListings)
+        .set({
+          moderationStatus: 'PENDING_REVIEW',
+          moderationNotes: reviewNote,
+          updatedAt: new Date(),
+        })
+        .where(eq(productListings.id, listing.id))
+        .returning();
+
+      await tx.insert(listingHistory).values({
+        listingId: listing.id,
+        productId: listing.productId,
+        sellerProfileId: listing.sellerProfileId,
+        actorUserId,
+        actorRole: 'SELLER',
+        eventType: 'MODERATED',
+        beforeSnapshot: { moderationStatus: listing.moderationStatus },
+        afterSnapshot: { moderationStatus: 'PENDING_REVIEW' },
+        reason: reviewNote,
+      });
+
+      await tx.insert(notifications).values({
+        userId: listing.sellerScoutId,
+        category: 'SELLER',
+        title: 'Listing Submitted for Moderation Review',
+        body: `"${listing.title}" was queued for Trust & Safety review (${reviewNote}). No monthly publication allowance was consumed.`,
+        actionUrl: '/seller/listings',
+        isRead: false,
+      });
+
+      invalidateSellerDashboardCache(listing.sellerProfileId);
+      return mapListingRowToDto(queued, {
+        sellerLogoUrl: sellerRow?.logoUrl ?? null,
+        hasActiveSellerBadge: true,
+        isSellerVerified: true,
+        isStorePaused: Boolean(sellerRow?.isStorePaused),
+        storePauseReason: sellerRow?.storePauseReason ?? null,
+        storeReopenAt: sellerRow?.storeReopenAt?.toISOString() ?? null,
+        fallbackSellerLga: sellerRow?.sellerLga ?? null,
+      });
+    }
+
     const now = new Date();
     const isRepublish = Boolean(listing.publishedAt);
     const planAtPublish = ctx!.seller!.subscriptionPlan;
     const planDuration = SELLER_PLANS[planEnumToId(planAtPublish)].listingDurationDays;
+    const expiresAt = computeListingExpiryDate(now, planDuration);
+    const nextAvailability = computeAvailabilityStatus({
+      stock: listing.stock,
+      lowStockThreshold: listing.lowStockThreshold ?? DEFAULT_LOW_STOCK_THRESHOLD,
+      currentAvailability: listing.availabilityStatus,
+    });
 
     const [updated] = await tx
       .update(productListings)
       .set({
         status: 'PUBLISHED',
+        moderationStatus: 'APPROVED',
         publishedAt: now,
+        expiresAt,
+        expiryReminderSentAt: null,
+        expiryNotifiedAt: null,
         daysRemaining: planDuration,
+        availabilityStatus: nextAvailability,
+        updatedAt: now,
       })
       .where(eq(productListings.id, listing.id))
       .returning();
@@ -4761,6 +5580,23 @@ export async function publishSellerListingById(
       billingMonth: lagosMonth,
       eventType: isRepublish ? 'REPUBLISH' : 'FIRST_PUBLISH',
       planAtPublish,
+      expiresAt,
+    });
+
+    await tx.insert(listingHistory).values({
+      listingId: listing.id,
+      productId: listing.productId,
+      sellerProfileId: listing.sellerProfileId,
+      actorUserId,
+      actorRole: 'SELLER',
+      eventType: isRepublish ? 'REPUBLISHED' : 'PUBLISHED',
+      beforeSnapshot: { status: listing.status },
+      afterSnapshot: {
+        status: 'PUBLISHED',
+        expiresAt: expiresAt.toISOString(),
+        planAtPublish,
+      },
+      reason: isRepublish ? 'Seller republished listing' : 'Seller published listing',
     });
 
     await tx.insert(auditLogs).values({
@@ -4775,45 +5611,21 @@ export async function publishSellerListingById(
         status: 'PUBLISHED',
         billingMonth: lagosMonth,
         planAtPublish,
+        expiresAt: expiresAt.toISOString(),
       },
     });
 
-    const cleanedImages = sanitizeListingImageUrls(updated.imageUrls);
-    const resolvedImages = cleanedImages.length > 0 ? cleanedImages : updated.imageUrl ? [updated.imageUrl] : [];
-
     invalidateSellerDashboardCache(updated.sellerProfileId);
 
-    return {
-      id: updated.id,
-      productId: updated.productId,
-      title: updated.title,
-      description: updated.description,
-      category: updated.category,
-      priceKobo: Number(updated.priceKobo),
-      deliveryFeeKobo: Number(updated.deliveryFeeKobo),
-      stock: updated.stock,
-      sellerScoutId: updated.sellerScoutId,
-      sellerProfileId: updated.sellerProfileId,
-      sellerName: updated.sellerName,
+    return mapListingRowToDto(updated, {
       sellerLogoUrl: sellerRow?.logoUrl ?? null,
-      sellerCity: updated.sellerCity,
-      sellerLga: updated.sellerLga ?? null,
       hasActiveSellerBadge: true,
       isSellerVerified: true,
-      status: 'PUBLISHED',
-      imageSeed: updated.imageSeed,
-      imageUrl: resolvedImages[0] || updated.imageUrl,
-      imageUrls: resolvedImages,
-      videoLinks: sanitizeStoredVideoLinks(updated.videoLinks),
-      daysRemaining: updated.daysRemaining,
-      specifications: updated.specifications,
-      returnPolicy: updated.returnPolicy,
-      warranty: updated.warranty,
-      impressions: updated.impressions,
-      referralShares: updated.referralShares,
-      createdAt: updated.createdAt.toISOString(),
-      publishedAt: updated.publishedAt ? updated.publishedAt.toISOString() : now.toISOString(),
-    };
+      isStorePaused: Boolean(sellerRow?.isStorePaused),
+      storePauseReason: sellerRow?.storePauseReason ?? null,
+      storeReopenAt: sellerRow?.storeReopenAt?.toISOString() ?? null,
+      fallbackSellerLga: sellerRow?.sellerLga ?? null,
+    });
   });
 }
 
@@ -4848,62 +5660,251 @@ export async function withdrawSellerListingById(
     );
   }
 
-  const [updated] = await db
-    .update(productListings)
-    .set({ status: 'WITHDRAWN', daysRemaining: 0 })
-    .where(eq(productListings.id, existing.id))
-    .returning();
+  const now = new Date();
+  const [updated] = await db.transaction(async (tx) => {
+    const [saved] = await tx
+      .update(productListings)
+      .set({ status: 'WITHDRAWN', daysRemaining: 0, withdrawnAt: now, updatedAt: now })
+      .where(eq(productListings.id, existing.id))
+      .returning();
 
-  await db.insert(auditLogs).values({
-    actorId: actorUserId,
-    affectedUserId: existing.sellerScoutId,
-    action: 'LISTING_WITHDRAWN',
-    entityType: 'product_listings',
-    entityId: null,
-    previousValue: { status: 'PUBLISHED' },
-    newValue: { listingId: existing.id, status: 'WITHDRAWN', publicationSlotRestored: false },
+    await tx.insert(listingHistory).values({
+      listingId: existing.id,
+      productId: existing.productId,
+      sellerProfileId: existing.sellerProfileId,
+      actorUserId,
+      actorRole: 'SELLER',
+      eventType: 'WITHDRAWN',
+      beforeSnapshot: { status: 'PUBLISHED' },
+      afterSnapshot: { status: 'WITHDRAWN' },
+      reason: 'Seller withdrew listing before 10-day expiration',
+    });
+
+    await tx.insert(auditLogs).values({
+      actorId: actorUserId,
+      affectedUserId: existing.sellerScoutId,
+      action: 'LISTING_WITHDRAWN',
+      entityType: 'product_listings',
+      entityId: null,
+      previousValue: { status: 'PUBLISHED' },
+      newValue: { listingId: existing.id, status: 'WITHDRAWN', publicationSlotRestored: false },
+    });
+
+    return [saved];
   });
 
   const [sellerRow] = await db
-    .select({ logoUrl: sellerProfiles.logoUrl, sellerStatus: sellerProfiles.sellerStatus })
+    .select({
+      logoUrl: sellerProfiles.logoUrl,
+      sellerStatus: sellerProfiles.sellerStatus,
+      sellerLga: sellerProfiles.sellerLga,
+      isStorePaused: sellerProfiles.isStorePaused,
+      storePauseReason: sellerProfiles.storePauseReason,
+      storeReopenAt: sellerProfiles.storeReopenAt,
+    })
     .from(sellerProfiles)
     .where(eq(sellerProfiles.id, existing.sellerProfileId))
     .limit(1);
 
-  const cleanedImages = sanitizeListingImageUrls(updated.imageUrls);
-  const resolvedImages = cleanedImages.length > 0 ? cleanedImages : updated.imageUrl ? [updated.imageUrl] : [];
   invalidateSellerDashboardCache(existing.sellerProfileId);
 
-  return {
-    id: updated.id,
-    productId: updated.productId,
-    title: updated.title,
-    description: updated.description,
-    category: updated.category,
-    priceKobo: Number(updated.priceKobo),
-    deliveryFeeKobo: Number(updated.deliveryFeeKobo),
-    stock: updated.stock,
-    sellerScoutId: updated.sellerScoutId,
-    sellerProfileId: updated.sellerProfileId,
-    sellerName: updated.sellerName,
+  return mapListingRowToDto(updated, {
     sellerLogoUrl: sellerRow?.logoUrl ?? null,
-    sellerCity: updated.sellerCity,
-    sellerLga: updated.sellerLga ?? null,
     hasActiveSellerBadge: normalizeSellerStatus(sellerRow?.sellerStatus) === 'ACTIVE',
-    isSellerVerified: normalizeVerificationStatus(ctx!.seller!.sellerVerificationStatus) === 'VERIFIED',
-    status: 'WITHDRAWN',
-    imageSeed: updated.imageSeed,
-    imageUrl: resolvedImages[0] || updated.imageUrl,
-    imageUrls: resolvedImages,
-    videoLinks: sanitizeStoredVideoLinks(updated.videoLinks),
-    daysRemaining: updated.daysRemaining,
-    specifications: updated.specifications,
-    returnPolicy: updated.returnPolicy,
-    warranty: updated.warranty,
-    impressions: updated.impressions,
-    referralShares: updated.referralShares,
-    createdAt: updated.createdAt.toISOString(),
-    publishedAt: updated.publishedAt ? updated.publishedAt.toISOString() : null,
+    isSellerVerified:
+      normalizeVerificationStatus(ctx!.seller!.sellerVerificationStatus) === 'VERIFIED',
+    isStorePaused: Boolean(sellerRow?.isStorePaused),
+    storePauseReason: sellerRow?.storePauseReason ?? null,
+    storeReopenAt: sellerRow?.storeReopenAt?.toISOString() ?? null,
+    fallbackSellerLga: sellerRow?.sellerLga ?? null,
+  });
+}
+
+// NS-PRD8-012 (8.12.4): Safe Delete Draft option exclusively for DRAFT listings with zero orders or referrals
+export async function deleteSellerDraftListingById(
+  actorUserId: string,
+  listingId: string
+): Promise<{ deletedId: string }> {
+  const db = requireDb();
+  await ensureTablesReady(db);
+
+  const ctx = await loadDbAuthContext(actorUserId);
+  assertCanManageSellerDrafts(ctx);
+
+  const rows = await db
+    .select()
+    .from(productListings)
+    .where(eq(productListings.id, listingId))
+    .limit(1);
+  const existing = rows[0];
+  if (!existing) {
+    throw new AuthorizationError('Listing not found.', 404, 'LISTING_NOT_FOUND');
+  }
+  if (existing.sellerProfileId !== ctx!.seller!.sellerProfileId) {
+    throw new AuthorizationError('You do not own this listing.', 403, 'FORBIDDEN');
+  }
+  if (existing.status !== 'DRAFT') {
+    throw new AuthorizationError(
+      'Only DRAFT listings can be deleted. Published or historical listings are permanently retained.',
+      409,
+      'ONLY_DRAFTS_DELETABLE'
+    );
+  }
+
+  return db.transaction(async (tx) => {
+    const [orderRef] = await tx
+      .select({ id: marketplaceOrders.id })
+      .from(marketplaceOrders)
+      .where(eq(marketplaceOrders.productListingId, existing.id))
+      .limit(1);
+    if (orderRef) {
+      throw new AuthorizationError(
+        'This draft has linked orders and cannot be deleted.',
+        409,
+        'LISTING_HAS_ORDERS'
+      );
+    }
+
+    const [referralRef] = await tx
+      .select({ id: productReferralEvents.id })
+      .from(productReferralEvents)
+      .where(eq(productReferralEvents.productListingId, existing.id))
+      .limit(1);
+    if (referralRef) {
+      throw new AuthorizationError(
+        'This draft has referral events and cannot be deleted.',
+        409,
+        'LISTING_HAS_REFERRALS'
+      );
+    }
+
+    await tx.delete(productListings).where(eq(productListings.id, existing.id));
+
+    const [otherRefs] = await tx
+      .select({ id: productListings.id })
+      .from(productListings)
+      .where(eq(productListings.productId, existing.productId))
+      .limit(1);
+    if (!otherRefs) {
+      await tx.delete(products).where(eq(products.id, existing.productId));
+    }
+
+    await tx.insert(listingHistory).values({
+      listingId: existing.id,
+      productId: existing.productId,
+      sellerProfileId: existing.sellerProfileId,
+      actorUserId,
+      actorRole: 'SELLER',
+      eventType: 'DRAFT_DELETED',
+      beforeSnapshot: {
+        title: existing.title,
+        category: existing.category,
+        priceKobo: Number(existing.priceKobo),
+        stock: existing.stock,
+        status: existing.status,
+      },
+      afterSnapshot: null,
+      reason: 'Seller deleted unused DRAFT listing',
+    });
+
+    await tx.insert(auditLogs).values({
+      actorId: actorUserId,
+      affectedUserId: existing.sellerScoutId,
+      action: 'LISTING_DRAFT_DELETED',
+      entityType: 'product_listings',
+      entityId: null,
+      previousValue: { listingId: existing.id, title: existing.title, status: 'DRAFT' },
+      newValue: null,
+      reason: 'Unused Seller draft deleted',
+    });
+
+    invalidateSellerDashboardCache(existing.sellerProfileId);
+    return { deletedId: existing.id };
+  });
+}
+
+// NS-PRD8-018: Read append-only Listing History & Inventory Ledger for Seller owner or Platform Admin
+export async function getSellerListingHistory(
+  actorUserId: string,
+  listingId: string
+): Promise<{
+  history: ListingHistoryEntryDTO[];
+  inventory: InventoryLedgerEntryDTO[];
+}> {
+  const db = requireDb();
+  await ensureTablesReady(db);
+
+  const ctx = await loadDbAuthContext(actorUserId);
+  if (!ctx) {
+    throw new AuthorizationError('Authentication required.', 401, 'UNAUTHENTICATED');
+  }
+
+  const [listing] = await db
+    .select()
+    .from(productListings)
+    .where(eq(productListings.id, listingId))
+    .limit(1);
+
+  const isAdmin = Boolean(ctx.adminRole && ALL_PLATFORM_ADMIN_ROLES.includes(ctx.adminRole));
+  const isOwner = Boolean(
+    ctx.seller && listing && listing.sellerProfileId === ctx.seller.sellerProfileId
+  );
+
+  if (!isAdmin && !isOwner) {
+    const [histOwner] = await db
+      .select({ sellerProfileId: listingHistory.sellerProfileId })
+      .from(listingHistory)
+      .where(eq(listingHistory.listingId, listingId))
+      .limit(1);
+    if (!histOwner || histOwner.sellerProfileId !== ctx.seller?.sellerProfileId) {
+      throw new AuthorizationError('Forbidden to inspect this listing history.', 403, 'FORBIDDEN');
+    }
+  }
+
+  const [histRows, invRows, allScouts] = await Promise.all([
+    db
+      .select()
+      .from(listingHistory)
+      .where(eq(listingHistory.listingId, listingId))
+      .orderBy(desc(listingHistory.createdAt))
+      .limit(100),
+    db
+      .select()
+      .from(inventoryLedger)
+      .where(eq(inventoryLedger.listingId, listingId))
+      .orderBy(desc(inventoryLedger.createdAt))
+      .limit(100),
+    db.select({ userId: scoutProfiles.userId, username: scoutProfiles.username }).from(scoutProfiles),
+  ]);
+
+  const handleMap = new Map(allScouts.map((s) => [s.userId, s.username]));
+
+  return {
+    history: histRows.map((h) => ({
+      id: h.id,
+      listingId: h.listingId,
+      productId: h.productId,
+      actorUserId: h.actorUserId ?? null,
+      actorHandle: h.actorUserId ? handleMap.get(h.actorUserId) || 'user' : 'system',
+      actorRole: h.actorRole,
+      eventType: h.eventType,
+      beforeSnapshot: h.beforeSnapshot ?? null,
+      afterSnapshot: h.afterSnapshot ?? null,
+      reason: h.reason ?? null,
+      createdAt: h.createdAt.toISOString(),
+    })),
+    inventory: invRows.map((inv) => ({
+      id: inv.id,
+      listingId: inv.listingId,
+      actorHandle: inv.actorUserId ? handleMap.get(inv.actorUserId) || 'user' : 'system',
+      delta: inv.delta,
+      previousStock: inv.previousStock,
+      newStock: inv.newStock,
+      source: inv.source,
+      orderId: inv.orderId ?? null,
+      reason: inv.reason ?? null,
+      createdAt: inv.createdAt.toISOString(),
+    })),
   };
 }
 
@@ -6754,6 +7755,10 @@ export async function getAdminConsoleSnapshot(actorUserId: string) {
   const allAbuse = await db.select().from(abuseReports).orderBy(desc(abuseReports.createdAt));
   const allAudit = await db.select().from(auditLogs).orderBy(desc(auditLogs.createdAt));
   const allLedger = await db.select().from(commissionLedgerEntries);
+  const allListingsRows = await db
+    .select()
+    .from(productListings)
+    .orderBy(desc(productListings.updatedAt), desc(productListings.createdAt));
 
   let allRestrictions: Array<typeof capabilityRestrictions.$inferSelect> = [];
   let allMakerChecker: Array<typeof makerCheckerRequests.$inferSelect> = [];
@@ -6970,6 +7975,237 @@ export async function getAdminConsoleSnapshot(actorUserId: string) {
             createdAt: r.createdAt.toISOString(),
           }))
         : [],
+    listings: allListingsRows.map((l): AdminManagedListingRow => ({
+      id: l.id,
+      productId: l.productId,
+      title: l.title,
+      shortDescription: l.shortDescription ?? null,
+      category: l.category,
+      subcategory: l.subcategory ?? null,
+      brand: l.brand ?? null,
+      modelNumber: l.modelNumber ?? null,
+      condition: l.condition || 'NEW',
+      priceKobo: Number(l.priceKobo),
+      deliveryFeeKobo: Number(l.deliveryFeeKobo),
+      stock: l.stock,
+      availabilityStatus: (l.availabilityStatus || 'IN_STOCK') as ListingAvailabilityStatus,
+      status: l.status as ProductListing['status'],
+      moderationStatus: (l.moderationStatus || 'APPROVED') as ListingModerationStatus,
+      moderationNotes: l.moderationNotes ?? null,
+      moderatedBy: l.moderatedBy ?? null,
+      moderatedAt: l.moderatedAt?.toISOString() ?? null,
+      sellerProfileId: l.sellerProfileId,
+      sellerScoutId: l.sellerScoutId,
+      sellerName: l.sellerName,
+      sellerHandle: scoutMap.get(l.sellerScoutId)?.username || 'seller',
+      sellerCity: l.sellerCity,
+      imageUrl: l.imageUrl,
+      daysRemaining: computeLiveDaysRemaining(l.expiresAt, l.status),
+      expiresAt: l.expiresAt?.toISOString() ?? null,
+      publishedAt: l.publishedAt?.toISOString() ?? null,
+      createdAt: l.createdAt.toISOString(),
+      updatedAt: l.updatedAt.toISOString(),
+    })),
+  };
+}
+
+// NS-PRD8-016: Admin listing moderation (APPROVE / REQUEST_CHANGES / REJECT / SUSPEND / REINSTATE)
+export async function adminModerateListing(
+  actorUserId: string,
+  input: {
+    listingId: string;
+    decision: 'APPROVE' | 'REQUEST_CHANGES' | 'REJECT' | 'SUSPEND' | 'REINSTATE';
+    notes: string;
+  }
+): Promise<AdminManagedListingRow> {
+  const db = requireDb();
+  await ensureTablesReady(db);
+
+  const ctx = await loadDbAuthContext(actorUserId);
+  assertAdminRole(ctx, ['PLATFORM_ADMIN', 'TRUST_AND_SAFETY']);
+
+  const listingId = input.listingId.trim();
+  const notes = input.notes.trim();
+  if (!listingId) {
+    throw new AuthorizationError('Listing ID is required.', 400, 'LISTING_ID_REQUIRED');
+  }
+  if (
+    input.decision !== 'APPROVE' &&
+    input.decision !== 'REQUEST_CHANGES' &&
+    input.decision !== 'REJECT' &&
+    input.decision !== 'SUSPEND' &&
+    input.decision !== 'REINSTATE'
+  ) {
+    throw new AuthorizationError('Unsupported moderation decision.', 400, 'INVALID_DECISION');
+  }
+  if (
+    (input.decision === 'REQUEST_CHANGES' ||
+      input.decision === 'REJECT' ||
+      input.decision === 'SUSPEND') &&
+    notes.length < 5
+  ) {
+    throw new AuthorizationError(
+      'Moderation notes (at least 5 characters) are required when requesting changes, rejecting, or suspending a listing.',
+      400,
+      'NOTES_REQUIRED'
+    );
+  }
+
+  const now = new Date();
+
+  const updated = await db.transaction(async (tx) => {
+    const [current] = await tx
+      .select()
+      .from(productListings)
+      .where(eq(productListings.id, listingId))
+      .limit(1);
+
+    if (!current) {
+      throw new AuthorizationError('Listing not found.', 404, 'LISTING_NOT_FOUND');
+    }
+
+    let nextModerationStatus: ListingModerationStatus =
+      (current.moderationStatus as ListingModerationStatus) || 'APPROVED';
+    let nextStatus = current.status;
+    let nextExpiresAt = current.expiresAt;
+    let nextPublishedAt = current.publishedAt;
+
+    if (input.decision === 'APPROVE' || input.decision === 'REINSTATE') {
+      nextModerationStatus = 'APPROVED';
+      if (current.status === 'SUSPENDED') {
+        nextStatus = 'PUBLISHED';
+      }
+      if (nextStatus === 'PUBLISHED' && (!nextExpiresAt || nextExpiresAt.getTime() <= now.getTime())) {
+        nextPublishedAt = nextPublishedAt ?? now;
+        nextExpiresAt = computeListingExpiryDate(now, 10);
+      }
+    } else if (input.decision === 'REQUEST_CHANGES') {
+      nextModerationStatus = 'CHANGES_REQUIRED';
+    } else if (input.decision === 'REJECT') {
+      nextModerationStatus = 'REJECTED';
+      if (current.status === 'PUBLISHED') {
+        nextStatus = 'SUSPENDED';
+      }
+    } else if (input.decision === 'SUSPEND') {
+      nextModerationStatus = 'REJECTED';
+      nextStatus = 'SUSPENDED';
+    }
+
+    const [saved] = await tx
+      .update(productListings)
+      .set({
+        moderationStatus: nextModerationStatus,
+        moderationNotes: notes || (input.decision === 'APPROVE' ? 'Approved by moderation review.' : null),
+        moderatedBy: actorUserId,
+        moderatedAt: now,
+        status: nextStatus,
+        publishedAt: nextPublishedAt,
+        expiresAt: nextExpiresAt,
+        daysRemaining: computeLiveDaysRemaining(nextExpiresAt, nextStatus, now),
+        updatedAt: now,
+      })
+      .where(eq(productListings.id, current.id))
+      .returning();
+
+    await tx.insert(listingHistory).values({
+      listingId: current.id,
+      productId: current.productId,
+      sellerProfileId: current.sellerProfileId,
+      actorUserId,
+      actorRole: ctx!.adminRole ?? 'ADMIN',
+      eventType: `MODERATED_${input.decision}`,
+      beforeSnapshot: {
+        status: current.status,
+        moderationStatus: current.moderationStatus,
+        moderationNotes: current.moderationNotes,
+      },
+      afterSnapshot: {
+        status: saved.status,
+        moderationStatus: saved.moderationStatus,
+        moderationNotes: saved.moderationNotes,
+      },
+      reason: notes || `Admin moderation decision: ${input.decision}`,
+    });
+
+    await tx.insert(auditLogs).values({
+      actorId: actorUserId,
+      affectedUserId: current.sellerScoutId,
+      action: `LISTING_MODERATION_${input.decision}`,
+      entityType: 'product_listings',
+      entityId: null,
+      previousValue: {
+        listingId: current.id,
+        status: current.status,
+        moderationStatus: current.moderationStatus,
+      },
+      newValue: {
+        listingId: saved.id,
+        status: saved.status,
+        moderationStatus: saved.moderationStatus,
+      },
+      reason: notes || `Admin ${input.decision} listing "${current.title}"`,
+    });
+
+    const notifyTitles: Record<typeof input.decision, string> = {
+      APPROVE: 'Listing Approved',
+      REINSTATE: 'Listing Reinstated',
+      REQUEST_CHANGES: 'Listing Requires Edits',
+      REJECT: 'Listing Moderation Rejected',
+      SUSPEND: 'Listing Suspended',
+    };
+
+    await tx.insert(notifications).values({
+      userId: current.sellerScoutId,
+      category: 'SELLER',
+      title: notifyTitles[input.decision],
+      body:
+        notes
+          ? `"${current.title}": ${notes}`
+          : `"${current.title}" moderation status is now ${nextModerationStatus.replace(/_/g, ' ')}.`,
+      actionUrl: '/seller/listings',
+    });
+
+    return saved;
+  });
+
+  invalidateSellerDashboardCache(updated.sellerProfileId);
+
+  const [scoutRow] = await db
+    .select({ username: scoutProfiles.username })
+    .from(scoutProfiles)
+    .where(eq(scoutProfiles.userId, updated.sellerScoutId))
+    .limit(1);
+
+  return {
+    id: updated.id,
+    productId: updated.productId,
+    title: updated.title,
+    shortDescription: updated.shortDescription ?? null,
+    category: updated.category,
+    subcategory: updated.subcategory ?? null,
+    brand: updated.brand ?? null,
+    modelNumber: updated.modelNumber ?? null,
+    condition: updated.condition || 'NEW',
+    priceKobo: Number(updated.priceKobo),
+    deliveryFeeKobo: Number(updated.deliveryFeeKobo),
+    stock: updated.stock,
+    availabilityStatus: (updated.availabilityStatus || 'IN_STOCK') as ListingAvailabilityStatus,
+    status: updated.status as ProductListing['status'],
+    moderationStatus: (updated.moderationStatus || 'APPROVED') as ListingModerationStatus,
+    moderationNotes: updated.moderationNotes ?? null,
+    moderatedBy: updated.moderatedBy ?? null,
+    moderatedAt: updated.moderatedAt?.toISOString() ?? null,
+    sellerProfileId: updated.sellerProfileId,
+    sellerScoutId: updated.sellerScoutId,
+    sellerName: updated.sellerName,
+    sellerHandle: scoutRow?.username || 'seller',
+    sellerCity: updated.sellerCity,
+    imageUrl: updated.imageUrl,
+    daysRemaining: computeLiveDaysRemaining(updated.expiresAt, updated.status),
+    expiresAt: updated.expiresAt?.toISOString() ?? null,
+    publishedAt: updated.publishedAt?.toISOString() ?? null,
+    createdAt: updated.createdAt.toISOString(),
+    updatedAt: updated.updatedAt.toISOString(),
   };
 }
 
@@ -8103,12 +9339,54 @@ export async function submitSupportCaseForActor(
   };
 }
 
-// NS-GOV-005: Admin-managed product listing categories (SUPER_ADMIN)
+function sanitizeCategorySpecSchema(raw: unknown): CategorySpecSchema {
+  if (!raw || typeof raw !== 'object') {
+    return { fields: [], requiredDisclosures: [] };
+  }
+  const obj = raw as { fields?: unknown; requiredDisclosures?: unknown };
+  const fields: CategorySpecSchema['fields'] = [];
+  if (Array.isArray(obj.fields)) {
+    const seenKeys = new Set<string>();
+    for (const f of obj.fields) {
+      if (!f || typeof f !== 'object') continue;
+      const label = String((f as { label?: unknown }).label ?? '').trim().slice(0, 60);
+      const rawKey = String((f as { key?: unknown }).key ?? label)
+        .trim()
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, '_')
+        .replace(/^_+|_+$/g, '')
+        .slice(0, 48);
+      if (!label || !rawKey || seenKeys.has(rawKey)) continue;
+      seenKeys.add(rawKey);
+      fields.push({
+        key: rawKey,
+        label,
+        required: Boolean((f as { required?: unknown }).required),
+        placeholder:
+          typeof (f as { placeholder?: unknown }).placeholder === 'string'
+            ? (f as { placeholder: string }).placeholder.trim().slice(0, 80)
+            : undefined,
+      });
+      if (fields.length >= 12) break;
+    }
+  }
+  const requiredDisclosures = Array.isArray(obj.requiredDisclosures)
+    ? obj.requiredDisclosures
+        .map((d) => String(d).trim().slice(0, 140))
+        .filter(Boolean)
+        .slice(0, 8)
+    : [];
+  return { fields, requiredDisclosures };
+}
+
+// NS-GOV-005 & NS-PRD8-009: Admin-managed product listing categories, subcategories, spec schemas & migration (SUPER_ADMIN)
 export async function adminCreateListingCategory(
   actorUserId: string,
   input: {
+    parentId?: string | null;
     name: string;
     description?: string | null;
+    specSchema?: CategorySpecSchema;
     isActive?: boolean;
     sortOrder?: number;
   }
@@ -8133,11 +9411,35 @@ export async function adminCreateListingCategory(
     throw new AuthorizationError('Category name must include letters or numbers.', 400, 'INVALID_SLUG');
   }
 
+  const parentId = input.parentId && input.parentId.trim() ? input.parentId.trim() : null;
+  if (parentId && !isUuid(parentId)) {
+    throw new AuthorizationError('Invalid parent category ID.', 400, 'INVALID_PARENT_CATEGORY');
+  }
+
   const description = input.description?.trim() ? input.description.trim() : null;
+  const specSchema = sanitizeCategorySpecSchema(input.specSchema);
   const isActive = input.isActive !== false;
   const sortOrder = Number.isFinite(input.sortOrder) ? Number(input.sortOrder) : 0;
 
   return db.transaction(async (tx) => {
+    if (parentId) {
+      const [parentRow] = await tx
+        .select({ id: listingCategories.id, parentId: listingCategories.parentId })
+        .from(listingCategories)
+        .where(eq(listingCategories.id, parentId))
+        .limit(1);
+      if (!parentRow) {
+        throw new AuthorizationError('Parent category not found.', 404, 'PARENT_CATEGORY_NOT_FOUND');
+      }
+      if (parentRow.parentId) {
+        throw new AuthorizationError(
+          'Subcategories cannot be nested deeper than 2 levels.',
+          400,
+          'MAX_CATEGORY_DEPTH'
+        );
+      }
+    }
+
     const existing = await tx
       .select({ id: listingCategories.id })
       .from(listingCategories)
@@ -8155,9 +9457,11 @@ export async function adminCreateListingCategory(
     const [created] = await tx
       .insert(listingCategories)
       .values({
+        parentId,
         name,
         slug: baseSlug,
         description,
+        specSchema,
         isActive,
         sortOrder,
         createdBy: actorUserId,
@@ -8172,19 +9476,23 @@ export async function adminCreateListingCategory(
       entityId: created.id,
       previousValue: null,
       newValue: {
+        parentId: created.parentId,
         name: created.name,
         slug: created.slug,
+        specSchema: created.specSchema,
         isActive: created.isActive,
         sortOrder: created.sortOrder,
       },
-      reason: `Super Admin added listing category "${created.name}"`,
+      reason: `Super Admin added listing ${created.parentId ? 'subcategory' : 'category'} "${created.name}"`,
     });
 
     return {
       id: created.id,
+      parentId: created.parentId ?? null,
       name: created.name,
       slug: created.slug,
       description: created.description ?? null,
+      specSchema: (created.specSchema as CategorySpecSchema) ?? { fields: [], requiredDisclosures: [] },
       isActive: created.isActive,
       sortOrder: created.sortOrder,
       createdAt: created.createdAt.toISOString(),
@@ -8196,8 +9504,10 @@ export async function adminUpdateListingCategory(
   actorUserId: string,
   input: {
     id: string;
+    parentId?: string | null;
     name?: string;
     description?: string | null;
+    specSchema?: CategorySpecSchema;
     isActive?: boolean;
     sortOrder?: number;
   }
@@ -8221,6 +9531,29 @@ export async function adminUpdateListingCategory(
     const current = rows[0];
     if (!current) {
       throw new AuthorizationError('Listing category not found.', 404, 'CATEGORY_NOT_FOUND');
+    }
+
+    let nextParentId = current.parentId ?? null;
+    if (input.parentId !== undefined) {
+      const normalizedParent = input.parentId && input.parentId.trim() ? input.parentId.trim() : null;
+      if (normalizedParent) {
+        if (!isUuid(normalizedParent) || normalizedParent === current.id) {
+          throw new AuthorizationError('Invalid parent category ID.', 400, 'INVALID_PARENT_CATEGORY');
+        }
+        const [parentRow] = await tx
+          .select({ id: listingCategories.id, parentId: listingCategories.parentId })
+          .from(listingCategories)
+          .where(eq(listingCategories.id, normalizedParent))
+          .limit(1);
+        if (!parentRow || parentRow.parentId) {
+          throw new AuthorizationError(
+            'Parent category must be an existing top-level category.',
+            400,
+            'INVALID_PARENT_CATEGORY'
+          );
+        }
+      }
+      nextParentId = normalizedParent;
     }
 
     let nextName = current.name;
@@ -8260,6 +9593,10 @@ export async function adminUpdateListingCategory(
       input.description !== undefined
         ? input.description?.trim() || null
         : current.description;
+    const nextSpecSchema =
+      input.specSchema !== undefined
+        ? sanitizeCategorySpecSchema(input.specSchema)
+        : ((current.specSchema as CategorySpecSchema) ?? { fields: [], requiredDisclosures: [] });
     const nextIsActive =
       typeof input.isActive === 'boolean' ? input.isActive : current.isActive;
     const nextSortOrder =
@@ -8270,9 +9607,11 @@ export async function adminUpdateListingCategory(
     const [updated] = await tx
       .update(listingCategories)
       .set({
+        parentId: nextParentId,
         name: nextName,
         slug: nextSlug,
         description: nextDescription,
+        specSchema: nextSpecSchema,
         isActive: nextIsActive,
         sortOrder: nextSortOrder,
       })
@@ -8280,9 +9619,11 @@ export async function adminUpdateListingCategory(
       .returning();
 
     const toggledOnly =
+      nextParentId === (current.parentId ?? null) &&
       nextName === current.name &&
       nextDescription === current.description &&
       nextSortOrder === current.sortOrder &&
+      input.specSchema === undefined &&
       nextIsActive !== current.isActive;
 
     await tx.insert(auditLogs).values({
@@ -8292,16 +9633,20 @@ export async function adminUpdateListingCategory(
       entityType: 'listing_category',
       entityId: updated.id,
       previousValue: {
+        parentId: current.parentId,
         name: current.name,
         slug: current.slug,
         description: current.description,
+        specSchema: current.specSchema,
         isActive: current.isActive,
         sortOrder: current.sortOrder,
       },
       newValue: {
+        parentId: updated.parentId,
         name: updated.name,
         slug: updated.slug,
         description: updated.description,
+        specSchema: updated.specSchema,
         isActive: updated.isActive,
         sortOrder: updated.sortOrder,
       },
@@ -8312,12 +9657,127 @@ export async function adminUpdateListingCategory(
 
     return {
       id: updated.id,
+      parentId: updated.parentId ?? null,
       name: updated.name,
       slug: updated.slug,
       description: updated.description ?? null,
+      specSchema: (updated.specSchema as CategorySpecSchema) ?? { fields: [], requiredDisclosures: [] },
       isActive: updated.isActive,
       sortOrder: updated.sortOrder,
       createdAt: updated.createdAt.toISOString(),
+    };
+  });
+}
+
+// NS-PRD8-009: Migrate & reassign active/draft listings between categories cleanly (preserving historical orders)
+export async function adminMigrateCategoryListings(
+  actorUserId: string,
+  input: {
+    fromCategoryId: string;
+    toCategoryId: string;
+    deactivateSource?: boolean;
+  }
+): Promise<{
+  migratedListingsCount: number;
+  migratedProductsCount: number;
+  fromCategoryName: string;
+  toCategoryName: string;
+}> {
+  const db = requireDb();
+  await ensureTablesReady(db);
+
+  const ctx = await loadDbAuthContext(actorUserId);
+  assertAdminRole(ctx, ['SUPER_ADMIN']);
+
+  if (!isUuid(input.fromCategoryId) || !isUuid(input.toCategoryId)) {
+    throw new AuthorizationError('Valid source and target category IDs are required.', 400, 'INVALID_CATEGORY_ID');
+  }
+  if (input.fromCategoryId === input.toCategoryId) {
+    throw new AuthorizationError('Source and destination categories must be different.', 400, 'SAME_CATEGORY');
+  }
+
+  return db.transaction(async (tx) => {
+    const [fromCat] = await tx
+      .select()
+      .from(listingCategories)
+      .where(eq(listingCategories.id, input.fromCategoryId))
+      .limit(1);
+    const [toCat] = await tx
+      .select()
+      .from(listingCategories)
+      .where(eq(listingCategories.id, input.toCategoryId))
+      .limit(1);
+
+    if (!fromCat || !toCat) {
+      throw new AuthorizationError('One or both categories could not be found.', 404, 'CATEGORY_NOT_FOUND');
+    }
+    if (!toCat.isActive) {
+      throw new AuthorizationError(
+        'Target category must be active before migrating listings into it.',
+        400,
+        'TARGET_CATEGORY_INACTIVE'
+      );
+    }
+
+    const affectedListings = await tx
+      .select({
+        id: productListings.id,
+        productId: productListings.productId,
+        sellerProfileId: productListings.sellerProfileId,
+      })
+      .from(productListings)
+      .where(eq(productListings.category, fromCat.name));
+
+    if (affectedListings.length > 0) {
+      await tx
+        .update(productListings)
+        .set({ category: toCat.name, updatedAt: new Date() })
+        .where(eq(productListings.category, fromCat.name));
+    }
+
+    const affectedProducts = await tx
+      .select({ id: products.id })
+      .from(products)
+      .where(eq(products.category, fromCat.name));
+
+    if (affectedProducts.length > 0) {
+      await tx
+        .update(products)
+        .set({ category: toCat.name, updatedAt: new Date() })
+        .where(eq(products.category, fromCat.name));
+    }
+
+    if (input.deactivateSource) {
+      await tx
+        .update(listingCategories)
+        .set({ isActive: false })
+        .where(eq(listingCategories.id, fromCat.id));
+    }
+
+    await tx.insert(auditLogs).values({
+      actorId: actorUserId,
+      affectedUserId: actorUserId,
+      action: 'MIGRATE_CATEGORY_LISTINGS',
+      entityType: 'listing_category',
+      entityId: toCat.id,
+      previousValue: {
+        fromCategoryId: fromCat.id,
+        fromCategoryName: fromCat.name,
+        listingsAffected: affectedListings.length,
+      },
+      newValue: {
+        toCategoryId: toCat.id,
+        toCategoryName: toCat.name,
+        deactivatedSource: Boolean(input.deactivateSource),
+      },
+      reason: `Super Admin migrated ${affectedListings.length} listing(s) from "${fromCat.name}" to "${toCat.name}"`,
+    });
+
+    return {
+      migratedListingsCount: affectedListings.length,
+      migratedProductsCount: affectedProducts.length,
+      fromCategoryName: fromCat.name,
+      toCategoryName: toCat.name,
     };
   });
 }
@@ -8375,6 +9835,7 @@ export async function searchGlobalDirectory(
   await ensureTablesReady(db);
   const pattern = `%${query.replace(/[%_\\]/g, '\\$&')}%`;
 
+  const now = new Date();
   const [matchedProducts, matchedCategories, allScoutsRows, allSellerRows, allUserRows, allVerifsRows] =
     await Promise.all([
       db
@@ -8383,9 +9844,14 @@ export async function searchGlobalDirectory(
         .where(
           and(
             eq(productListings.status, 'PUBLISHED'),
+            eq(productListings.moderationStatus, 'APPROVED'),
+            or(sql`${productListings.expiresAt} IS NULL`, gte(productListings.expiresAt, now)),
             or(
               ilike(productListings.title, pattern),
+              ilike(productListings.shortDescription, pattern),
               ilike(productListings.description, pattern),
+              ilike(productListings.brand, pattern),
+              ilike(productListings.modelNumber, pattern),
               ilike(productListings.category, pattern),
               ilike(productListings.sellerName, pattern)
             )

@@ -592,15 +592,27 @@ export function ProductCard({
           <div className="flex items-center gap-1 shrink-0">
             <button
               type="button"
-              disabled={product.stock <= 0 || Boolean(product.isStorePaused)}
+              disabled={
+                product.stock <= 0 ||
+                Boolean(product.isStorePaused) ||
+                product.availabilityStatus === 'TEMPORARILY_UNAVAILABLE' ||
+                product.availabilityStatus === 'DISCONTINUED' ||
+                product.availabilityStatus === 'OUT_OF_STOCK' ||
+                (Boolean(product.moderationStatus) && product.moderationStatus !== 'APPROVED') ||
+                (product.status === 'PUBLISHED' && product.daysRemaining <= 0)
+              }
               onClick={() => onBuyDirect(product)}
               aria-label={`Buy ${product.title}`}
               title={
                 product.isStorePaused
                   ? 'Store Paused — Purchases Disabled'
-                  : product.stock <= 0
-                    ? 'Out of stock'
-                    : 'Buy product'
+                  : product.availabilityStatus === 'TEMPORARILY_UNAVAILABLE'
+                    ? 'Temporarily Unavailable'
+                    : product.availabilityStatus === 'DISCONTINUED'
+                      ? 'Discontinued'
+                      : product.stock <= 0
+                        ? 'Out of stock'
+                        : 'Buy product'
               }
               className="inline-flex items-center justify-center w-10 h-10 rounded-xl bg-transparent text-foreground hover:opacity-75 disabled:opacity-35 disabled:cursor-not-allowed transition-opacity cursor-pointer"
             >

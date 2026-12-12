@@ -9,6 +9,8 @@ import {
   ArrowRight,
   CheckCircle2,
   ChevronDown,
+  ChevronLeft,
+  ChevronRight,
   ImagePlus,
   Loader2,
   Lock,
@@ -25,6 +27,22 @@ import type {
   ListingCategoryDTO,
   NairaScoutSnapshot,
 } from '@/lib/nairascout-store';
+import {
+  DEFAULT_LOW_STOCK_THRESHOLD,
+  MAX_BRAND_CHARS,
+  MAX_FULL_DESC_CHARS,
+  MAX_MODEL_CHARS,
+  MAX_SHORT_DESC_CHARS,
+  MAX_TITLE_CHARS,
+  MIN_UNIT_PRICE_NAIRA,
+  RETURN_POLICY_TEMPLATES,
+  WARRANTY_TEMPLATES,
+  type DeliveryCoverageConfig,
+  type ProductCondition,
+  type ReturnPolicyTemplateCode,
+  type StructuredSpecEntry,
+  type WarrantyTemplateCode,
+} from '@/lib/listing-governance';
 import { DEFAULT_LISTING_CATEGORIES_SEED } from '@/lib/constants/nigeria-and-categories';
 import { SELLER_PLAN_ENTITLEMENTS } from '@/lib/auth/rbac';
 import { SELLER_PLANS, planIdToEnum } from '@/lib/seller-plans';
@@ -40,11 +58,23 @@ export const PENDING_LISTING_DRAFT_KEY = 'nairascout_pending_listing_draft_v1';
 
 export interface CreateListingDraftPrefill {
   title?: string;
+  shortDescription?: string;
   category?: string;
+  subcategory?: string;
+  brand?: string;
+  modelNumber?: string;
+  condition?: ProductCondition;
+  structuredSpecs?: StructuredSpecEntry[];
   stock?: string;
+  lowStockThreshold?: string;
   priceNaira?: string;
   deliveryFeeNaira?: string;
   description?: string;
+  deliveryCoverage?: DeliveryCoverageConfig;
+  returnPolicyTemplate?: ReturnPolicyTemplateCode;
+  returnPolicyCustomNote?: string;
+  warrantyTemplate?: WarrantyTemplateCode;
+  warrantyDuration?: string;
   imageUrls?: string[];
   pendingImageDataUrls?: string[];
   videoLinks?: string[];
@@ -118,10 +148,25 @@ export default function CreateListingWizard({
   const scout = propActiveScout !== undefined ? propActiveScout : (initialSnapshot?.activeScout ?? null);
   const categories = propCategories ?? initialSnapshot?.categories;
 
-  const activeCategoryNames =
+  const activeCategoryRecords =
     categories && categories.length > 0
-      ? categories.filter((c) => c.isActive).map((c) => c.name)
-      : DEFAULT_LISTING_CATEGORIES_SEED.map((c) => c.name);
+      ? categories.filter((c) => c.isActive)
+      : DEFAULT_LISTING_CATEGORIES_SEED.map((c, idx) => ({
+          id: `default-${idx + 1}`,
+          parentId: null,
+          name: c.name,
+          slug: c.slug,
+          description: c.description ?? null,
+          specSchema: { fields: [], requiredDisclosures: [] },
+          isActive: true,
+          sortOrder: c.sortOrder,
+          createdAt: '',
+        }));
+
+  const topLevelCategories = activeCategoryRecords.filter((c) => !c.parentId);
+  const activeCategoryNames = (topLevelCategories.length > 0 ? topLevelCategories : activeCategoryRecords).map(
+    (c) => c.name
+  );
 
   const restoredDraft = !initialDraft ? readPendingListingDraft() : null;
   const seed = initialDraft ?? restoredDraft ?? {};
@@ -131,14 +176,22 @@ export default function CreateListingWizard({
 
   // Screen 1
   const [title, setTitle] = useState(seed.title ?? '');
+  const [shortDescription, setShortDescription] = useState(seed.shortDescription ?? '');
   const [category, setCategory] = useState(
     seed.category && activeCategoryNames.includes(seed.category)
       ? seed.category
       : (seed.category || activeCategoryNames[0] || 'Fashion & Apparel')
   );
+  const [subcategory, setSubcategory] = useState(seed.subcategory ?? '');
+  const [condition, setCondition] = useState<ProductCondition>(seed.condition ?? 'NEW');
+  const [brand, setBrand] = useState(seed.brand ?? '');
+  const [modelNumber, setModelNumber] = useState(seed.modelNumber ?? '');
 
   // Screen 2
   const [stock, setStock] = useState(seed.stock !== undefined ? seed.stock : '10');
+  const [lowStockThreshold, setLowStockThreshold] = useState(
+    seed.lowStockThreshold !== undefined ? seed.lowStockThreshold : String(DEFAULT_LOW_STOCK_THRESHOLD)
+  );
   const [priceNaira, setPriceNaira] = useState(
     seed.priceNaira !== undefined ? seed.priceNaira : '18500'
   );
@@ -148,8 +201,31 @@ export default function CreateListingWizard({
     seed.deliveryFeeNaira !== undefined ? seed.deliveryFeeNaira : '2500'
   );
   const [description, setDescription] = useState(seed.description ?? '');
+  const [deliveryStatesText, setDeliveryStatesText] = useState(
+    seed.deliveryCoverage?.states?.join(', ') || 'Nationwide'
+  );
+  const [estimatedDeliveryDays, setEstimatedDeliveryDays] = useState(
+    seed.deliveryCoverage?.estimatedDeliveryDays || '2–5 business days'
+  );
+  const [pickupAvailable, setPickupAvailable] = useState(
+    Boolean(seed.deliveryCoverage?.pickupAvailable)
+  );
+  const [pickupArea, setPickupArea] = useState(seed.deliveryCoverage?.pickupArea ?? '');
+  const [returnPolicyTemplate, setReturnPolicyTemplate] = useState<ReturnPolicyTemplateCode>(
+    seed.returnPolicyTemplate ?? 'STANDARD_7_DAY'
+  );
+  const [returnPolicyCustomNote, setReturnPolicyCustomNote] = useState(
+    seed.returnPolicyCustomNote ?? ''
+  );
+  const [warrantyTemplate, setWarrantyTemplate] = useState<WarrantyTemplateCode>(
+    seed.warrantyTemplate ?? 'SELLER_WARRANTY'
+  );
+  const [warrantyDuration, setWarrantyDuration] = useState(seed.warrantyDuration ?? '');
+  const [structuredSpecs, setStructuredSpecs] = useState<StructuredSpecEntry[]>(
+    seed.structuredSpecs ?? []
+  );
 
-  // Screen 4: Images (up to 10) + Plan-Capped Video Links/Uploads
+  // Screen 4: Images (up to 6, min 600x600, max 10 MB) + Plan-Capped Video Links/Uploads
   const [imageUrls, setImageUrls] = useState<string[]>(seed.imageUrls ?? []);
   const [pendingDataUrls, setPendingDataUrls] = useState<string[]>(
     seed.pendingImageDataUrls ?? []
@@ -162,6 +238,12 @@ export default function CreateListingWizard({
   const [videoInputs, setVideoInputs] = useState<string[]>(seed.videoLinks ?? []);
   const [submittingAction, setSubmittingAction] = useState<'draft' | 'publish' | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+
+  const selectedCategoryRecord = activeCategoryRecords.find((c) => c.name === category) ?? null;
+  const availableSubcategories = selectedCategoryRecord
+    ? activeCategoryRecords.filter((c) => c.parentId === selectedCategoryRecord.id)
+    : [];
+  const categorySchemaFields = selectedCategoryRecord?.specSchema?.fields ?? [];
 
   const isActiveSellerProfile = Boolean(
     authenticated && scout?.sellerProfile && scout.sellerProfile.sellerStatus !== 'CLOSED'
@@ -327,9 +409,27 @@ export default function CreateListingWizard({
   const goToStep = (next: 1 | 2 | 3 | 4) => {
     setErrorMsg(null);
     if (next > step) {
-      if (step === 1 && (!title.trim() || !category.trim())) {
-        setErrorMsg('Please enter a Product Name and choose a Category.');
-        return;
+      if (step === 1) {
+        if (!title.trim() || !category.trim()) {
+          setErrorMsg('Please enter a Product Name and choose a Category.');
+          return;
+        }
+        if (title.trim().length > MAX_TITLE_CHARS) {
+          setErrorMsg(`Product Name cannot exceed ${MAX_TITLE_CHARS} characters.`);
+          return;
+        }
+        if (shortDescription.trim().length > MAX_SHORT_DESC_CHARS) {
+          setErrorMsg(`Short summary cannot exceed ${MAX_SHORT_DESC_CHARS} characters.`);
+          return;
+        }
+        if (brand.trim().length > MAX_BRAND_CHARS) {
+          setErrorMsg(`Brand cannot exceed ${MAX_BRAND_CHARS} characters.`);
+          return;
+        }
+        if (modelNumber.trim().length > MAX_MODEL_CHARS) {
+          setErrorMsg(`Model number cannot exceed ${MAX_MODEL_CHARS} characters.`);
+          return;
+        }
       }
       if (step === 2) {
         const qty = Number(stock);
@@ -338,8 +438,8 @@ export default function CreateListingWizard({
           setErrorMsg('Quantity must be at least 1.');
           return;
         }
-        if (!priceNaira.trim() || !Number.isFinite(unit) || unit < 500) {
-          setErrorMsg('Unit Price must be at least ₦500.');
+        if (!priceNaira.trim() || !Number.isFinite(unit) || unit < MIN_UNIT_PRICE_NAIRA) {
+          setErrorMsg(`Unit Price must be at least ₦${MIN_UNIT_PRICE_NAIRA.toLocaleString()}.`);
           return;
         }
       }
@@ -352,6 +452,19 @@ export default function CreateListingWizard({
         if (!description.trim()) {
           setErrorMsg('Please provide a Product Description.');
           return;
+        }
+        if (description.trim().length > MAX_FULL_DESC_CHARS) {
+          setErrorMsg(`Full Description cannot exceed ${MAX_FULL_DESC_CHARS} characters.`);
+          return;
+        }
+        for (const reqField of categorySchemaFields.filter((f) => f.required)) {
+          const found = structuredSpecs.find(
+            (s) => s.key.toLowerCase() === reqField.label.toLowerCase() && s.value.trim()
+          );
+          if (!found) {
+            setErrorMsg(`"${reqField.label}" specification is required for ${category}.`);
+            return;
+          }
         }
       }
     }
@@ -391,8 +504,8 @@ export default function CreateListingWizard({
             setErrorMsg(`"${file.name}" skipped — use JPG, PNG, or WebP only.`);
             continue;
           }
-          if (file.size > 5 * 1024 * 1024) {
-            setErrorMsg(`"${file.name}" exceeds the 5 MB image limit.`);
+          if (file.size > 10 * 1024 * 1024) {
+            setErrorMsg(`"${file.name}" exceeds the 10 MB image limit.`);
             continue;
           }
           localPreviews.push(await readFileAsDataUrl(file));
@@ -409,8 +522,8 @@ export default function CreateListingWizard({
           setErrorMsg(`"${file.name}" skipped — use JPG, PNG, or WebP only.`);
           continue;
         }
-        if (file.size > 5 * 1024 * 1024) {
-          setErrorMsg(`"${file.name}" exceeds the 5 MB image limit.`);
+        if (file.size > 10 * 1024 * 1024) {
+          setErrorMsg(`"${file.name}" exceeds the 10 MB image limit.`);
           continue;
         }
         const formData = new FormData();
@@ -458,8 +571,9 @@ export default function CreateListingWizard({
       setErrorMsg('Use MP4, WebM, or MOV video files only.');
       return;
     }
-    if (file.size > 25 * 1024 * 1024) {
-      setErrorMsg('Uploaded video clips cannot exceed 25 MB.');
+    const maxVideoMb = planEntitlements.maxVideoSizeMb || 30;
+    if (file.size > maxVideoMb * 1024 * 1024) {
+      setErrorMsg(`Uploaded video clips cannot exceed ${maxVideoMb} MB on your ${planSpec.name} plan.`);
       return;
     }
 
@@ -515,6 +629,18 @@ export default function CreateListingWizard({
     });
   };
 
+  const handleMoveImage = (idx: number, delta: -1 | 1) => {
+    const targetIdx = idx + delta;
+    if (targetIdx < 0 || targetIdx >= imageUrls.length) return;
+    setImageUrls((prev) => {
+      const copy = [...prev];
+      const temp = copy[idx];
+      copy[idx] = copy[targetIdx];
+      copy[targetIdx] = temp;
+      return copy;
+    });
+  };
+
   const handleAddVideoField = () => {
     if (videoInputs.length >= maxVideosAllowed) return;
     setVideoInputs((prev) => [...prev, '']);
@@ -528,16 +654,43 @@ export default function CreateListingWizard({
     setVideoInputs((prev) => prev.filter((_, i) => i !== idx));
   };
 
+  const buildDeliveryCoveragePayload = (): DeliveryCoverageConfig => ({
+    states: deliveryStatesText
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean),
+    estimatedDeliveryDays: estimatedDeliveryDays.trim() || '2–5 business days',
+    pickupAvailable,
+    pickupArea: pickupAvailable && pickupArea.trim() ? pickupArea.trim() : null,
+  });
+
   const handleSubmitListing = async (publishNow: boolean) => {
     setErrorMsg(null);
+    const deliveryCoverage = buildDeliveryCoveragePayload();
+    const cleanedSpecs = structuredSpecs
+      .map((s) => ({ key: s.key.trim(), value: s.value.trim() }))
+      .filter((s) => s.key && s.value);
+
     if (!isActiveSellerProfile) {
       savePendingListingDraft({
         title,
+        shortDescription,
         category,
+        subcategory,
+        brand,
+        modelNumber,
+        condition,
+        structuredSpecs: cleanedSpecs,
         stock,
+        lowStockThreshold,
         priceNaira,
         deliveryFeeNaira,
         description,
+        deliveryCoverage,
+        returnPolicyTemplate,
+        returnPolicyCustomNote,
+        warrantyTemplate,
+        warrantyDuration,
         imageUrls,
         pendingImageDataUrls: pendingDataUrls,
         videoLinks: videoInputs,
@@ -553,6 +706,11 @@ export default function CreateListingWizard({
 
     if (publishNow && !isVerifiedActiveSeller) {
       setErrorMsg('Seller identity verification (VERIFIED) is required before publishing listings.');
+      return;
+    }
+
+    if (publishNow && imageUrls.length === 0) {
+      setErrorMsg('Upload at least 1 real product image (≥ 600×600px) before publishing.');
       return;
     }
 
@@ -576,11 +734,23 @@ export default function CreateListingWizard({
         },
         body: JSON.stringify({
           title: title.trim(),
+          shortDescription: shortDescription.trim() || null,
           category,
+          subcategory: subcategory.trim() || null,
+          brand: brand.trim() || null,
+          modelNumber: modelNumber.trim() || null,
+          condition,
+          structuredSpecs: cleanedSpecs,
           stock: Number(stock),
+          lowStockThreshold: Number(lowStockThreshold || DEFAULT_LOW_STOCK_THRESHOLD),
           priceNaira: Number(priceNaira),
           deliveryFeeNaira: Number(deliveryFeeNaira),
           description: description.trim(),
+          deliveryCoverage,
+          returnPolicyTemplate,
+          returnPolicyCustomNote: returnPolicyCustomNote.trim() || null,
+          warrantyTemplate,
+          warrantyDuration: warrantyDuration.trim() || null,
           imageUrls,
           videoLinks: cleanedVideos,
           publishNow,
@@ -700,16 +870,19 @@ export default function CreateListingWizard({
               </div>
 
               <div>
-                <label
-                  htmlFor="wiz-title"
-                  className="block text-xs font-medium text-muted-foreground mb-1.5"
-                >
-                  Product Name
-                </label>
+                <div className="flex items-center justify-between mb-1.5">
+                  <label htmlFor="wiz-title" className="block text-xs font-medium text-muted-foreground">
+                    Product Name
+                  </label>
+                  <span className="font-numeric text-[11px] text-muted-foreground tabular-nums">
+                    {title.length}/{MAX_TITLE_CHARS}
+                  </span>
+                </div>
                 <input
                   id="wiz-title"
                   type="text"
                   required
+                  maxLength={MAX_TITLE_CHARS}
                   value={title}
                   onChange={(e) => setTitle(e.target.value)}
                   placeholder="e.g., Abeokuta Adire Cotton Cushion Set"
@@ -718,39 +891,163 @@ export default function CreateListingWizard({
               </div>
 
               <div>
-                <label
-                  htmlFor="wiz-category"
-                  className="block text-xs font-medium text-muted-foreground mb-1.5"
-                >
-                  Category
-                </label>
-                <div className="relative">
-                  <select
-                    id="wiz-category"
-                    value={category}
-                    onChange={(e) => setCategory(e.target.value)}
-                    className="w-full appearance-none px-[14px] pr-10 py-2.5 text-sm border border-input rounded-xl bg-background text-foreground focus:outline-none focus:border-ring"
+                <div className="flex items-center justify-between mb-1.5">
+                  <label
+                    htmlFor="wiz-short-desc"
+                    className="block text-xs font-medium text-muted-foreground"
                   >
-                    {activeCategoryNames.map((catName) => (
-                      <option key={catName} value={catName}>
-                        {catName}
-                      </option>
-                    ))}
+                    Short Summary (Optional)
+                  </label>
+                  <span className="font-numeric text-[11px] text-muted-foreground tabular-nums">
+                    {shortDescription.length}/{MAX_SHORT_DESC_CHARS}
+                  </span>
+                </div>
+                <input
+                  id="wiz-short-desc"
+                  type="text"
+                  maxLength={MAX_SHORT_DESC_CHARS}
+                  value={shortDescription}
+                  onChange={(e) => setShortDescription(e.target.value)}
+                  placeholder="Concise 1-line value proposition for buyers & scouts"
+                  className="w-full px-3.5 py-2 text-xs bg-background text-foreground border border-input rounded-xl focus:outline-none focus:border-ring"
+                />
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label
+                    htmlFor="wiz-category"
+                    className="block text-xs font-medium text-muted-foreground mb-1.5"
+                  >
+                    Category
+                  </label>
+                  <div className="relative">
+                    <select
+                      id="wiz-category"
+                      value={category}
+                      onChange={(e) => {
+                        setCategory(e.target.value);
+                        setSubcategory('');
+                      }}
+                      className="w-full appearance-none px-[14px] pr-10 py-2.5 text-sm border border-input rounded-xl bg-background text-foreground focus:outline-none focus:border-ring"
+                    >
+                      {activeCategoryNames.map((catName) => (
+                        <option key={catName} value={catName}>
+                          {catName}
+                        </option>
+                      ))}
+                    </select>
+                    <ChevronDown
+                      className="w-4 h-4 text-muted-foreground pointer-events-none absolute right-3.5 top-1/2 -translate-y-1/2"
+                      aria-hidden="true"
+                    />
+                  </div>
+                </div>
+
+                <div>
+                  <label
+                    htmlFor="wiz-subcategory"
+                    className="block text-xs font-medium text-muted-foreground mb-1.5"
+                  >
+                    Subcategory (Optional)
+                  </label>
+                  {availableSubcategories.length > 0 ? (
+                    <div className="relative">
+                      <select
+                        id="wiz-subcategory"
+                        value={subcategory}
+                        onChange={(e) => setSubcategory(e.target.value)}
+                        className="w-full appearance-none px-[14px] pr-10 py-2.5 text-sm border border-input rounded-xl bg-background text-foreground focus:outline-none focus:border-ring"
+                      >
+                        <option value="">Select subcategory</option>
+                        {availableSubcategories.map((sub) => (
+                          <option key={sub.id} value={sub.name}>
+                            {sub.name}
+                          </option>
+                        ))}
+                      </select>
+                      <ChevronDown
+                        className="w-4 h-4 text-muted-foreground pointer-events-none absolute right-3.5 top-1/2 -translate-y-1/2"
+                        aria-hidden="true"
+                      />
+                    </div>
+                  ) : (
+                    <input
+                      id="wiz-subcategory"
+                      type="text"
+                      maxLength={80}
+                      value={subcategory}
+                      onChange={(e) => setSubcategory(e.target.value)}
+                      placeholder="e.g., Cushions & Throws"
+                      className="w-full px-3.5 py-2.5 text-sm bg-background text-foreground border border-input rounded-xl focus:outline-none focus:border-ring"
+                    />
+                  )}
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div>
+                  <label
+                    htmlFor="wiz-condition"
+                    className="block text-xs font-medium text-muted-foreground mb-1.5"
+                  >
+                    Condition
+                  </label>
+                  <select
+                    id="wiz-condition"
+                    value={condition}
+                    onChange={(e) => setCondition(e.target.value as ProductCondition)}
+                    className="w-full px-[14px] py-2 text-xs border border-input rounded-xl bg-background text-foreground"
+                  >
+                    <option value="NEW">Brand New</option>
+                    <option value="USED">Used / Pre-Owned</option>
+                    <option value="REFURBISHED">Refurbished</option>
                   </select>
-                  <ChevronDown
-                    className="w-4 h-4 text-muted-foreground pointer-events-none absolute right-3.5 top-1/2 -translate-y-1/2"
-                    aria-hidden="true"
+                </div>
+                <div>
+                  <label
+                    htmlFor="wiz-brand"
+                    className="block text-xs font-medium text-muted-foreground mb-1.5"
+                  >
+                    Brand (Optional)
+                  </label>
+                  <input
+                    id="wiz-brand"
+                    type="text"
+                    maxLength={MAX_BRAND_CHARS}
+                    value={brand}
+                    onChange={(e) => setBrand(e.target.value)}
+                    placeholder="e.g., Samsung, Local Artisan"
+                    className="w-full px-3 py-2 text-xs bg-background text-foreground border border-input rounded-xl"
                   />
                 </div>
-                <p className="mt-1.5 text-[11px] text-muted-foreground">
-                  {planSpec.name} plan allows {planSpec.maxCategories} active product{' '}
-                  {planSpec.maxCategories === 1 ? 'category' : 'categories'} and up to{' '}
-                  {planSpec.maxActiveListings} active listings
-                  {monthlyPubsRemaining !== null
-                    ? ` (${monthlyPubsRemaining} of ${planSpec.monthlyPublications} monthly publications remaining).`
-                    : ` (${planSpec.monthlyPublications} monthly publications).`}
-                </p>
+                <div>
+                  <label
+                    htmlFor="wiz-model"
+                    className="block text-xs font-medium text-muted-foreground mb-1.5"
+                  >
+                    Model / SKU (Optional)
+                  </label>
+                  <input
+                    id="wiz-model"
+                    type="text"
+                    maxLength={MAX_MODEL_CHARS}
+                    value={modelNumber}
+                    onChange={(e) => setModelNumber(e.target.value)}
+                    placeholder="e.g., A55-256G"
+                    className="w-full px-3 py-2 text-xs bg-background text-foreground border border-input rounded-xl"
+                  />
+                </div>
               </div>
+
+              <p className="text-[11px] text-muted-foreground">
+                {planSpec.name} plan allows {planSpec.maxCategories} active product{' '}
+                {planSpec.maxCategories === 1 ? 'category' : 'categories'} and up to{' '}
+                {planSpec.maxActiveListings} active listings
+                {monthlyPubsRemaining !== null
+                  ? ` (${monthlyPubsRemaining} of ${planSpec.monthlyPublications} monthly publications remaining).`
+                  : ` (${planSpec.monthlyPublications} monthly publications).`}
+              </p>
             </motion.div>
           )}
 
@@ -768,28 +1065,48 @@ export default function CreateListingWizard({
                   Inventory &amp; Unit Pricing
                 </h2>
                 <p className="text-xs text-muted-foreground mt-0.5">
-                  Unit price determines the eligible merchandise base for Seller proceeds (90%) and
-                  referral commissions.
+                  Unit price must be at least ₦{MIN_UNIT_PRICE_NAIRA.toLocaleString()} and determines
+                  the eligible merchandise base for Seller proceeds (90%) and referral commissions.
                 </p>
               </div>
 
-              <div>
-                <label
-                  htmlFor="wiz-stock"
-                  className="block text-xs font-medium text-muted-foreground mb-1.5"
-                >
-                  Quantity
-                </label>
-                <input
-                  id="wiz-stock"
-                  type="number"
-                  min={1}
-                  required
-                  value={stock}
-                  onChange={(e) => setStock(e.target.value)}
-                  placeholder="Enter available units (e.g., 10)"
-                  className="w-full px-3.5 py-2.5 text-sm font-numeric tabular-nums bg-background text-foreground border border-input rounded-xl focus:outline-none focus:border-ring"
-                />
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div>
+                  <label
+                    htmlFor="wiz-stock"
+                    className="block text-xs font-medium text-muted-foreground mb-1.5"
+                  >
+                    Quantity
+                  </label>
+                  <input
+                    id="wiz-stock"
+                    type="number"
+                    min={1}
+                    required
+                    value={stock}
+                    onChange={(e) => setStock(e.target.value)}
+                    placeholder="Enter available units (e.g., 10)"
+                    className="w-full px-3.5 py-2.5 text-sm font-numeric tabular-nums bg-background text-foreground border border-input rounded-xl focus:outline-none focus:border-ring"
+                  />
+                </div>
+                <div>
+                  <label
+                    htmlFor="wiz-low-stock"
+                    className="block text-xs font-medium text-muted-foreground mb-1.5"
+                  >
+                    Low-Stock Alert Threshold
+                  </label>
+                  <input
+                    id="wiz-low-stock"
+                    type="number"
+                    min={1}
+                    max={1000}
+                    value={lowStockThreshold}
+                    onChange={(e) => setLowStockThreshold(e.target.value)}
+                    placeholder="Default 5 units"
+                    className="w-full px-3.5 py-2.5 text-sm font-numeric tabular-nums bg-background text-foreground border border-input rounded-xl focus:outline-none focus:border-ring"
+                  />
+                </div>
               </div>
 
               <div>
@@ -797,12 +1114,12 @@ export default function CreateListingWizard({
                   htmlFor="wiz-price"
                   className="block text-xs font-medium text-muted-foreground mb-1.5"
                 >
-                  Unit Price (₦)
+                  Unit Price (₦) — Minimum ₦{MIN_UNIT_PRICE_NAIRA.toLocaleString()}
                 </label>
                 <input
                   id="wiz-price"
                   type="number"
-                  min={500}
+                  min={MIN_UNIT_PRICE_NAIRA}
                   required
                   value={priceNaira}
                   onChange={(e) => setPriceNaira(e.target.value)}
@@ -824,7 +1141,7 @@ export default function CreateListingWizard({
             >
               <div>
                 <h2 className="font-sans text-lg font-bold text-foreground">
-                  Delivery &amp; Description
+                  Delivery, Policies, Specs &amp; Description
                 </h2>
                 <p className="text-xs text-muted-foreground mt-0.5">
                   Delivery fees are collected alongside checkout and excluded from the commission
@@ -832,36 +1149,209 @@ export default function CreateListingWizard({
                 </p>
               </div>
 
-              <div>
-                <label
-                  htmlFor="wiz-deliv"
-                  className="block text-xs font-medium text-muted-foreground mb-1.5"
-                >
-                  Delivery Fee (₦)
-                </label>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label
+                    htmlFor="wiz-deliv"
+                    className="block text-xs font-medium text-muted-foreground mb-1.5"
+                  >
+                    Delivery Fee (₦)
+                  </label>
+                  <input
+                    id="wiz-deliv"
+                    type="number"
+                    min={0}
+                    required
+                    value={deliveryFeeNaira}
+                    onChange={(e) => setDeliveryFeeNaira(e.target.value)}
+                    placeholder="Enter delivery fee in Naira (e.g., 2500)"
+                    className="w-full px-3.5 py-2.5 text-sm font-numeric tabular-nums bg-background text-foreground border border-input rounded-xl focus:outline-none focus:border-ring"
+                  />
+                </div>
+                <div>
+                  <label
+                    htmlFor="wiz-deliv-eta"
+                    className="block text-xs font-medium text-muted-foreground mb-1.5"
+                  >
+                    Estimated Delivery Timeframe
+                  </label>
+                  <input
+                    id="wiz-deliv-eta"
+                    type="text"
+                    maxLength={80}
+                    value={estimatedDeliveryDays}
+                    onChange={(e) => setEstimatedDeliveryDays(e.target.value)}
+                    placeholder="e.g., 2–5 business days"
+                    className="w-full px-3.5 py-2.5 text-sm bg-background text-foreground border border-input rounded-xl focus:outline-none focus:border-ring"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 items-end">
+                <div>
+                  <label
+                    htmlFor="wiz-deliv-states"
+                    className="block text-xs font-medium text-muted-foreground mb-1.5"
+                  >
+                    States Covered (comma-separated)
+                  </label>
+                  <input
+                    id="wiz-deliv-states"
+                    type="text"
+                    value={deliveryStatesText}
+                    onChange={(e) => setDeliveryStatesText(e.target.value)}
+                    placeholder="Nationwide or Lagos, Abuja FCT, Rivers"
+                    className="w-full px-3 py-2 text-xs bg-background text-foreground border border-input rounded-xl"
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <label className="flex items-center gap-2 text-xs font-medium text-foreground cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={pickupAvailable}
+                      onChange={(e) => setPickupAvailable(e.target.checked)}
+                      className="accent-foreground"
+                    />
+                    Offer local pickup option
+                  </label>
+                  {pickupAvailable && (
+                    <input
+                      type="text"
+                      maxLength={120}
+                      value={pickupArea}
+                      onChange={(e) => setPickupArea(e.target.value)}
+                      placeholder="General pickup area (e.g., Ikeja, Lagos)"
+                      className="w-full px-3 py-1.5 text-xs bg-background text-foreground border border-input rounded-xl"
+                    />
+                  )}
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label
+                    htmlFor="wiz-return-tpl"
+                    className="block text-xs font-medium text-muted-foreground mb-1.5"
+                  >
+                    Return Policy Template
+                  </label>
+                  <select
+                    id="wiz-return-tpl"
+                    value={returnPolicyTemplate}
+                    onChange={(e) =>
+                      setReturnPolicyTemplate(e.target.value as ReturnPolicyTemplateCode)
+                    }
+                    className="w-full px-[14px] py-2 text-xs border border-input rounded-xl bg-background text-foreground"
+                  >
+                    {Object.values(RETURN_POLICY_TEMPLATES).map((tpl) => (
+                      <option key={tpl.code} value={tpl.code}>
+                        {tpl.label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label
+                    htmlFor="wiz-warranty-tpl"
+                    className="block text-xs font-medium text-muted-foreground mb-1.5"
+                  >
+                    Warranty Template
+                  </label>
+                  <select
+                    id="wiz-warranty-tpl"
+                    value={warrantyTemplate}
+                    onChange={(e) => setWarrantyTemplate(e.target.value as WarrantyTemplateCode)}
+                    className="w-full px-[14px] py-2 text-xs border border-input rounded-xl bg-background text-foreground"
+                  >
+                    {Object.values(WARRANTY_TEMPLATES).map((tpl) => (
+                      <option key={tpl.code} value={tpl.code}>
+                        {tpl.label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <input
-                  id="wiz-deliv"
-                  type="number"
-                  min={0}
-                  required
-                  value={deliveryFeeNaira}
-                  onChange={(e) => setDeliveryFeeNaira(e.target.value)}
-                  placeholder="Enter delivery fee in Naira (e.g., 2500)"
-                  className="w-full px-3.5 py-2.5 text-sm font-numeric tabular-nums bg-background text-foreground border border-input rounded-xl focus:outline-none focus:border-ring"
+                  type="text"
+                  maxLength={180}
+                  value={returnPolicyCustomNote}
+                  onChange={(e) => setReturnPolicyCustomNote(e.target.value)}
+                  placeholder="Optional return condition note"
+                  aria-label="Optional return policy note"
+                  className="w-full px-3 py-2 text-xs bg-background text-foreground border border-input rounded-xl"
+                />
+                <input
+                  type="text"
+                  maxLength={80}
+                  value={warrantyDuration}
+                  onChange={(e) => setWarrantyDuration(e.target.value)}
+                  placeholder="Warranty duration (e.g., 12 Months)"
+                  aria-label="Warranty duration"
+                  className="w-full px-3 py-2 text-xs bg-background text-foreground border border-input rounded-xl"
                 />
               </div>
 
+              {(categorySchemaFields.length > 0 || structuredSpecs.length > 0) && (
+                <div className="p-3 rounded-xl border border-border bg-muted/30 space-y-2">
+                  <p className="text-[11px] font-bold text-foreground">
+                    Product Specifications {categorySchemaFields.length > 0 ? `(${category})` : ''}
+                  </p>
+                  {categorySchemaFields.map((field) => {
+                    const existingIdx = structuredSpecs.findIndex(
+                      (s) => s.key.toLowerCase() === field.label.toLowerCase()
+                    );
+                    const currentVal = existingIdx >= 0 ? structuredSpecs[existingIdx].value : '';
+                    return (
+                      <div key={field.key} className="grid grid-cols-3 gap-2 items-center">
+                        <span className="text-xs font-medium text-foreground">
+                          {field.label}
+                          {field.required ? ' *' : ''}
+                        </span>
+                        <input
+                          type="text"
+                          value={currentVal}
+                          placeholder={field.placeholder || `Enter ${field.label}`}
+                          onChange={(e) => {
+                            const val = e.target.value;
+                            setStructuredSpecs((prev) => {
+                              const idx = prev.findIndex(
+                                (s) => s.key.toLowerCase() === field.label.toLowerCase()
+                              );
+                              if (idx >= 0) {
+                                return prev.map((item, i) =>
+                                  i === idx ? { ...item, value: val } : item
+                                );
+                              }
+                              return [...prev, { key: field.label, value: val }];
+                            });
+                          }}
+                          className="col-span-2 px-2.5 py-1.5 text-xs bg-background text-foreground border border-input rounded-lg"
+                        />
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+
               <div>
-                <label
-                  htmlFor="wiz-desc"
-                  className="block text-xs font-medium text-muted-foreground mb-1.5"
-                >
-                  Description
-                </label>
+                <div className="flex items-center justify-between mb-1.5">
+                  <label
+                    htmlFor="wiz-desc"
+                    className="block text-xs font-medium text-muted-foreground"
+                  >
+                    Description
+                  </label>
+                  <span className="font-numeric text-[11px] text-muted-foreground tabular-nums">
+                    {description.length}/{MAX_FULL_DESC_CHARS}
+                  </span>
+                </div>
                 <textarea
                   id="wiz-desc"
                   rows={5}
                   required
+                  maxLength={MAX_FULL_DESC_CHARS}
                   value={description}
                   onChange={(e) => setDescription(e.target.value)}
                   placeholder="Material details, sizing, authenticity, and fulfilment notes..."
@@ -880,15 +1370,15 @@ export default function CreateListingWizard({
               transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
               className="space-y-6"
             >
-              {/* Field 1: Multi-Image Uploader (up to MAX_LISTING_IMAGES = 6 images) */}
+              {/* Field 1: Multi-Image Uploader (up to MAX_LISTING_IMAGES = 6 images, 10 MB max, ≥600x600px, EXIF stripped) */}
               <div className="space-y-3">
                 <div>
                   <h2 className="font-sans text-base font-bold text-foreground">
                     Product Images ({totalImageCount} / {MAX_LISTING_IMAGES})
                   </h2>
                   <p className="text-xs text-muted-foreground">
-                    Upload up to {MAX_LISTING_IMAGES} JPG, PNG, or WebP photos (max 5 MB each). First
-                    image is the Primary Cover.
+                    Upload 1–{MAX_LISTING_IMAGES} static JPG, PNG, or WebP photos (min 600×600px, max
+                    10 MB each; EXIF metadata stripped automatically). First image is Cover.
                   </p>
                 </div>
 
@@ -915,10 +1405,10 @@ export default function CreateListingWizard({
                   )}
                   <span className="text-xs font-semibold text-foreground">
                     {uploadingImages
-                      ? 'Uploading product images...'
+                      ? 'Validating & uploading product images...'
                       : totalImageCount >= MAX_LISTING_IMAGES
                         ? `Maximum ${MAX_LISTING_IMAGES} images attached`
-                        : 'Tap to add product photos (JPG, PNG, WebP)'}
+                        : 'Tap to add product photos (JPG, PNG, WebP · ≥600×600px)'}
                   </span>
                 </button>
 
@@ -950,6 +1440,30 @@ export default function CreateListingWizard({
                           >
                             Set Cover
                           </button>
+                        )}
+                        {imageUrls.length > 1 && (
+                          <div className="absolute bottom-1.5 right-1.5 flex items-center gap-1">
+                            {idx > 0 && (
+                              <button
+                                type="button"
+                                onClick={() => handleMoveImage(idx, -1)}
+                                aria-label={`Move image ${idx + 1} left`}
+                                className="w-5 h-5 rounded bg-black/75 text-white flex items-center justify-center hover:bg-black cursor-pointer"
+                              >
+                                <ChevronLeft className="w-3 h-3" aria-hidden="true" />
+                              </button>
+                            )}
+                            {idx < imageUrls.length - 1 && (
+                              <button
+                                type="button"
+                                onClick={() => handleMoveImage(idx, 1)}
+                                aria-label={`Move image ${idx + 1} right`}
+                                className="w-5 h-5 rounded bg-black/75 text-white flex items-center justify-center hover:bg-black cursor-pointer"
+                              >
+                                <ChevronRight className="w-3 h-3" aria-hidden="true" />
+                              </button>
+                            )}
+                          </div>
                         )}
                         <button
                           type="button"
@@ -1016,7 +1530,9 @@ export default function CreateListingWizard({
                 ) : (
                   <div className="space-y-3">
                     <p className="text-xs text-muted-foreground">
-                      Paste YouTube or TikTok URLs, or upload a short MP4/WebM/MOV clip (max 25 MB).
+                      Paste YouTube or TikTok URLs, or upload an MP4/WebM/MOV clip (up to{' '}
+                      {planEntitlements.maxVideoSeconds}s · {planEntitlements.maxVideoSizeMb} MB on{' '}
+                      {planSpec.name}).
                     </p>
 
                     <input
@@ -1192,14 +1708,17 @@ export default function CreateListingWizard({
                 type="button"
                 disabled={
                   !isVerifiedActiveSeller ||
+                  imageUrls.length === 0 ||
                   submittingAction !== null ||
                   uploadingImages ||
                   uploadingVideo
                 }
                 title={
-                  isVerifiedActiveSeller
-                    ? 'Publish listing immediately to Marketplace Feed'
-                    : 'Seller Verification Required to Publish'
+                  !isVerifiedActiveSeller
+                    ? 'Seller Verification Required to Publish'
+                    : imageUrls.length === 0
+                      ? 'Upload at least 1 real product image before publishing'
+                      : 'Publish listing immediately to Marketplace Feed'
                 }
                 onClick={() => handleSubmitListing(true)}
                 className="inline-flex items-center gap-1.5 px-5 py-2.5 text-xs font-bold uppercase tracking-wider text-white bg-[#2E5339] hover:bg-[#23412C] dark:bg-[#3A6B49] dark:hover:bg-[#305A3D] disabled:opacity-45 rounded-xl cursor-pointer"

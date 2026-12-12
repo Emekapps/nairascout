@@ -11,17 +11,52 @@ import {
 import { sql } from 'drizzle-orm';
 import type { CommissionBreakdown } from '@/lib/commission-engine';
 import type { ListingVideoLink } from '@/lib/media/video-links';
+import type {
+  DeliveryCoverageConfig,
+  ListingTermsSnapshot,
+  StructuredSpecEntry,
+} from '@/lib/listing-governance';
 import { users, sellerProfiles, subscriptionPlanEnum } from './schema';
+
+// NS-PRD8-001: Canonical Seller Product Catalogue entity decoupled from time-bounded listing instances
+export const products = pgTable('products', {
+  id: text('id').primaryKey(),
+  sellerProfileId: uuid('seller_profile_id')
+    .notNull()
+    .references(() => sellerProfiles.id, { onDelete: 'restrict' }),
+  ownerUserId: uuid('owner_user_id')
+    .notNull()
+    .references(() => users.id, { onDelete: 'restrict' }),
+  title: text('title').notNull(),
+  shortDescription: text('short_description'),
+  description: text('description').notNull(),
+  category: text('category').notNull(),
+  subcategory: text('subcategory'),
+  brand: text('brand'),
+  modelNumber: text('model_number'),
+  condition: text('condition').default('NEW').notNull(),
+  structuredSpecs: jsonb('structured_specs').$type<StructuredSpecEntry[]>().default([]).notNull(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
+  createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+});
 
 export const productListings = pgTable('product_listings', {
   id: text('id').primaryKey(),
   productId: text('product_id').notNull(),
   title: text('title').notNull(),
+  shortDescription: text('short_description'),
   description: text('description').notNull(),
   category: text('category').notNull(),
+  subcategory: text('subcategory'),
+  brand: text('brand'),
+  modelNumber: text('model_number'),
+  condition: text('condition').default('NEW').notNull(),
+  structuredSpecs: jsonb('structured_specs').$type<StructuredSpecEntry[]>().default([]).notNull(),
   priceKobo: bigint('price_kobo', { mode: 'number' }).notNull(),
   deliveryFeeKobo: bigint('delivery_fee_kobo', { mode: 'number' }).notNull(),
   stock: integer('stock').notNull(),
+  lowStockThreshold: integer('low_stock_threshold').default(5).notNull(),
+  availabilityStatus: text('availability_status').default('IN_STOCK').notNull(),
   sellerScoutId: uuid('seller_scout_id')
     .notNull()
     .references(() => users.id, { onDelete: 'restrict' }),
@@ -32,13 +67,32 @@ export const productListings = pgTable('product_listings', {
   sellerCity: text('seller_city').notNull(),
   sellerLga: text('seller_lga'),
   status: text('status').default('DRAFT').notNull(), // 'DRAFT' | 'PUBLISHED' | 'EXPIRED' | 'WITHDRAWN' | 'SUSPENDED'
+  moderationStatus: text('moderation_status').default('APPROVED').notNull(), // 'APPROVED' | 'PENDING_REVIEW' | 'CHANGES_REQUIRED' | 'REJECTED'
+  moderationNotes: text('moderation_notes'),
+  moderatedBy: uuid('moderated_by'),
+  moderatedAt: timestamp('moderated_at', { withTimezone: true }),
   imageSeed: text('image_seed').notNull(),
   imageUrl: text('image_url').notNull(),
   imageUrls: jsonb('image_urls').$type<string[]>().default([]).notNull(),
   videoLinks: jsonb('video_links').$type<ListingVideoLink[]>().default([]).notNull(),
   daysRemaining: integer('days_remaining').default(10).notNull(),
+  expiresAt: timestamp('expires_at', { withTimezone: true }),
+  expiryReminderSentAt: timestamp('expiry_reminder_sent_at', { withTimezone: true }),
+  expiryNotifiedAt: timestamp('expiry_notified_at', { withTimezone: true }),
   specifications: jsonb('specifications').$type<string[]>().default([]).notNull(),
+  deliveryCoverage: jsonb('delivery_coverage')
+    .$type<DeliveryCoverageConfig>()
+    .default({
+      states: ['Nationwide'],
+      estimatedDeliveryDays: '2–5 business days',
+      pickupAvailable: false,
+      pickupArea: null,
+    })
+    .notNull(),
+  returnPolicyTemplate: text('return_policy_template').default('STANDARD_7_DAY').notNull(),
   returnPolicy: text('return_policy').notNull(),
+  warrantyTemplate: text('warranty_template').default('SELLER_WARRANTY').notNull(),
+  warrantyDuration: text('warranty_duration'),
   warranty: text('warranty').notNull(),
   impressions: integer('impressions').default(0).notNull(),
   referralShares: integer('referral_shares').default(0).notNull(),
@@ -93,6 +147,7 @@ export const marketplaceOrders = pgTable('marketplace_orders', {
   fulfilmentStatus: text('fulfilment_status').default('Paid').notNull(),
   fulfilmentDeadline: timestamp('fulfilment_deadline', { withTimezone: true }).notNull(),
   commissionSnapshot: jsonb('commission_snapshot').$type<CommissionBreakdown>().notNull(),
+  termsSnapshot: jsonb('terms_snapshot').$type<ListingTermsSnapshot | null>(),
   createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
 });
 
@@ -171,6 +226,37 @@ export const listingPublicationEvents = pgTable('listing_publication_events', {
   billingMonth: text('billing_month').notNull(),
   eventType: text('event_type').notNull(), // 'FIRST_PUBLISH' | 'REPUBLISH'
   planAtPublish: text('plan_at_publish').notNull(),
+  expiresAt: timestamp('expires_at', { withTimezone: true }),
+  createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+});
+
+// NS-PRD8-018: Append-only Listing Audit & Change History (immutable record for Sellers & Admins)
+export const listingHistory = pgTable('listing_history', {
+  id: uuid('id').defaultRandom().primaryKey(),
+  listingId: text('listing_id').notNull(),
+  productId: text('product_id').notNull(),
+  sellerProfileId: uuid('seller_profile_id').notNull(),
+  actorUserId: uuid('actor_user_id'),
+  actorRole: text('actor_role').notNull(), // 'SELLER' | 'ADMIN' | 'SYSTEM'
+  eventType: text('event_type').notNull(), // 'CREATED' | 'EDITED' | 'PUBLISHED' | 'REPUBLISHED' | 'WITHDRAWN' | 'EXPIRED' | 'AVAILABILITY_CHANGED' | 'STOCK_ADJUSTED' | 'MODERATED' | 'DRAFT_DELETED'
+  beforeSnapshot: jsonb('before_snapshot').$type<Record<string, unknown> | null>(),
+  afterSnapshot: jsonb('after_snapshot').$type<Record<string, unknown> | null>(),
+  reason: text('reason'),
+  createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+});
+
+// NS-PRD8-008: Append-only Inventory Movement Ledger
+export const inventoryLedger = pgTable('inventory_ledger', {
+  id: uuid('id').defaultRandom().primaryKey(),
+  listingId: text('listing_id').notNull(),
+  sellerProfileId: uuid('seller_profile_id').notNull(),
+  actorUserId: uuid('actor_user_id'),
+  delta: integer('delta').notNull(),
+  previousStock: integer('previous_stock').notNull(),
+  newStock: integer('new_stock').notNull(),
+  source: text('source').notNull(), // 'INITIAL' | 'SELLER_EDIT' | 'CHECKOUT_DEDUCTION' | 'ORDER_RESTORE'
+  orderId: text('order_id'),
+  reason: text('reason'),
   createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
 });
 
@@ -742,6 +828,126 @@ export async function ensureCommerceTables(
       await executeSql(sql`
         CREATE UNIQUE INDEX IF NOT EXISTS seller_sub_tx_idempotency_unique
           ON public.seller_subscription_transactions(idempotency_key);
+      `);
+      // NS-PRD8-001..022: Blueprint Part D & PRD Module 8 canonical catalogue, moderation, expiry & history
+      await executeSql(sql`
+        ALTER TABLE public.listing_categories
+          ADD COLUMN IF NOT EXISTS parent_id uuid REFERENCES public.listing_categories(id) ON DELETE SET NULL,
+          ADD COLUMN IF NOT EXISTS spec_schema jsonb NOT NULL DEFAULT '{"fields":[],"requiredDisclosures":[]}'::jsonb;
+      `);
+      await executeSql(sql`
+        CREATE TABLE IF NOT EXISTS public.products (
+          id text PRIMARY KEY,
+          seller_profile_id uuid NOT NULL REFERENCES public.seller_profiles(id) ON DELETE RESTRICT,
+          owner_user_id uuid NOT NULL REFERENCES public.users(id) ON DELETE RESTRICT,
+          title text NOT NULL,
+          short_description text,
+          description text NOT NULL,
+          category text NOT NULL,
+          subcategory text,
+          brand text,
+          model_number text,
+          condition text NOT NULL DEFAULT 'NEW',
+          structured_specs jsonb NOT NULL DEFAULT '[]'::jsonb,
+          updated_at timestamptz NOT NULL DEFAULT now(),
+          created_at timestamptz NOT NULL DEFAULT now()
+        );
+      `);
+      await executeSql(sql`
+        ALTER TABLE public.product_listings
+          ADD COLUMN IF NOT EXISTS short_description text,
+          ADD COLUMN IF NOT EXISTS subcategory text,
+          ADD COLUMN IF NOT EXISTS brand text,
+          ADD COLUMN IF NOT EXISTS model_number text,
+          ADD COLUMN IF NOT EXISTS condition text NOT NULL DEFAULT 'NEW',
+          ADD COLUMN IF NOT EXISTS structured_specs jsonb NOT NULL DEFAULT '[]'::jsonb,
+          ADD COLUMN IF NOT EXISTS low_stock_threshold integer NOT NULL DEFAULT 5,
+          ADD COLUMN IF NOT EXISTS availability_status text NOT NULL DEFAULT 'IN_STOCK',
+          ADD COLUMN IF NOT EXISTS moderation_status text NOT NULL DEFAULT 'APPROVED',
+          ADD COLUMN IF NOT EXISTS moderation_notes text,
+          ADD COLUMN IF NOT EXISTS moderated_by uuid,
+          ADD COLUMN IF NOT EXISTS moderated_at timestamptz,
+          ADD COLUMN IF NOT EXISTS expires_at timestamptz,
+          ADD COLUMN IF NOT EXISTS expiry_reminder_sent_at timestamptz,
+          ADD COLUMN IF NOT EXISTS expiry_notified_at timestamptz,
+          ADD COLUMN IF NOT EXISTS delivery_coverage jsonb NOT NULL DEFAULT '{"states":["Nationwide"],"estimatedDeliveryDays":"2–5 business days","pickupAvailable":false,"pickupArea":null}'::jsonb,
+          ADD COLUMN IF NOT EXISTS return_policy_template text NOT NULL DEFAULT 'STANDARD_7_DAY',
+          ADD COLUMN IF NOT EXISTS warranty_template text NOT NULL DEFAULT 'SELLER_WARRANTY',
+          ADD COLUMN IF NOT EXISTS warranty_duration text;
+      `);
+      await executeSql(sql`
+        ALTER TABLE public.listing_publication_events
+          ADD COLUMN IF NOT EXISTS expires_at timestamptz;
+      `);
+      await executeSql(sql`
+        ALTER TABLE public.marketplace_orders
+          ADD COLUMN IF NOT EXISTS terms_snapshot jsonb;
+      `);
+      await executeSql(sql`
+        CREATE TABLE IF NOT EXISTS public.listing_history (
+          id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+          listing_id text NOT NULL,
+          product_id text NOT NULL,
+          seller_profile_id uuid NOT NULL,
+          actor_user_id uuid,
+          actor_role text NOT NULL,
+          event_type text NOT NULL,
+          before_snapshot jsonb,
+          after_snapshot jsonb,
+          reason text,
+          created_at timestamptz NOT NULL DEFAULT now()
+        );
+      `);
+      await executeSql(sql`
+        CREATE INDEX IF NOT EXISTS idx_listing_history_listing_created
+          ON public.listing_history(listing_id, created_at DESC);
+      `);
+      await executeSql(sql`
+        CREATE TABLE IF NOT EXISTS public.inventory_ledger (
+          id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+          listing_id text NOT NULL,
+          seller_profile_id uuid NOT NULL,
+          actor_user_id uuid,
+          delta integer NOT NULL,
+          previous_stock integer NOT NULL,
+          new_stock integer NOT NULL,
+          source text NOT NULL,
+          order_id text,
+          reason text,
+          created_at timestamptz NOT NULL DEFAULT now()
+        );
+      `);
+      await executeSql(sql`
+        CREATE INDEX IF NOT EXISTS idx_inventory_ledger_listing_created
+          ON public.inventory_ledger(listing_id, created_at DESC);
+      `);
+      // Backfill canonical products rows and 10-day timestamps for existing listings
+      await executeSql(sql`
+        INSERT INTO public.products (
+          id, seller_profile_id, owner_user_id, title, short_description, description,
+          category, subcategory, brand, model_number, condition, structured_specs, created_at, updated_at
+        )
+        SELECT DISTINCT ON (pl.product_id)
+          pl.product_id, pl.seller_profile_id, pl.seller_scout_id, pl.title, pl.short_description, pl.description,
+          pl.category, pl.subcategory, pl.brand, pl.model_number, pl.condition, pl.structured_specs, pl.created_at, pl.updated_at
+        FROM public.product_listings pl
+        ON CONFLICT (id) DO NOTHING;
+      `);
+      await executeSql(sql`
+        UPDATE public.product_listings
+        SET expires_at = published_at + interval '10 days'
+        WHERE published_at IS NOT NULL
+          AND expires_at IS NULL
+          AND status = 'PUBLISHED';
+      `);
+      await executeSql(sql`
+        UPDATE public.product_listings
+        SET availability_status = CASE
+          WHEN stock <= 0 THEN 'OUT_OF_STOCK'
+          WHEN stock <= low_stock_threshold THEN 'LOW_STOCK'
+          ELSE 'IN_STOCK'
+        END
+        WHERE availability_status NOT IN ('TEMPORARILY_UNAVAILABLE', 'DISCONTINUED');
       `);
     })().catch((err) => {
       globalForDdl.__nsCommerceTablesReady = undefined;

@@ -33,7 +33,11 @@ import MarketplaceView from './MarketplaceView';
 import ReferralsView from './ReferralsView';
 import NetworkView, { type NetworkSubTab } from './NetworkView';
 import WalletView from './WalletView';
-import SellerHubView from './SellerHubView';
+import type {
+  ReturnPolicyTemplateCode,
+  WarrantyTemplateCode,
+} from '@/lib/listing-governance';
+import SellerHubView, { type SellerListingUpdatePatch } from './SellerHubView';
 import CheckoutDrawer from './CheckoutDrawer';
 import ReferProductModal from './ReferProductModal';
 import { ScoutSelectionPanel } from './referrals/ScoutSelectionPanel';
@@ -159,8 +163,8 @@ export default function NairaScoutApp({
 
   const callJsonApi = async (
     url: string,
-    body: Record<string, unknown>,
-    method: 'POST' | 'PATCH' = 'POST'
+    body?: Record<string, unknown>,
+    method: 'POST' | 'PATCH' | 'DELETE' = 'POST'
   ) => {
     const res = await fetch(url, {
       method,
@@ -168,7 +172,7 @@ export default function NairaScoutApp({
         'Content-Type': 'application/json',
         'X-Requested-With': 'NairaScout',
       },
-      body: JSON.stringify(body),
+      body: method === 'DELETE' ? undefined : JSON.stringify(body ?? {}),
     });
     const data = await res.json();
     if (!res.ok) {
@@ -356,18 +360,11 @@ export default function NairaScoutApp({
 
   const handleUpdateListing = async (
     listingId: string,
-    patch: {
-      title?: string;
-      category?: string;
-      priceNaira?: number;
-      deliveryFeeNaira?: number;
-      stock?: number;
-      description?: string;
-    }
+    patch: SellerListingUpdatePatch
   ): Promise<boolean> => {
     const data = await callJsonApi(
       `/api/seller/listings/${encodeURIComponent(listingId)}`,
-      patch,
+      patch as Record<string, unknown>,
       'PATCH'
     );
     if (!data?.listing) return false;
@@ -376,6 +373,18 @@ export default function NairaScoutApp({
       'ok',
       `Listing "${data.listing.title}" updated without using a monthly publication slot.`
     );
+    return true;
+  };
+
+  const handleDeleteDraftListing = async (listingId: string): Promise<boolean> => {
+    const data = await callJsonApi(
+      `/api/seller/listings/${encodeURIComponent(listingId)}`,
+      undefined,
+      'DELETE'
+    );
+    if (!data?.ok) return false;
+    invalidateScoutQueries();
+    showFeedback('ok', 'Draft listing deleted.');
     return true;
   };
 
@@ -658,6 +667,7 @@ export default function NairaScoutApp({
               onPublishListing={handlePublishListing}
               onWithdrawListing={handleWithdrawListing}
               onUpdateListing={handleUpdateListing}
+              onDeleteDraftListing={handleDeleteDraftListing}
               onSelectPlan={handleSelectPlan}
               onManageSubscription={handleManageSubscription}
               onToggleStorePause={handleToggleStorePause}
@@ -714,11 +724,25 @@ export default function NairaScoutApp({
           initialSnapshot={snapshot}
           initialDraft={{
             title: duplicateProduct.title,
+            shortDescription: duplicateProduct.shortDescription || '',
             category: duplicateProduct.category,
+            subcategory: duplicateProduct.subcategory || '',
+            brand: duplicateProduct.brand || '',
+            modelNumber: duplicateProduct.modelNumber || '',
+            condition: duplicateProduct.condition || 'NEW',
+            structuredSpecs: duplicateProduct.structuredSpecs ?? [],
             stock: '',
             priceNaira: String(Math.round(duplicateProduct.priceKobo / 100)),
             deliveryFeeNaira: '',
             description: duplicateProduct.description,
+            deliveryCoverage: duplicateProduct.deliveryCoverage,
+            returnPolicyTemplate: duplicateProduct.returnPolicyTemplate as
+              | ReturnPolicyTemplateCode
+              | undefined,
+            warrantyTemplate: duplicateProduct.warrantyTemplate as
+              | WarrantyTemplateCode
+              | undefined,
+            warrantyDuration: duplicateProduct.warrantyDuration || '',
             imageUrls:
               duplicateProduct.imageUrls && duplicateProduct.imageUrls.length > 0
                 ? duplicateProduct.imageUrls

@@ -21,6 +21,7 @@ import {
   adminDecideAppeal,
   adminDecideMakerCheckerRequest,
   adminManageRestriction,
+  adminModerateListing,
   adminReinstateClosedAccount,
   adminReviewRecoveryRequest,
   adminReviewVerification,
@@ -259,6 +260,25 @@ export async function POST(req: NextRequest) {
         ok: true,
         recovery: result.request,
         withdrawalCooldownUntil: result.withdrawalCooldownUntil,
+        admin: await getAdminConsoleSnapshot(identity.userId),
+      });
+    }
+
+    // NS-PRD8-016: Listing moderation actions (Approve / Request Changes / Reject / Suspend / Reinstate)
+    if (action === 'moderate_listing') {
+      const listing = await adminModerateListing(identity.userId, {
+        listingId: String(body.listingId || ''),
+        decision: body.decision as
+          | 'APPROVE'
+          | 'REQUEST_CHANGES'
+          | 'REJECT'
+          | 'SUSPEND'
+          | 'REINSTATE',
+        notes: String(body.notes || ''),
+      });
+      return NextResponse.json({
+        ok: true,
+        listing,
         admin: await getAdminConsoleSnapshot(identity.userId),
       });
     }

@@ -237,8 +237,8 @@ export function VerifiedSellerFab({
         setCardError(`"${file.name}" skipped — JPG, PNG, or WebP only.`);
         continue;
       }
-      if (file.size > 5 * 1024 * 1024) {
-        setCardError(`"${file.name}" exceeds the 5 MB limit.`);
+      if (file.size > 10 * 1024 * 1024) {
+        setCardError(`"${file.name}" exceeds the 10 MB image limit.`);
         continue;
       }
       valid.push({ kind: 'image', file, previewUrl: URL.createObjectURL(file) });
@@ -302,8 +302,8 @@ export function VerifiedSellerFab({
       setCardError('Use MP4, WebM, or MOV video files only.');
       return;
     }
-    if (file.size > 25 * 1024 * 1024) {
-      setCardError('Video file cannot exceed 25 MB.');
+    if (file.size > 1024 * 1024 * 1024) {
+      setCardError('Video file cannot exceed 1 GB.');
       return;
     }
     setBusyUpload(true);
@@ -439,7 +439,7 @@ export function VerifiedSellerFab({
                     <div className="min-w-0">
                       <p className="text-xs font-bold text-foreground">Image uploader</p>
                       <p className="text-[11px] text-muted-foreground">
-                        Pick up to {MAX_LISTING_IMAGES} photos from device memory
+                        Pick up to {MAX_LISTING_IMAGES} photos (JPG/PNG/WebP, ≥600×600px, max 10 MB)
                       </p>
                     </div>
                   </button>

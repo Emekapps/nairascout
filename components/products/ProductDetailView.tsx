@@ -265,9 +265,24 @@ export default function ProductDetailView({
 
   const isExpiredReferral = activeReferralEvent?.status === 'expired';
   const hasActiveReferral = Boolean(activeReferralEvent && !isExpiredReferral);
-  const outOfStock = liveProduct.stock <= 0;
+  const outOfStock =
+    liveProduct.stock <= 0 ||
+    liveProduct.availabilityStatus === 'OUT_OF_STOCK' ||
+    liveProduct.availabilityStatus === 'TEMPORARILY_UNAVAILABLE' ||
+    liveProduct.availabilityStatus === 'DISCONTINUED';
+  const unavailableLabel =
+    liveProduct.availabilityStatus === 'TEMPORARILY_UNAVAILABLE'
+      ? 'Temporarily Unavailable'
+      : liveProduct.availabilityStatus === 'DISCONTINUED'
+        ? 'Discontinued'
+        : 'Out of Stock';
+  const isModerationBlocked =
+    Boolean(liveProduct.moderationStatus) && liveProduct.moderationStatus !== 'APPROVED';
+  const isListingExpired =
+    liveProduct.status !== 'PUBLISHED' ||
+    (Boolean(liveProduct.expiresAt) && liveProduct.daysRemaining <= 0);
   const storePaused = Boolean(liveProduct.isStorePaused);
-  const purchaseDisabled = outOfStock || storePaused;
+  const purchaseDisabled = outOfStock || storePaused || isModerationBlocked || isListingExpired;
   const effectiveQuantity = outOfStock
     ? 1
     : Math.max(1, Math.min(liveProduct.stock, selectedQuantity));
@@ -887,9 +902,11 @@ export default function ProductDetailView({
                   <span className="font-numeric tabular-nums">
                     {storePaused
                       ? 'Store Paused — Purchases Disabled'
-                      : outOfStock
-                        ? 'Out of Stock'
-                        : `${hasActiveReferral ? 'BUY VIA REFERRAL' : 'BUY DIRECT'} — ${formatWholeNaira(totalWithDeliveryKobo)}`}
+                      : isModerationBlocked || isListingExpired
+                        ? 'Listing Unavailable'
+                        : outOfStock
+                          ? unavailableLabel
+                          : `${hasActiveReferral ? 'BUY VIA REFERRAL' : 'BUY DIRECT'} — ${formatWholeNaira(totalWithDeliveryKobo)}`}
                   </span>
                 </button>
 
@@ -966,7 +983,55 @@ export default function ProductDetailView({
                   </button>
                   {openAccordions.specs && (
                     <div className="pb-4 space-y-2.5 text-xs text-[#596059] dark:text-[#B2B8B2] leading-relaxed">
+                      {liveProduct.shortDescription && (
+                        <p className="font-semibold text-[#1E241E] dark:text-[#F4F2ED]">
+                          {liveProduct.shortDescription}
+                        </p>
+                      )}
+                      {(liveProduct.brand ||
+                        liveProduct.modelNumber ||
+                        liveProduct.condition ||
+                        liveProduct.subcategory) && (
+                        <div className="grid grid-cols-2 gap-2 p-2.5 rounded-lg bg-muted/40 border border-border/70 text-[11px]">
+                          {liveProduct.condition && (
+                            <p>
+                              <strong className="text-[#1E241E] dark:text-[#F4F2ED]">Condition:</strong>{' '}
+                              {liveProduct.condition}
+                            </p>
+                          )}
+                          {liveProduct.brand && (
+                            <p>
+                              <strong className="text-[#1E241E] dark:text-[#F4F2ED]">Brand:</strong>{' '}
+                              {liveProduct.brand}
+                            </p>
+                          )}
+                          {liveProduct.modelNumber && (
+                            <p>
+                              <strong className="text-[#1E241E] dark:text-[#F4F2ED]">Model:</strong>{' '}
+                              {liveProduct.modelNumber}
+                            </p>
+                          )}
+                          {liveProduct.subcategory && (
+                            <p>
+                              <strong className="text-[#1E241E] dark:text-[#F4F2ED]">Subcategory:</strong>{' '}
+                              {liveProduct.subcategory}
+                            </p>
+                          )}
+                        </div>
+                      )}
                       <p className="whitespace-pre-line">{liveProduct.description}</p>
+                      {liveProduct.structuredSpecs && liveProduct.structuredSpecs.length > 0 && (
+                        <dl className="grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-1.5 pt-1 border-t border-border/60">
+                          {liveProduct.structuredSpecs.map((entry, idx) => (
+                            <div key={`${entry.key}-${idx}`} className="flex justify-between gap-2 text-[11px]">
+                              <dt className="font-semibold text-[#1E241E] dark:text-[#F4F2ED]">
+                                {entry.key}:
+                              </dt>
+                              <dd className="text-right">{entry.value}</dd>
+                            </div>
+                          ))}
+                        </dl>
+                      )}
                       {liveProduct.specifications && liveProduct.specifications.length > 0 && (
                         <ul className="space-y-1 list-disc list-inside text-[#1E241E] dark:text-[#F4F2ED]">
                           {liveProduct.specifications.map((spec) => (
@@ -1014,6 +1079,30 @@ export default function ProductDetailView({
                         </span>{' '}
                         (excluded from referral commission pool)
                       </p>
+                      {liveProduct.deliveryCoverage && (
+                        <>
+                          <p>
+                            <strong className="text-[#1E241E] dark:text-[#F4F2ED]">
+                              Delivery Coverage:
+                            </strong>{' '}
+                            {liveProduct.deliveryCoverage.states?.join(', ') || 'Nationwide'}
+                            {liveProduct.deliveryCoverage.estimatedDeliveryDays
+                              ? ` · Est. ${liveProduct.deliveryCoverage.estimatedDeliveryDays}`
+                              : ''}
+                          </p>
+                          {liveProduct.deliveryCoverage.pickupAvailable && (
+                            <p>
+                              <strong className="text-[#1E241E] dark:text-[#F4F2ED]">
+                                Local Pickup:
+                              </strong>{' '}
+                              Available
+                              {liveProduct.deliveryCoverage.pickupArea
+                                ? ` (${liveProduct.deliveryCoverage.pickupArea})`
+                                : ''}
+                            </p>
+                          )}
+                        </>
+                      )}
                       <p>
                         Seller fulfils within 10 calendar days of verified payment. Commissions
                         stay Pending until delivery confirmation and dispute checks pass.
@@ -1154,11 +1243,13 @@ export default function ProductDetailView({
             <span className="truncate">
               {storePaused
                 ? 'Store Paused'
-                : outOfStock
-                  ? 'Out of Stock'
-                  : hasActiveReferral
-                    ? 'BUY REFERRAL'
-                    : 'BUY DIRECT'}
+                : isModerationBlocked || isListingExpired
+                  ? 'Unavailable'
+                  : outOfStock
+                    ? unavailableLabel
+                    : hasActiveReferral
+                      ? 'BUY REFERRAL'
+                      : 'BUY DIRECT'}
             </span>
           </button>
           <button

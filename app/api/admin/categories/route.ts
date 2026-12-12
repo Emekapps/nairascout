@@ -8,12 +8,14 @@ import {
 } from '@/lib/auth/session';
 import {
   adminCreateListingCategory,
+  adminMigrateCategoryListings,
   adminUpdateListingCategory,
   getAdminConsoleSnapshot,
   getListingCategories,
 } from '@/lib/nairascout-store';
+import type { CategorySpecSchema } from '@/lib/listing-governance';
 
-// NS-GOV-005: Admin-managed product listing categories (read for platform admins, write for SUPER_ADMIN)
+// NS-GOV-005 & NS-PRD8-009: Admin-managed product listing categories, subcategories, spec schemas & migration
 export async function GET(req: NextRequest) {
   const identity = await extractSessionIdentityFromRequest(req);
   if (!identity) {
@@ -47,9 +49,29 @@ export async function POST(req: NextRequest) {
   try {
     await assertAdminAal2Session(req);
     const body = await req.json();
+
+    if (body?.action === 'migrate') {
+      const migration = await adminMigrateCategoryListings(identity.userId, {
+        fromCategoryId: String(body?.fromCategoryId || ''),
+        toCategoryId: String(body?.toCategoryId || ''),
+        deactivateSource: Boolean(body?.deactivateSource),
+      });
+      return NextResponse.json({
+        ok: true,
+        migration,
+        categories: await getListingCategories({ includeInactive: true }),
+        admin: await getAdminConsoleSnapshot(identity.userId),
+      });
+    }
+
     const category = await adminCreateListingCategory(identity.userId, {
+      parentId: typeof body?.parentId === 'string' && body.parentId.trim() ? body.parentId.trim() : null,
       name: String(body?.name || ''),
       description: typeof body?.description === 'string' ? body.description : null,
+      specSchema:
+        body?.specSchema && typeof body.specSchema === 'object'
+          ? (body.specSchema as CategorySpecSchema)
+          : undefined,
       isActive: body?.isActive !== false,
       sortOrder: body?.sortOrder !== undefined ? Number(body.sortOrder) : 0,
     });
@@ -81,14 +103,39 @@ export async function PATCH(req: NextRequest) {
   try {
     await assertAdminAal2Session(req);
     const body = await req.json();
+
+    if (body?.action === 'migrate') {
+      const migration = await adminMigrateCategoryListings(identity.userId, {
+        fromCategoryId: String(body?.fromCategoryId || ''),
+        toCategoryId: String(body?.toCategoryId || ''),
+        deactivateSource: Boolean(body?.deactivateSource),
+      });
+      return NextResponse.json({
+        ok: true,
+        migration,
+        categories: await getListingCategories({ includeInactive: true }),
+        admin: await getAdminConsoleSnapshot(identity.userId),
+      });
+    }
+
     const category = await adminUpdateListingCategory(identity.userId, {
       id: String(body?.id || ''),
+      parentId:
+        body?.parentId !== undefined
+          ? body.parentId === null || body.parentId === ''
+            ? null
+            : String(body.parentId)
+          : undefined,
       name: typeof body?.name === 'string' ? body.name : undefined,
       description:
         body?.description !== undefined
           ? body.description === null
             ? null
             : String(body.description)
+          : undefined,
+      specSchema:
+        body?.specSchema && typeof body.specSchema === 'object'
+          ? (body.specSchema as CategorySpecSchema)
           : undefined,
       isActive: typeof body?.isActive === 'boolean' ? body.isActive : undefined,
       sortOrder: body?.sortOrder !== undefined ? Number(body.sortOrder) : undefined,

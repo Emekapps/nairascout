@@ -13,6 +13,7 @@ import {
   check,
 } from 'drizzle-orm/pg-core';
 import { sql } from 'drizzle-orm';
+import type { CategorySpecSchema } from '@/lib/listing-governance';
 
 // ============================================================================
 // 1. ENUMS (Decoupled State Dimensions — Section 9 Non-Destructive Upgrade)
@@ -521,9 +522,14 @@ export const nigerianLgas = pgTable(
 
 export const listingCategories = pgTable('listing_categories', {
   id: uuid('id').defaultRandom().primaryKey(),
+  parentId: uuid('parent_id'),
   name: text('name').notNull().unique(),
   slug: text('slug').notNull().unique(),
   description: text('description'),
+  specSchema: jsonb('spec_schema')
+    .$type<CategorySpecSchema>()
+    .default({ fields: [], requiredDisclosures: [] })
+    .notNull(),
   isActive: boolean('is_active').default(true).notNull(),
   sortOrder: integer('sort_order').default(0).notNull(),
   createdBy: uuid('created_by').references(() => users.id, { onDelete: 'set null' }),

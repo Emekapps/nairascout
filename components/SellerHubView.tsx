@@ -12,6 +12,9 @@ import {
   Camera,
   CheckCircle2,
   ChevronDown,
+  ChevronLeft,
+  ChevronRight,
+  History,
   Loader2,
   Lock,
   PackagePlus,
@@ -24,11 +27,15 @@ import {
   Settings,
   ShieldCheck,
   Store,
+  Trash2,
   TrendingUp,
   Users,
+  X,
   XCircle,
 } from '@/components/icons';
 import type {
+  InventoryLedgerEntryDTO,
+  ListingHistoryEntryDTO,
   NairaScoutSnapshot,
   OrderFulfilmentStatus,
   ProductListing,
@@ -36,6 +43,22 @@ import type {
   SellerPlanId,
   VerificationDocumentType,
 } from '@/lib/nairascout-store';
+import {
+  DEFAULT_LOW_STOCK_THRESHOLD,
+  MAX_BRAND_CHARS,
+  MAX_FULL_DESC_CHARS,
+  MAX_MODEL_CHARS,
+  MAX_SHORT_DESC_CHARS,
+  MAX_TITLE_CHARS,
+  MIN_UNIT_PRICE_NAIRA,
+  RETURN_POLICY_TEMPLATES,
+  WARRANTY_TEMPLATES,
+  type DeliveryCoverageConfig,
+  type ProductCondition,
+  type ReturnPolicyTemplateCode,
+  type StructuredSpecEntry,
+  type WarrantyTemplateCode,
+} from '@/lib/listing-governance';
 import {
   calculateProratedUpgradeKobo,
   getSellerPublicationCycleWindow,
@@ -76,6 +99,30 @@ import {
 export type SellerViewMode = 'all' | 'setup' | 'hub' | 'listings' | 'orders';
 export type SellerHubTab = 'overview' | 'analytics' | 'finance' | 'plans' | 'settings' | 'team';
 
+export interface SellerListingUpdatePatch {
+  title?: string;
+  shortDescription?: string | null;
+  category?: string;
+  subcategory?: string | null;
+  brand?: string | null;
+  modelNumber?: string | null;
+  condition?: ProductCondition;
+  structuredSpecs?: StructuredSpecEntry[];
+  priceNaira?: number;
+  deliveryFeeNaira?: number;
+  stock?: number;
+  lowStockThreshold?: number;
+  availabilityOverride?: 'AUTO' | 'TEMPORARILY_UNAVAILABLE' | 'DISCONTINUED';
+  description?: string;
+  imageUrls?: string[];
+  videoLinks?: string[];
+  deliveryCoverage?: DeliveryCoverageConfig;
+  returnPolicyTemplate?: ReturnPolicyTemplateCode;
+  returnPolicyCustomNote?: string | null;
+  warrantyTemplate?: WarrantyTemplateCode;
+  warrantyDuration?: string | null;
+}
+
 interface SellerHubViewProps {
   snapshot: NairaScoutSnapshot;
   viewMode?: SellerViewMode;
@@ -86,15 +133,9 @@ interface SellerHubViewProps {
   onWithdrawListing?: (listingId: string) => Promise<void>;
   onUpdateListing?: (
     listingId: string,
-    patch: {
-      title?: string;
-      category?: string;
-      priceNaira?: number;
-      deliveryFeeNaira?: number;
-      stock?: number;
-      description?: string;
-    }
+    patch: SellerListingUpdatePatch
   ) => Promise<boolean>;
+  onDeleteDraftListing?: (listingId: string) => Promise<boolean>;
   onSelectPlan: (planId: SellerPlanId) => Promise<void>;
   onManageSubscription?: (payload: {
     operation: 'purchase' | 'renew' | 'upgrade' | 'schedule_downgrade' | 'cancel' | 'reactivate';
@@ -169,6 +210,7 @@ export default function SellerHubView({
   onPublishListing,
   onWithdrawListing,
   onUpdateListing,
+  onDeleteDraftListing,
   onSelectPlan,
   onManageSubscription,
   onToggleStorePause,
@@ -282,14 +324,52 @@ export default function SellerHubView({
   });
   const [termsAccepted, setTermsAccepted] = useState(Boolean(savedDraft.termsAccepted));
 
-  // Inline listing edit state (NS-SEL-074)
+  // Inline listing edit & Module 8 governance state (NS-SEL-074 & NS-PRD8-012..018)
   const [editingListingId, setEditingListingId] = useState<string | null>(null);
   const [editTitle, setEditTitle] = useState('');
+  const [editShortDescription, setEditShortDescription] = useState('');
   const [editCategory, setEditCategory] = useState(defaultCategory);
+  const [editSubcategory, setEditSubcategory] = useState('');
+  const [editBrand, setEditBrand] = useState('');
+  const [editModelNumber, setEditModelNumber] = useState('');
+  const [editCondition, setEditCondition] = useState<ProductCondition>('NEW');
   const [editPriceNaira, setEditPriceNaira] = useState('');
   const [editDeliveryNaira, setEditDeliveryNaira] = useState('');
   const [editStock, setEditStock] = useState('');
+  const [editLowStockThreshold, setEditLowStockThreshold] = useState(
+    String(DEFAULT_LOW_STOCK_THRESHOLD)
+  );
+  const [editAvailabilityOverride, setEditAvailabilityOverride] = useState<
+    'AUTO' | 'TEMPORARILY_UNAVAILABLE' | 'DISCONTINUED'
+  >('AUTO');
+  const [editDeliveryStates, setEditDeliveryStates] = useState('Nationwide (Nigeria)');
+  const [editEstimatedDeliveryDays, setEditEstimatedDeliveryDays] = useState('2–5 business days');
+  const [editPickupAvailable, setEditPickupAvailable] = useState(false);
+  const [editPickupArea, setEditPickupArea] = useState('');
+  const [editReturnPolicyTemplate, setEditReturnPolicyTemplate] =
+    useState<ReturnPolicyTemplateCode>('STANDARD_7_DAY');
+  const [editReturnPolicyCustomNote, setEditReturnPolicyCustomNote] = useState('');
+  const [editWarrantyTemplate, setEditWarrantyTemplate] =
+    useState<WarrantyTemplateCode>('SELLER_WARRANTY');
+  const [editWarrantyDuration, setEditWarrantyDuration] = useState('6 months');
+  const [editImageUrls, setEditImageUrls] = useState<string[]>([]);
   const [editDescription, setEditDescription] = useState('');
+
+  const [confirmDeleteDraftId, setConfirmDeleteDraftId] = useState<string | null>(null);
+  const [deletingDraftId, setDeletingDraftId] = useState<string | null>(null);
+
+  const [historyOpenListingId, setHistoryOpenListingId] = useState<string | null>(null);
+  const [historyLoadingId, setHistoryLoadingId] = useState<string | null>(null);
+  const [historyError, setHistoryError] = useState<string | null>(null);
+  const [historyByListingId, setHistoryByListingId] = useState<
+    Record<
+      string,
+      {
+        history: ListingHistoryEntryDTO[];
+        inventory: InventoryLedgerEntryDTO[];
+      }
+    >
+  >({});
 
   // Scheduled downgrade retained-listings selector (NS-SEL-105)
   const [downgradeTargetPlan, setDowngradeTargetPlan] = useState<SellerPlanId | null>(null);
@@ -1324,11 +1404,83 @@ export default function SellerHubView({
   const startEditListing = (lst: ProductListing) => {
     setEditingListingId(lst.id);
     setEditTitle(lst.title);
+    setEditShortDescription(lst.shortDescription || '');
     setEditCategory(lst.category);
+    setEditSubcategory(lst.subcategory || '');
+    setEditBrand(lst.brand || '');
+    setEditModelNumber(lst.modelNumber || '');
+    setEditCondition(lst.condition || 'NEW');
     setEditPriceNaira(String(Math.round(lst.priceKobo / 100)));
     setEditDeliveryNaira(String(Math.round(lst.deliveryFeeKobo / 100)));
     setEditStock(String(lst.stock));
+    setEditLowStockThreshold(String(lst.lowStockThreshold ?? DEFAULT_LOW_STOCK_THRESHOLD));
+    setEditAvailabilityOverride(
+      lst.availabilityStatus === 'TEMPORARILY_UNAVAILABLE' ||
+        lst.availabilityStatus === 'DISCONTINUED'
+        ? lst.availabilityStatus
+        : 'AUTO'
+    );
+    setEditDeliveryStates(
+      lst.deliveryCoverage?.states?.length
+        ? lst.deliveryCoverage.states.join(', ')
+        : 'Nationwide (Nigeria)'
+    );
+    setEditEstimatedDeliveryDays(
+      lst.deliveryCoverage?.estimatedDeliveryDays || '2–5 business days'
+    );
+    setEditPickupAvailable(Boolean(lst.deliveryCoverage?.pickupAvailable));
+    setEditPickupArea(lst.deliveryCoverage?.pickupArea || '');
+    setEditReturnPolicyTemplate(
+      (lst.returnPolicyTemplate && lst.returnPolicyTemplate in RETURN_POLICY_TEMPLATES
+        ? lst.returnPolicyTemplate
+        : 'STANDARD_7_DAY') as ReturnPolicyTemplateCode
+    );
+    setEditReturnPolicyCustomNote('');
+    setEditWarrantyTemplate(
+      (lst.warrantyTemplate && lst.warrantyTemplate in WARRANTY_TEMPLATES
+        ? lst.warrantyTemplate
+        : 'SELLER_WARRANTY') as WarrantyTemplateCode
+    );
+    setEditWarrantyDuration(lst.warrantyDuration || '');
+    setEditImageUrls(
+      lst.imageUrls && lst.imageUrls.length > 0
+        ? lst.imageUrls
+        : lst.imageUrl
+          ? [lst.imageUrl]
+          : []
+    );
     setEditDescription(lst.description);
+  };
+
+  const toggleListingHistory = async (listingId: string) => {
+    if (historyOpenListingId === listingId) {
+      setHistoryOpenListingId(null);
+      return;
+    }
+    setHistoryOpenListingId(listingId);
+    setHistoryError(null);
+    setHistoryLoadingId(listingId);
+    try {
+      const res = await fetch(`/api/seller/listings/${encodeURIComponent(listingId)}/history`, {
+        headers: { 'X-Requested-With': 'NairaScout' },
+      });
+      const json = await res.json();
+      if (!res.ok) {
+        setHistoryError(json?.error || 'Could not load listing history.');
+      } else {
+        setHistoryByListingId((prev) => ({
+          ...prev,
+          [listingId]: {
+            history: Array.isArray(json.history) ? json.history : [],
+            inventory: Array.isArray(json.inventory) ? json.inventory : [],
+          },
+        }));
+      }
+    } catch {
+      setHistoryError('Network error while loading listing history.');
+    } finally {
+      setHistoryLoadingId(null);
+    }
   };
 
   const filteredListings = snapshot.sellerListings.filter((lst) => {
@@ -1448,10 +1600,33 @@ export default function SellerHubView({
                     <div className="flex flex-wrap items-center gap-2 text-xs">
                       <span className="text-muted-foreground">
                         {lst.id} · {lst.category}
+                        {lst.subcategory ? ` / ${lst.subcategory}` : ''}
                       </span>
                       <span className={`px-2 py-0.5 rounded-md font-semibold ${statusClass}`}>
                         {lst.status}
                       </span>
+                      {lst.availabilityStatus && lst.availabilityStatus !== 'IN_STOCK' && (
+                        <span
+                          className={`px-2 py-0.5 rounded-md font-semibold ${
+                            lst.availabilityStatus === 'LOW_STOCK'
+                              ? 'bg-amber-500/15 text-amber-700 dark:text-amber-300'
+                              : 'bg-destructive/10 text-destructive'
+                          }`}
+                        >
+                          {lst.availabilityStatus.replace(/_/g, ' ')}
+                        </span>
+                      )}
+                      {lst.moderationStatus && lst.moderationStatus !== 'APPROVED' && (
+                        <span
+                          className={`px-2 py-0.5 rounded-md font-semibold ${
+                            lst.moderationStatus === 'PENDING_REVIEW'
+                              ? 'bg-amber-500/15 text-amber-700 dark:text-amber-300'
+                              : 'bg-destructive/10 text-destructive'
+                          }`}
+                        >
+                          Moderation: {lst.moderationStatus.replace(/_/g, ' ')}
+                        </span>
+                      )}
                       {lst.status === 'PUBLISHED' && (
                         <span className="font-numeric text-muted-foreground tabular-nums">
                           {lst.daysRemaining}d left
@@ -1461,6 +1636,17 @@ export default function SellerHubView({
                     <p className="font-sans text-sm font-semibold text-foreground mt-1">
                       {lst.title}
                     </p>
+                    {(lst.brand || lst.modelNumber || lst.condition) && (
+                      <p className="text-[11px] text-muted-foreground mt-0.5">
+                        {[
+                          lst.condition || null,
+                          lst.brand ? `Brand: ${lst.brand}` : null,
+                          lst.modelNumber ? `Model: ${lst.modelNumber}` : null,
+                        ]
+                          .filter(Boolean)
+                          .join(' · ')}
+                      </p>
+                    )}
                     <p className="font-numeric text-xs text-muted-foreground mt-0.5 tabular-nums">
                       {formatWholeNaira(lst.priceKobo)} (+{formatWholeNaira(lst.deliveryFeeKobo)} delivery) ·{' '}
                       {lst.stock} in stock · {lst.imageUrls?.length || 1} image
@@ -1469,6 +1655,11 @@ export default function SellerHubView({
                         ? ` · ${lst.videoLinks.length} video${lst.videoLinks.length === 1 ? '' : 's'}`
                         : ''}
                     </p>
+                    {lst.moderationNotes && (
+                      <p className="mt-1.5 text-[11px] text-amber-800 dark:text-amber-200 bg-amber-500/10 border border-amber-500/25 rounded-lg px-2.5 py-1.5">
+                        <strong>Moderation Note:</strong> {lst.moderationNotes}
+                      </p>
+                    )}
                   </div>
 
                   <div className="flex flex-wrap items-center gap-2 shrink-0">
@@ -1485,6 +1676,15 @@ export default function SellerHubView({
                       </button>
                     )}
 
+                    <button
+                      type="button"
+                      onClick={() => toggleListingHistory(lst.id)}
+                      className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-semibold border border-border rounded-xl text-foreground hover:bg-muted cursor-pointer"
+                    >
+                      <History className="w-3.5 h-3.5" aria-hidden="true" />
+                      {historyOpenListingId === lst.id ? 'Hide History' : 'History'}
+                    </button>
+
                     {lst.status === 'PUBLISHED' && onWithdrawListing && (
                       <button
                         type="button"
@@ -1494,6 +1694,42 @@ export default function SellerHubView({
                         Withdraw
                       </button>
                     )}
+
+                    {lst.status === 'DRAFT' &&
+                      onDeleteDraftListing &&
+                      (confirmDeleteDraftId === lst.id ? (
+                        <div className="inline-flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            disabled={deletingDraftId === lst.id}
+                            onClick={async () => {
+                              setDeletingDraftId(lst.id);
+                              await onDeleteDraftListing(lst.id);
+                              setDeletingDraftId(null);
+                              setConfirmDeleteDraftId(null);
+                            }}
+                            className="px-2.5 py-1.5 text-xs font-semibold bg-destructive text-destructive-foreground rounded-xl hover:opacity-90 disabled:opacity-50 cursor-pointer"
+                          >
+                            {deletingDraftId === lst.id ? 'Deleting...' : 'Confirm Delete'}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setConfirmDeleteDraftId(null)}
+                            className="px-2 py-1.5 text-xs text-muted-foreground hover:text-foreground cursor-pointer"
+                          >
+                            Cancel
+                          </button>
+                        </div>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => setConfirmDeleteDraftId(lst.id)}
+                          className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-semibold border border-destructive/30 text-destructive rounded-xl hover:bg-destructive/10 cursor-pointer"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                          Delete Draft
+                        </button>
+                      ))}
 
                     {(lst.status === 'DRAFT' ||
                       lst.status === 'EXPIRED' ||
@@ -1525,17 +1761,128 @@ export default function SellerHubView({
                   </div>
                 </div>
 
+                {historyOpenListingId === lst.id && (
+                  <div className="p-4 rounded-xl border border-border bg-muted/30 space-y-3 text-xs">
+                    <div className="flex items-center justify-between gap-2">
+                      <p className="font-semibold text-foreground">
+                        Audit History &amp; Inventory Ledger ({lst.id})
+                      </p>
+                      <button
+                        type="button"
+                        onClick={() => setHistoryOpenListingId(null)}
+                        className="text-muted-foreground hover:text-foreground cursor-pointer"
+                        aria-label="Close history"
+                      >
+                        <X className="w-4 h-4" />
+                      </button>
+                    </div>
+                    {historyLoadingId === lst.id ? (
+                      <p className="text-muted-foreground flex items-center gap-1.5">
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
+                        Loading listing history...
+                      </p>
+                    ) : historyError ? (
+                      <p className="text-destructive">{historyError}</p>
+                    ) : (
+                      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+                        <div className="space-y-2">
+                          <p className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
+                            Listing Events ({historyByListingId[lst.id]?.history.length ?? 0})
+                          </p>
+                          {(historyByListingId[lst.id]?.history.length ?? 0) === 0 ? (
+                            <p className="text-muted-foreground">No listing events logged yet.</p>
+                          ) : (
+                            <div className="space-y-1.5 max-h-56 overflow-y-auto pr-1">
+                              {historyByListingId[lst.id]?.history.map((entry) => (
+                                <div
+                                  key={entry.id}
+                                  className="p-2 rounded-lg border border-border bg-background space-y-0.5"
+                                >
+                                  <div className="flex items-center justify-between gap-2">
+                                    <span className="font-semibold text-foreground">
+                                      {entry.eventType}
+                                    </span>
+                                    <span className="font-numeric text-[10px] text-muted-foreground tabular-nums">
+                                      {entry.createdAt.slice(0, 19).replace('T', ' ')}
+                                    </span>
+                                  </div>
+                                  <p className="text-[11px] text-muted-foreground">
+                                    @{entry.actorHandle} ({entry.actorRole})
+                                    {entry.reason ? ` — ${entry.reason}` : ''}
+                                  </p>
+                                </div>
+                              ))}
+                            </div>
+                          )}
+                        </div>
+                        <div className="space-y-2">
+                          <p className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
+                            Inventory Ledger ({historyByListingId[lst.id]?.inventory.length ?? 0})
+                          </p>
+                          {(historyByListingId[lst.id]?.inventory.length ?? 0) === 0 ? (
+                            <p className="text-muted-foreground">No stock movements recorded yet.</p>
+                          ) : (
+                            <div className="space-y-1.5 max-h-56 overflow-y-auto pr-1">
+                              {historyByListingId[lst.id]?.inventory.map((inv) => (
+                                <div
+                                  key={inv.id}
+                                  className="p-2 rounded-lg border border-border bg-background space-y-0.5"
+                                >
+                                  <div className="flex items-center justify-between gap-2">
+                                    <span className="font-semibold text-foreground">
+                                      {inv.changeType} ({inv.quantityDelta >= 0 ? `+${inv.quantityDelta}` : inv.quantityDelta})
+                                    </span>
+                                    <span className="font-numeric text-[10px] text-muted-foreground tabular-nums">
+                                      {inv.previousStock} → {inv.newStock}
+                                    </span>
+                                  </div>
+                                  <p className="text-[11px] text-muted-foreground">
+                                    {inv.note || inv.referenceId || inv.createdAt.slice(0, 19).replace('T', ' ')}
+                                  </p>
+                                </div>
+                              ))}
+                            </div>
+                          )}
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                )}
+
                 {isEditing && onUpdateListing && (
                   <form
                     onSubmit={async (e) => {
                       e.preventDefault();
                       setSubmitting(true);
+                      const parsedStates = editDeliveryStates
+                        .split(',')
+                        .map((s) => s.trim())
+                        .filter(Boolean);
                       const ok = await onUpdateListing(lst.id, {
                         title: editTitle,
+                        shortDescription: editShortDescription.trim() || null,
                         category: editCategory,
+                        subcategory: editSubcategory.trim() || null,
+                        brand: editBrand.trim() || null,
+                        modelNumber: editModelNumber.trim() || null,
+                        condition: editCondition,
                         priceNaira: Number(editPriceNaira),
                         deliveryFeeNaira: Number(editDeliveryNaira),
                         stock: Number(editStock),
+                        lowStockThreshold: Number(editLowStockThreshold || DEFAULT_LOW_STOCK_THRESHOLD),
+                        availabilityOverride: editAvailabilityOverride,
+                        deliveryCoverage: {
+                          states: parsedStates.length > 0 ? parsedStates : ['Nationwide (Nigeria)'],
+                          estimatedDeliveryDays:
+                            editEstimatedDeliveryDays.trim() || '2–5 business days',
+                          pickupAvailable: editPickupAvailable,
+                          pickupArea: editPickupAvailable ? editPickupArea.trim() || null : null,
+                        },
+                        returnPolicyTemplate: editReturnPolicyTemplate,
+                        returnPolicyCustomNote: editReturnPolicyCustomNote.trim() || null,
+                        warrantyTemplate: editWarrantyTemplate,
+                        warrantyDuration: editWarrantyDuration.trim() || null,
+                        imageUrls: editImageUrls.length > 0 ? editImageUrls : undefined,
                         description: editDescription,
                       });
                       setSubmitting(false);
@@ -1544,63 +1891,367 @@ export default function SellerHubView({
                     className="p-4 rounded-xl border border-border bg-muted/40 space-y-3"
                   >
                     <p className="text-[11px] font-semibold text-foreground">
-                      Edit Listing Details (Edits do not consume a monthly publication slot)
+                      Edit Listing Details (Edits do not consume a monthly publication slot;
+                      material edits may trigger re-screening)
                     </p>
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                      <input
-                        type="text"
-                        required
-                        value={editTitle}
-                        onChange={(e) => setEditTitle(e.target.value)}
-                        placeholder="Product title"
-                        className="px-3 py-2 text-xs bg-background text-foreground border border-input rounded-xl"
-                      />
-                      <select
-                        value={editCategory}
-                        onChange={(e) => setEditCategory(e.target.value)}
-                        className="px-[14px] py-2 text-xs bg-background text-foreground border border-input rounded-xl"
-                      >
-                        {activeCategoryNames.map((c) => (
-                          <option key={c} value={c}>
-                            {c}
+                      <div className="space-y-1">
+                        <div className="flex justify-between text-[10px] text-muted-foreground">
+                          <span>Product Name</span>
+                          <span className="font-numeric tabular-nums">
+                            {editTitle.length}/{MAX_TITLE_CHARS}
+                          </span>
+                        </div>
+                        <input
+                          type="text"
+                          required
+                          maxLength={MAX_TITLE_CHARS}
+                          value={editTitle}
+                          onChange={(e) => setEditTitle(e.target.value)}
+                          placeholder="Product title"
+                          className="w-full px-3 py-2 text-xs bg-background text-foreground border border-input rounded-xl"
+                        />
+                      </div>
+                      <div className="space-y-1">
+                        <div className="flex justify-between text-[10px] text-muted-foreground">
+                          <span>Category</span>
+                        </div>
+                        <select
+                          value={editCategory}
+                          onChange={(e) => {
+                            setEditCategory(e.target.value);
+                            setEditSubcategory('');
+                          }}
+                          className="w-full px-[14px] py-2 text-xs bg-background text-foreground border border-input rounded-xl"
+                        >
+                          {activeCategoryNames.map((c) => (
+                            <option key={c} value={c}>
+                              {c}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                      <div className="sm:col-span-2 space-y-1">
+                        <div className="flex justify-between text-[10px] text-muted-foreground">
+                          <span>Short Highlight (Optional)</span>
+                          <span className="font-numeric tabular-nums">
+                            {editShortDescription.length}/{MAX_SHORT_DESC_CHARS}
+                          </span>
+                        </div>
+                        <input
+                          type="text"
+                          maxLength={MAX_SHORT_DESC_CHARS}
+                          value={editShortDescription}
+                          onChange={(e) => setEditShortDescription(e.target.value)}
+                          placeholder="One-line product summary shown on Product Detail Page"
+                          className="w-full px-3 py-2 text-xs bg-background text-foreground border border-input rounded-xl"
+                        />
+                      </div>
+                      <div className="space-y-1">
+                        <span className="block text-[10px] text-muted-foreground">
+                          Subcategory (Optional)
+                        </span>
+                        <input
+                          type="text"
+                          value={editSubcategory}
+                          onChange={(e) => setEditSubcategory(e.target.value)}
+                          placeholder="e.g., Smartphones, Sneakers..."
+                          className="w-full px-3 py-2 text-xs bg-background text-foreground border border-input rounded-xl"
+                        />
+                      </div>
+                      <div className="space-y-1">
+                        <span className="block text-[10px] text-muted-foreground">Condition</span>
+                        <select
+                          value={editCondition}
+                          onChange={(e) => setEditCondition(e.target.value as ProductCondition)}
+                          className="w-full px-[14px] py-2 text-xs bg-background text-foreground border border-input rounded-xl"
+                        >
+                          <option value="NEW">New</option>
+                          <option value="USED">Used / Pre-owned</option>
+                          <option value="REFURBISHED">Refurbished</option>
+                        </select>
+                      </div>
+                      <div className="space-y-1">
+                        <span className="block text-[10px] text-muted-foreground">Brand</span>
+                        <input
+                          type="text"
+                          maxLength={MAX_BRAND_CHARS}
+                          value={editBrand}
+                          onChange={(e) => setEditBrand(e.target.value)}
+                          placeholder="Brand name"
+                          className="w-full px-3 py-2 text-xs bg-background text-foreground border border-input rounded-xl"
+                        />
+                      </div>
+                      <div className="space-y-1">
+                        <span className="block text-[10px] text-muted-foreground">
+                          Model / SKU Number
+                        </span>
+                        <input
+                          type="text"
+                          maxLength={MAX_MODEL_CHARS}
+                          value={editModelNumber}
+                          onChange={(e) => setEditModelNumber(e.target.value)}
+                          placeholder="Model number"
+                          className="w-full px-3 py-2 text-xs bg-background text-foreground border border-input rounded-xl"
+                        />
+                      </div>
+                      <div className="space-y-1">
+                        <span className="block text-[10px] text-muted-foreground">
+                          Unit Price (Min ₦{MIN_UNIT_PRICE_NAIRA.toLocaleString()})
+                        </span>
+                        <input
+                          type="number"
+                          min={MIN_UNIT_PRICE_NAIRA}
+                          required
+                          value={editPriceNaira}
+                          onChange={(e) => setEditPriceNaira(e.target.value)}
+                          placeholder="Unit price (₦)"
+                          className="w-full px-3 py-2 text-xs font-numeric tabular-nums bg-background text-foreground border border-input rounded-xl"
+                        />
+                      </div>
+                      <div className="space-y-1">
+                        <span className="block text-[10px] text-muted-foreground">
+                          Delivery Fee (₦)
+                        </span>
+                        <input
+                          type="number"
+                          min={0}
+                          required
+                          value={editDeliveryNaira}
+                          onChange={(e) => setEditDeliveryNaira(e.target.value)}
+                          placeholder="Delivery fee (₦)"
+                          className="w-full px-3 py-2 text-xs font-numeric tabular-nums bg-background text-foreground border border-input rounded-xl"
+                        />
+                      </div>
+                      <div className="space-y-1">
+                        <span className="block text-[10px] text-muted-foreground">
+                          Available Stock
+                        </span>
+                        <input
+                          type="number"
+                          min={0}
+                          required
+                          value={editStock}
+                          onChange={(e) => setEditStock(e.target.value)}
+                          placeholder="Stock count"
+                          className="w-full px-3 py-2 text-xs font-numeric tabular-nums bg-background text-foreground border border-input rounded-xl"
+                        />
+                      </div>
+                      <div className="space-y-1">
+                        <span className="block text-[10px] text-muted-foreground">
+                          Low-Stock Alert Threshold
+                        </span>
+                        <input
+                          type="number"
+                          min={0}
+                          value={editLowStockThreshold}
+                          onChange={(e) => setEditLowStockThreshold(e.target.value)}
+                          className="w-full px-3 py-2 text-xs font-numeric tabular-nums bg-background text-foreground border border-input rounded-xl"
+                        />
+                      </div>
+                      <div className="sm:col-span-2 space-y-1">
+                        <span className="block text-[10px] text-muted-foreground">
+                          Availability Override
+                        </span>
+                        <select
+                          value={editAvailabilityOverride}
+                          onChange={(e) =>
+                            setEditAvailabilityOverride(
+                              e.target.value as 'AUTO' | 'TEMPORARILY_UNAVAILABLE' | 'DISCONTINUED'
+                            )
+                          }
+                          className="w-full px-[14px] py-2 text-xs bg-background text-foreground border border-input rounded-xl"
+                        >
+                          <option value="AUTO">Automatic (Based on Stock Count)</option>
+                          <option value="TEMPORARILY_UNAVAILABLE">
+                            Temporarily Unavailable (Paused Checkout)
                           </option>
-                        ))}
-                      </select>
-                      <input
-                        type="number"
-                        min={500}
+                          <option value="DISCONTINUED">Discontinued</option>
+                        </select>
+                      </div>
+                      <div className="space-y-1">
+                        <span className="block text-[10px] text-muted-foreground">
+                          Delivery Coverage States (comma-separated)
+                        </span>
+                        <input
+                          type="text"
+                          value={editDeliveryStates}
+                          onChange={(e) => setEditDeliveryStates(e.target.value)}
+                          className="w-full px-3 py-2 text-xs bg-background text-foreground border border-input rounded-xl"
+                        />
+                      </div>
+                      <div className="space-y-1">
+                        <span className="block text-[10px] text-muted-foreground">
+                          Estimated Delivery Window
+                        </span>
+                        <input
+                          type="text"
+                          value={editEstimatedDeliveryDays}
+                          onChange={(e) => setEditEstimatedDeliveryDays(e.target.value)}
+                          className="w-full px-3 py-2 text-xs bg-background text-foreground border border-input rounded-xl"
+                        />
+                      </div>
+                      <div className="sm:col-span-2 flex flex-wrap items-center gap-3">
+                        <label className="inline-flex items-center gap-2 text-xs text-foreground cursor-pointer">
+                          <input
+                            type="checkbox"
+                            checked={editPickupAvailable}
+                            onChange={(e) => setEditPickupAvailable(e.target.checked)}
+                            className="accent-foreground"
+                          />
+                          Self-pickup available
+                        </label>
+                        {editPickupAvailable && (
+                          <input
+                            type="text"
+                            value={editPickupArea}
+                            onChange={(e) => setEditPickupArea(e.target.value)}
+                            placeholder="Pickup area / landmark"
+                            className="flex-1 min-w-[180px] px-3 py-1.5 text-xs bg-background text-foreground border border-input rounded-xl"
+                          />
+                        )}
+                      </div>
+                      <div className="space-y-1">
+                        <span className="block text-[10px] text-muted-foreground">
+                          Return Policy Template
+                        </span>
+                        <select
+                          value={editReturnPolicyTemplate}
+                          onChange={(e) =>
+                            setEditReturnPolicyTemplate(
+                              e.target.value as ReturnPolicyTemplateCode
+                            )
+                          }
+                          className="w-full px-[14px] py-2 text-xs bg-background text-foreground border border-input rounded-xl"
+                        >
+                          {Object.values(RETURN_POLICY_TEMPLATES).map((tpl) => (
+                            <option key={tpl.code} value={tpl.code}>
+                              {tpl.label}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                      <div className="space-y-1">
+                        <span className="block text-[10px] text-muted-foreground">
+                          Return Custom Note (Optional)
+                        </span>
+                        <input
+                          type="text"
+                          value={editReturnPolicyCustomNote}
+                          onChange={(e) => setEditReturnPolicyCustomNote(e.target.value)}
+                          placeholder="Leave blank to keep existing template text"
+                          className="w-full px-3 py-2 text-xs bg-background text-foreground border border-input rounded-xl"
+                        />
+                      </div>
+                      <div className="space-y-1">
+                        <span className="block text-[10px] text-muted-foreground">
+                          Warranty Coverage
+                        </span>
+                        <select
+                          value={editWarrantyTemplate}
+                          onChange={(e) =>
+                            setEditWarrantyTemplate(e.target.value as WarrantyTemplateCode)
+                          }
+                          className="w-full px-[14px] py-2 text-xs bg-background text-foreground border border-input rounded-xl"
+                        >
+                          {Object.values(WARRANTY_TEMPLATES).map((tpl) => (
+                            <option key={tpl.code} value={tpl.code}>
+                              {tpl.label}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                      <div className="space-y-1">
+                        <span className="block text-[10px] text-muted-foreground">
+                          Warranty Duration
+                        </span>
+                        <input
+                          type="text"
+                          disabled={editWarrantyTemplate === 'NO_ADDITIONAL_WARRANTY'}
+                          value={editWarrantyDuration}
+                          onChange={(e) => setEditWarrantyDuration(e.target.value)}
+                          placeholder="e.g., 12 months"
+                          className="w-full px-3 py-2 text-xs bg-background text-foreground border border-input rounded-xl disabled:opacity-50"
+                        />
+                      </div>
+                    </div>
+
+                    {editImageUrls.length > 0 && (
+                      <div className="space-y-1.5">
+                        <span className="block text-[10px] text-muted-foreground">
+                          Listing Photos Order (First photo is main cover)
+                        </span>
+                        <div className="flex flex-wrap gap-2">
+                          {editImageUrls.map((imgUrl, idx) => (
+                            <div
+                              key={`${imgUrl}-${idx}`}
+                              className="flex items-center gap-1 px-2 py-1 rounded-lg border border-border bg-background text-[11px]"
+                            >
+                              <span className="font-numeric text-muted-foreground">#{idx + 1}</span>
+                              <button
+                                type="button"
+                                disabled={idx === 0}
+                                onClick={() =>
+                                  setEditImageUrls((prev) => {
+                                    const next = [...prev];
+                                    [next[idx - 1], next[idx]] = [next[idx], next[idx - 1]];
+                                    return next;
+                                  })
+                                }
+                                className="p-0.5 text-muted-foreground hover:text-foreground disabled:opacity-30 cursor-pointer"
+                                aria-label="Move photo left"
+                              >
+                                <ChevronLeft className="w-3.5 h-3.5" />
+                              </button>
+                              <button
+                                type="button"
+                                disabled={idx === editImageUrls.length - 1}
+                                onClick={() =>
+                                  setEditImageUrls((prev) => {
+                                    const next = [...prev];
+                                    [next[idx], next[idx + 1]] = [next[idx + 1], next[idx]];
+                                    return next;
+                                  })
+                                }
+                                className="p-0.5 text-muted-foreground hover:text-foreground disabled:opacity-30 cursor-pointer"
+                                aria-label="Move photo right"
+                              >
+                                <ChevronRight className="w-3.5 h-3.5" />
+                              </button>
+                              {editImageUrls.length > 1 && (
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setEditImageUrls((prev) => prev.filter((_, i) => i !== idx))
+                                  }
+                                  className="p-0.5 text-destructive hover:opacity-80 cursor-pointer"
+                                  aria-label="Remove photo"
+                                >
+                                  <X className="w-3.5 h-3.5" />
+                                </button>
+                              )}
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+
+                    <div className="space-y-1">
+                      <div className="flex justify-between text-[10px] text-muted-foreground">
+                        <span>Full Product Description</span>
+                        <span className="font-numeric tabular-nums">
+                          {editDescription.length}/{MAX_FULL_DESC_CHARS}
+                        </span>
+                      </div>
+                      <textarea
+                        rows={3}
                         required
-                        value={editPriceNaira}
-                        onChange={(e) => setEditPriceNaira(e.target.value)}
-                        placeholder="Unit price (₦)"
-                        className="px-3 py-2 text-xs font-numeric tabular-nums bg-background text-foreground border border-input rounded-xl"
-                      />
-                      <input
-                        type="number"
-                        min={0}
-                        required
-                        value={editDeliveryNaira}
-                        onChange={(e) => setEditDeliveryNaira(e.target.value)}
-                        placeholder="Delivery fee (₦)"
-                        className="px-3 py-2 text-xs font-numeric tabular-nums bg-background text-foreground border border-input rounded-xl"
-                      />
-                      <input
-                        type="number"
-                        min={0}
-                        required
-                        value={editStock}
-                        onChange={(e) => setEditStock(e.target.value)}
-                        placeholder="Stock count"
-                        className="px-3 py-2 text-xs font-numeric tabular-nums bg-background text-foreground border border-input rounded-xl"
+                        maxLength={MAX_FULL_DESC_CHARS}
+                        value={editDescription}
+                        onChange={(e) => setEditDescription(e.target.value)}
+                        className="w-full px-3 py-2 text-xs bg-background text-foreground border border-input rounded-xl"
                       />
                     </div>
-                    <textarea
-                      rows={2}
-                      required
-                      value={editDescription}
-                      onChange={(e) => setEditDescription(e.target.value)}
-                      className="w-full px-3 py-2 text-xs bg-background text-foreground border border-input rounded-xl"
-                    />
                     <div className="flex items-center gap-2">
                       <button
                         type="submit"

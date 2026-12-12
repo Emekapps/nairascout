@@ -1,3 +1,4 @@
 {
-  "/page": "app/page.js"
+  "/admin/categories/page": "app/admin/categories/page.js",
+  "/seller/listings/new/page": "app/seller/listings/new/page.js"
 }
