@@ -22,9 +22,30 @@ import type {
 } from '@/lib/nairascout-store';
 import { formatWholeNaira } from '@/lib/commission-engine';
 import { getVideoEmbedInfo, getVideoThumbnailUrl } from '@/lib/media/video-links';
+import { getUnavailableLabel, isListingUnavailable } from '@/lib/search-filters';
 import ProductImage from '@/components/ProductImage';
 import { UserAvatar } from '@/components/shared/UserAvatar';
 import { InlineProductReferralPanel } from './InlineProductReferralPanel';
+
+function trackListingFunnelEvent(
+  eventType: 'BUY_CLICK' | 'SHARE_CLICK',
+  productListingId: string
+) {
+  if (typeof window === 'undefined') return;
+  void fetch('/api/marketplace/events', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'X-Requested-With': 'NairaScout',
+    },
+    keepalive: true,
+    body: JSON.stringify({
+      eventType,
+      productListingId,
+      sourceSurface: 'feed_card',
+    }),
+  }).catch(() => undefined);
+}
 
 // NS-UI-337, NS-UI-339, NS-UI-344, NS-UI-345: Refined ProductCard typography, 40px circle logo -> Seller Profile,
 // Verified badge top-right on carousel, smooth horizontal swipe track, price+delivery on title row, icon action cluster
@@ -122,13 +143,21 @@ export function ProductCard({
   const showResolvedThumb = Boolean(resolvedVideoThumb && thumbFailedUrl !== resolvedVideoThumb);
 
   const supportsInlineReferral = Boolean(snapshot && onShareBatch);
+  const unavailable = isListingUnavailable(product);
+  const unavailableLabel = getUnavailableLabel(product);
 
   const handleShareActionClick = () => {
+    trackListingFunnelEvent('SHARE_CLICK', product.id);
     if (supportsInlineReferral) {
       setInlineReferralOpen((prev) => !prev);
       return;
     }
     onRefer?.(product);
+  };
+
+  const handleBuyActionClick = () => {
+    trackListingFunnelEvent('BUY_CLICK', product.id);
+    onBuyDirect(product);
   };
 
   const touchStateRef = useRef<{
@@ -587,7 +616,7 @@ export function ProductCard({
           </div>
         </div>
 
-        {/* Bottom Row: Left = CreditCard (Buy) + ShareArrow (Share) + CopyPlus (Duplicate); Right = Stock left • Days */}
+        {/* Bottom Row: Left = CreditCard (Buy) + ShareArrow (Share) + CopyPlus (Duplicate); Right = Stock left • Days or Unavailable badge */}
         <div className="pt-0 flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-1 shrink-0">
             <button
@@ -601,7 +630,7 @@ export function ProductCard({
                 (Boolean(product.moderationStatus) && product.moderationStatus !== 'APPROVED') ||
                 (product.status === 'PUBLISHED' && product.daysRemaining <= 0)
               }
-              onClick={() => onBuyDirect(product)}
+              onClick={handleBuyActionClick}
               aria-label={`Buy ${product.title}`}
               title={
                 product.isStorePaused
@@ -667,7 +696,13 @@ export function ProductCard({
             href={detailHref}
             className="font-numeric text-xs font-normal tabular-nums text-muted-foreground hover:text-foreground transition-colors whitespace-nowrap truncate"
           >
-            {product.stock} left • {product.daysRemaining} days
+            {unavailable ? (
+              <span className="inline-flex items-center px-2 py-0.5 rounded-full bg-destructive/15 text-destructive font-sans text-[11px] font-bold">
+                {unavailableLabel}
+              </span>
+            ) : (
+              `${product.stock} left • ${product.daysRemaining} days`
+            )}
           </Link>
         </div>
 

@@ -7,6 +7,7 @@ import { AnimatePresence, motion } from 'motion/react';
 import {
   ArrowLeft,
   Bell,
+  Clock,
   Loader2,
   LogIn,
   MapPin,
@@ -16,11 +17,13 @@ import {
   SlidersHorizontal,
   Store,
   Tag,
+  Tags,
   User,
   X,
 } from '@/components/icons';
 import { ThemeToggle } from './ThemeToggle';
 import type {
+  GlobalSearchBrandHit,
   GlobalSearchCategoryHit,
   GlobalSearchPersonHit,
   GlobalSearchProductHit,
@@ -28,6 +31,12 @@ import type {
   PlatformNotification,
 } from '@/lib/nairascout-store';
 import { formatWholeNaira } from '@/lib/commission-engine';
+import {
+  addSearchHistoryTerm,
+  clearSearchHistory,
+  getSearchHistory,
+  removeSearchHistoryTerm,
+} from '@/lib/discovery-preferences';
 import { UserAvatar } from '@/components/shared/UserAvatar';
 
 interface TopUtilityBarProps {
@@ -41,6 +50,7 @@ interface TopUtilityBarProps {
   onOpenMobileSearch?: () => void;
   onSelectSearchProduct?: (product: GlobalSearchProductHit) => void;
   onSelectSearchCategory?: (category: GlobalSearchCategoryHit) => void;
+  onSelectSearchBrand?: (brandName: string) => void;
   onSelectSearchPerson?: (person: GlobalSearchPersonHit) => void;
   onSelectHome: () => void;
   notifications: PlatformNotification[];
@@ -53,6 +63,7 @@ interface TopUtilityBarProps {
 type FlatSearchItem =
   | { kind: 'product'; key: string; item: GlobalSearchProductHit }
   | { kind: 'category'; key: string; item: GlobalSearchCategoryHit }
+  | { kind: 'brand'; key: string; item: GlobalSearchBrandHit }
   | { kind: 'person'; key: string; item: GlobalSearchPersonHit };
 
 export function TopUtilityBar({
@@ -65,6 +76,7 @@ export function TopUtilityBar({
   onOpenFilters,
   onSelectSearchProduct,
   onSelectSearchCategory,
+  onSelectSearchBrand,
   onSelectSearchPerson,
   onSelectHome,
   notifications,
@@ -78,6 +90,7 @@ export function TopUtilityBar({
   const [searching, setSearching] = useState(false);
   const [searchResults, setSearchResults] = useState<GlobalSearchResponse | null>(null);
   const [activeIndex, setActiveIndex] = useState(-1);
+  const [searchHistory, setSearchHistory] = useState<string[]>(() => getSearchHistory());
 
   const searchContainerRef = useRef<HTMLDivElement | null>(null);
   const mobileSearchContainerRef = useRef<HTMLDivElement | null>(null);
@@ -155,6 +168,9 @@ export function TopUtilityBar({
     for (const c of searchResults.categories) {
       list.push({ kind: 'category', key: `category-${c.id}`, item: c });
     }
+    for (const b of searchResults.brands ?? []) {
+      list.push({ kind: 'brand', key: `brand-${b.name}`, item: b });
+    }
     for (const person of searchResults.people) {
       list.push({ kind: 'person', key: `person-${person.userId}`, item: person });
     }
@@ -163,7 +179,14 @@ export function TopUtilityBar({
     return { flatItems: list, flatIndexByKey: indexMap };
   }, [searchResults, trimmedQuery.length]);
 
+  const recordSubmittedQuery = (term: string) => {
+    if (term.trim().length >= 3) {
+      setSearchHistory(addSearchHistoryTerm(term));
+    }
+  };
+
   const selectFlatItem = (entry: FlatSearchItem) => {
+    recordSubmittedQuery(trimmedQuery);
     setDropdownOpen(false);
     setMobileSearchExpanded(false);
     setActiveIndex(-1);
@@ -171,6 +194,13 @@ export function TopUtilityBar({
       onSelectSearchProduct?.(entry.item);
     } else if (entry.kind === 'category') {
       onSelectSearchCategory?.(entry.item);
+    } else if (entry.kind === 'brand') {
+      if (onSelectSearchBrand) {
+        onSelectSearchBrand(entry.item.name);
+      } else {
+        onSearchChange(entry.item.name);
+        onSearchSubmit();
+      }
     } else {
       onSelectSearchPerson?.(entry.item);
     }
@@ -221,11 +251,13 @@ export function TopUtilityBar({
     }
   };
 
-  const showDropdown = dropdownOpen && trimmedQuery.length > 0;
+  const showDropdown =
+    dropdownOpen && (trimmedQuery.length > 0 || searchHistory.length > 0);
   const hasAnyResults =
     Boolean(searchResults) &&
     (searchResults!.products.length > 0 ||
       searchResults!.categories.length > 0 ||
+      (searchResults!.brands?.length ?? 0) > 0 ||
       searchResults!.people.length > 0);
 
   const isSellerSubPage = headerMode === 'seller-subpage';
@@ -241,9 +273,59 @@ export function TopUtilityBar({
       className={`absolute ${positionClassName} z-50 bg-popover text-popover-foreground border border-border rounded-2xl shadow-xl overflow-hidden max-h-[65vh] overflow-y-auto`}
     >
       {trimmedQuery.length < 3 ? (
-        <p className="px-4 py-3 text-xs text-muted-foreground">
-          Type at least 3 characters to search...
-        </p>
+        <div className="divide-y divide-border">
+          {searchHistory.length > 0 && (
+            <div className="p-2">
+              <div className="px-2 py-1 flex items-center justify-between gap-2">
+                <span className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+                  Recent Searches
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setSearchHistory(clearSearchHistory())}
+                  className="text-[11px] font-semibold text-muted-foreground hover:text-foreground cursor-pointer"
+                >
+                  Clear all
+                </button>
+              </div>
+              <div className="space-y-0.5">
+                {searchHistory.map((term) => (
+                  <div
+                    key={term}
+                    className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-xl hover:bg-muted/60 transition-colors"
+                  >
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onSearchChange(term);
+                        setSearching(true);
+                        setDropdownOpen(true);
+                      }}
+                      className="flex-1 min-w-0 flex items-center gap-2 text-left cursor-pointer"
+                    >
+                      <Clock className="w-3.5 h-3.5 text-muted-foreground shrink-0" aria-hidden="true" />
+                      <span className="text-xs font-medium text-foreground truncate">{term}</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setSearchHistory(removeSearchHistoryTerm(term));
+                      }}
+                      aria-label={`Remove ${term} from search history`}
+                      className="p-1 text-muted-foreground hover:text-foreground cursor-pointer shrink-0"
+                    >
+                      <X className="w-3 h-3" aria-hidden="true" />
+                    </button>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+          <p className="px-4 py-2.5 text-xs text-muted-foreground">
+            Type at least 3 characters to search products, brands, categories, or scouts...
+          </p>
+        </div>
       ) : searching && !searchResults ? (
         <div className="px-4 py-4 flex items-center gap-2 text-xs text-muted-foreground">
           <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
@@ -313,11 +395,21 @@ export function TopUtilityBar({
                         </p>
                         <p className="text-[11px] text-muted-foreground truncate">
                           {p.sellerName} · {p.category}
+                          {p.brand ? ` · ${p.brand}` : ''}
                         </p>
                       </div>
-                      <span className="font-numeric text-xs font-bold text-foreground tabular-nums shrink-0">
-                        {formatWholeNaira(p.priceKobo)}
-                      </span>
+                      <div className="shrink-0 text-right">
+                        <span className="font-numeric text-xs font-bold text-foreground tabular-nums block">
+                          {formatWholeNaira(p.priceKobo)}
+                        </span>
+                        {((typeof p.stock === 'number' && p.stock <= 0) ||
+                          p.availabilityStatus === 'OUT_OF_STOCK' ||
+                          p.availabilityStatus === 'TEMPORARILY_UNAVAILABLE') && (
+                          <span className="text-[10px] font-semibold text-destructive">
+                            Unavailable
+                          </span>
+                        )}
+                      </div>
                     </button>
                   );
                 })}
@@ -365,6 +457,54 @@ export function TopUtilityBar({
                       </div>
                       <span className="text-[11px] text-muted-foreground shrink-0">
                         Filter feed
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
+          {(searchResults!.brands?.length ?? 0) > 0 && (
+            <div className="p-2">
+              <p className="px-2 py-1 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+                Brands
+              </p>
+              <div className="space-y-0.5">
+                {searchResults!.brands.map((b) => {
+                  const idx = flatIndexByKey.get(`brand-${b.name}`) ?? -1;
+                  const isSelected = activeIndex === idx;
+                  return (
+                    <button
+                      key={b.name}
+                      type="button"
+                      role="option"
+                      aria-selected={isSelected}
+                      onMouseEnter={() => setActiveIndex(idx)}
+                      onClick={() =>
+                        selectFlatItem({
+                          kind: 'brand',
+                          key: `brand-${b.name}`,
+                          item: b,
+                        })
+                      }
+                      className={`w-full px-2.5 py-2 rounded-xl flex items-center justify-between gap-2 text-left transition-colors cursor-pointer ${
+                        isSelected ? 'bg-muted' : 'hover:bg-muted/60'
+                      }`}
+                    >
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <span className="w-7 h-7 rounded-lg bg-secondary flex items-center justify-center shrink-0">
+                          <Tags
+                            className="w-3.5 h-3.5 text-secondary-foreground"
+                            aria-hidden="true"
+                          />
+                        </span>
+                        <span className="font-sans text-xs font-semibold text-foreground truncate">
+                          {b.name}
+                        </span>
+                      </div>
+                      <span className="text-[11px] text-muted-foreground font-numeric tabular-nums shrink-0">
+                        {b.listingCount} {b.listingCount === 1 ? 'listing' : 'listings'}
                       </span>
                     </button>
                   );
@@ -474,6 +614,7 @@ export function TopUtilityBar({
                   if (activeIndex >= 0 && flatItems[activeIndex]) {
                     selectFlatItem(flatItems[activeIndex]);
                   } else {
+                    recordSubmittedQuery(trimmedQuery);
                     setDropdownOpen(false);
                     onSearchSubmit();
                   }
@@ -645,6 +786,7 @@ export function TopUtilityBar({
                     if (activeIndex >= 0 && flatItems[activeIndex]) {
                       selectFlatItem(flatItems[activeIndex]);
                     } else {
+                      recordSubmittedQuery(trimmedQuery);
                       setDropdownOpen(false);
                       setMobileSearchExpanded(false);
                       onSearchSubmit();

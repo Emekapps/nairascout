@@ -1,7 +1,7 @@
 'use client';
 
-import { useState } from 'react';
-import { CheckCircle2, Mail, Minus, Plus, ShieldCheck, X } from '@/components/icons';
+import { useEffect, useState } from 'react';
+import { AlertTriangle, CheckCircle2, Mail, Minus, Plus, ShieldCheck, X } from '@/components/icons';
 import type {
   MarketplaceOrder,
   NairaScoutSnapshot,
@@ -14,6 +14,16 @@ import {
   isSupabaseBrowserConfigured,
 } from '@/lib/supabase/client';
 import ProductImage from './ProductImage';
+
+interface LiveListingAvailability {
+  available: boolean;
+  reason?: string | null;
+  priceKobo: number;
+  deliveryFeeKobo: number;
+  stock: number;
+  availabilityStatus: string;
+  isStorePaused: boolean;
+}
 
 interface CheckoutDrawerProps {
   authenticated: boolean;
@@ -44,6 +54,14 @@ export default function CheckoutDrawer({
   );
   const [submitting, setSubmitting] = useState(false);
   const [confirmedOrder, setConfirmedOrder] = useState<MarketplaceOrder | null>(null);
+  const [liveAvailabilityState, setLiveAvailabilityState] = useState<{
+    productId: string;
+    data: LiveListingAvailability;
+  } | null>(null);
+  const [availabilityErrorState, setAvailabilityErrorState] = useState<{
+    productId: string;
+    message: string;
+  } | null>(null);
 
   const [otpEmail, setOtpEmail] = useState('');
   const [otpDisplayName, setOtpDisplayName] = useState('');
@@ -53,12 +71,67 @@ export default function CheckoutDrawer({
   const [otpError, setOtpError] = useState<string | null>(null);
   const [otpBusy, setOtpBusy] = useState(false);
 
+  const sessionProductId = session?.product.id ?? null;
+
+  // NS-PRD9-011 & NS-PRD9-013: Live availability/price revalidation + CHECKOUT_INITIATED event
+  useEffect(() => {
+    if (!sessionProductId) return;
+    let cancelled = false;
+
+    void fetch(`/api/marketplace/availability?listingId=${encodeURIComponent(sessionProductId)}`)
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data: LiveListingAvailability | null) => {
+        if (cancelled || !data) return;
+        setLiveAvailabilityState({ productId: sessionProductId, data });
+        if (!data.available) {
+          setAvailabilityErrorState({
+            productId: sessionProductId,
+            message: data.reason || 'This listing is currently unavailable for purchase.',
+          });
+        } else if (data.stock > 0) {
+          setQuantity((q) => Math.max(1, Math.min(data.stock, q)));
+        }
+      })
+      .catch(() => undefined);
+
+    void fetch('/api/marketplace/events', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Requested-With': 'NairaScout',
+      },
+      keepalive: true,
+      body: JSON.stringify({
+        eventType: 'CHECKOUT_INITIATED',
+        productListingId: sessionProductId,
+        sourceSurface: 'checkout_drawer',
+      }),
+    }).catch(() => undefined);
+
+    return () => {
+      cancelled = true;
+    };
+  }, [sessionProductId]);
+
   if (!session) return null;
 
   const { product, referralEvent } = session;
+  const liveAvailability =
+    liveAvailabilityState?.productId === product.id ? liveAvailabilityState.data : null;
+  const availabilityError =
+    availabilityErrorState?.productId === product.id ? availabilityErrorState.message : null;
+  const effectiveUnitPriceKobo = liveAvailability?.priceKobo ?? product.priceKobo;
+  const effectiveDeliveryFeeKobo = liveAvailability?.deliveryFeeKobo ?? product.deliveryFeeKobo;
+  const effectiveMaxStock = Math.max(0, liveAvailability?.stock ?? product.stock);
+  const checkoutBlockedByAvailability =
+    liveAvailability !== null && (!liveAvailability.available || effectiveMaxStock < quantity);
+  const priceChanged =
+    liveAvailability !== null &&
+    (liveAvailability.priceKobo !== product.priceKobo ||
+      liveAvailability.deliveryFeeKobo !== product.deliveryFeeKobo);
   const isReferral = Boolean(referralEvent);
-  const merchTotalKobo = product.priceKobo * quantity;
-  const totalChargedKobo = merchTotalKobo + product.deliveryFeeKobo;
+  const merchTotalKobo = effectiveUnitPriceKobo * quantity;
+  const totalChargedKobo = merchTotalKobo + effectiveDeliveryFeeKobo;
   const supabaseConfigured = isSupabaseBrowserConfigured();
 
   const handleRequestOtp = async (e: React.FormEvent) => {
@@ -145,6 +218,36 @@ export default function CheckoutDrawer({
 
   const handleCheckout = async () => {
     setSubmitting(true);
+    setAvailabilityErrorState(null);
+    try {
+      const checkRes = await fetch(
+        `/api/marketplace/availability?listingId=${encodeURIComponent(product.id)}`
+      );
+      if (checkRes.ok) {
+        const fresh = (await checkRes.json()) as LiveListingAvailability;
+        setLiveAvailabilityState({ productId: product.id, data: fresh });
+        if (!fresh.available) {
+          setAvailabilityErrorState({
+            productId: product.id,
+            message: fresh.reason || 'Listing is no longer available.',
+          });
+          setSubmitting(false);
+          return;
+        }
+        if (quantity > fresh.stock) {
+          setAvailabilityErrorState({
+            productId: product.id,
+            message: `Only ${fresh.stock} unit(s) remaining in stock.`,
+          });
+          setQuantity(Math.max(1, fresh.stock));
+          setSubmitting(false);
+          return;
+        }
+      }
+    } catch {
+      // Server checkout endpoint still executes authoritative transactional stock check
+    }
+
     const order = await onConfirmOrder({
       productListingId: product.id,
       quantity,
@@ -305,6 +408,31 @@ export default function CheckoutDrawer({
                 </p>
               </div>
 
+              {/* Live Availability / Price Revalidation Warning */}
+              {(availabilityError || checkoutBlockedByAvailability || priceChanged) && (
+                <div className="p-3.5 rounded-2xl border border-amber-500/40 bg-amber-500/10 text-xs text-amber-900 dark:text-amber-200 flex items-start gap-2.5">
+                  <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" />
+                  <div className="space-y-0.5">
+                    {availabilityError ? (
+                      <p className="font-semibold">{availabilityError}</p>
+                    ) : checkoutBlockedByAvailability ? (
+                      <p className="font-semibold">
+                        {liveAvailability?.reason || 'Insufficient stock or listing paused.'}
+                      </p>
+                    ) : null}
+                    {priceChanged && (
+                      <p>
+                        Seller updated pricing while you were viewing. Latest total:{' '}
+                        <strong className="font-numeric tabular-nums">
+                          {formatKoboToNaira(totalChargedKobo)}
+                        </strong>
+                        .
+                      </p>
+                    )}
+                  </div>
+                </div>
+              )}
+
               {/* Product Item */}
               <div className="flex gap-4 items-center">
                 <div className="w-24 h-20 rounded-xl overflow-hidden shrink-0">
@@ -324,7 +452,7 @@ export default function CheckoutDrawer({
                     {session.selectedVariantLabel ? ` · Option: ${session.selectedVariantLabel}` : ''}
                   </p>
                   <p className="mt-1 font-numeric text-sm font-bold text-foreground tabular-nums">
-                    {formatKoboToNaira(product.priceKobo)} each
+                    {formatKoboToNaira(effectiveUnitPriceKobo)} each
                   </p>
                 </div>
               </div>
@@ -346,7 +474,7 @@ export default function CheckoutDrawer({
                   </span>
                   <button
                     type="button"
-                    onClick={() => setQuantity((q) => Math.min(product.stock, q + 1))}
+                    onClick={() => setQuantity((q) => Math.min(Math.max(1, effectiveMaxStock), q + 1))}
                     aria-label="Increase quantity"
                     className="w-9 h-9 flex items-center justify-center border border-border rounded-lg hover:bg-muted cursor-pointer"
                   >
@@ -458,7 +586,7 @@ export default function CheckoutDrawer({
                 <div className="flex justify-between text-muted-foreground">
                   <span>Delivery Charge (Excluded from commission)</span>
                   <span className="font-numeric tabular-nums">
-                    {formatKoboToNaira(product.deliveryFeeKobo)}
+                    {formatKoboToNaira(effectiveDeliveryFeeKobo)}
                   </span>
                 </div>
                 <div className="flex justify-between pt-3 border-t border-border text-base font-bold text-foreground">
@@ -480,15 +608,17 @@ export default function CheckoutDrawer({
               </div>
               <button
                 type="button"
-                disabled={submitting || !authenticated}
+                disabled={submitting || !authenticated || checkoutBlockedByAvailability}
                 onClick={handleCheckout}
                 className="w-full h-11 px-4 text-xs sm:text-sm font-bold uppercase tracking-wider text-commerce-foreground bg-commerce rounded-xl hover:bg-commerce/90 disabled:opacity-45 cursor-pointer"
               >
                 {!authenticated
                   ? 'Verify Email OTP Above to Place Order'
-                  : submitting
-                    ? 'Processing Order...'
-                    : `Complete Order · ${formatKoboToNaira(totalChargedKobo)}`}
+                  : checkoutBlockedByAvailability
+                    ? 'Listing Currently Unavailable'
+                    : submitting
+                      ? 'Processing Order...'
+                      : `Complete Order · ${formatKoboToNaira(totalChargedKobo)}`}
               </button>
             </div>
           </>

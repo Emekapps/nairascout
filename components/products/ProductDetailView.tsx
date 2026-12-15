@@ -1,7 +1,8 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import {
   ArrowLeft,
   Bell,
@@ -12,6 +13,7 @@ import {
   CreditCard,
   ExternalLink,
   Flame,
+  Info,
   Minus,
   Play,
   Plus,
@@ -21,6 +23,7 @@ import {
   Star,
   Store,
   Truck,
+  X,
 } from '@/components/icons';
 import type {
   MarketplaceOrder,
@@ -30,13 +33,39 @@ import type {
 } from '@/lib/nairascout-store';
 import { formatWholeNaira } from '@/lib/commission-engine';
 import { getVideoEmbedInfo } from '@/lib/media/video-links';
+import { getPdpDiscoveryCollections } from '@/lib/search-filters';
+import {
+  dismissRecommendationId,
+  getDismissedRecommendationIds,
+  getServerEmptyIds,
+  recordRecentlyViewedProduct,
+  subscribeDiscoveryPrefs,
+} from '@/lib/discovery-preferences';
 import ProductImage from '@/components/ProductImage';
 import { UserAvatar } from '@/components/shared/UserAvatar';
 import { ThemeToggle } from '@/components/layout/ThemeToggle';
 import { SiteFooter } from '@/components/layout/SiteFooter';
 import CheckoutDrawer from '@/components/CheckoutDrawer';
-import ReferProductModal from '@/components/ReferProductModal';
-import { ScoutSelectionPanel } from '@/components/referrals/ScoutSelectionPanel';
+
+function trackPdpEvent(
+  eventType: 'PDP_VISIT' | 'BUY_CLICK' | 'SHARE_CLICK',
+  productListingId: string
+) {
+  if (typeof window === 'undefined') return;
+  void fetch('/api/marketplace/events', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'X-Requested-With': 'NairaScout',
+    },
+    keepalive: true,
+    body: JSON.stringify({
+      eventType,
+      productListingId,
+      sourceSurface: 'pdp',
+    }),
+  }).catch(() => undefined);
+}
 
 // NS-PDP-002 - NS-PDP-008: Dedicated Product Detail Page with Warm Botanical Earth & Forest Olive Design
 interface ProductDetailViewProps {
@@ -52,6 +81,7 @@ export default function ProductDetailView({
   product,
   initialReferralEvent,
 }: ProductDetailViewProps) {
+  const router = useRouter();
   const [snapshot, setSnapshot] = useState<NairaScoutSnapshot>(initialSnapshot);
   const [activeImageIdx, setActiveImageIdx] = useState(0);
   const [activeVideoIdx, setActiveVideoIdx] = useState<number | null>(null);
@@ -73,8 +103,11 @@ export default function ProductDetailView({
     seller: false,
   });
   const [checkoutOpen, setCheckoutOpen] = useState(false);
-  const [sharePanelOpen, setSharePanelOpen] = useState(false);
-  const [referModalOpen, setReferModalOpen] = useState(false);
+  const dismissedIds = useSyncExternalStore(
+    subscribeDiscoveryPrefs,
+    getDismissedRecommendationIds,
+    getServerEmptyIds
+  );
   const [feedback, setFeedback] = useState<{ type: 'ok' | 'err'; message: string } | null>(null);
 
   const liveProduct =
@@ -111,6 +144,26 @@ export default function ProductDetailView({
   const unreadNotificationsCount = (snapshot.notifications ?? []).filter(
     (n) => !(n.isRead ?? n.read)
   ).length;
+
+  useEffect(() => {
+    recordRecentlyViewedProduct(liveProduct.id);
+    trackPdpEvent('PDP_VISIT', liveProduct.id);
+  }, [liveProduct.id]);
+
+  const discoveryCollections = useMemo(
+    () => getPdpDiscoveryCollections(liveProduct, snapshot.products, dismissedIds),
+    [liveProduct, snapshot.products, dismissedIds]
+  );
+
+  const handleOpenCheckout = () => {
+    trackPdpEvent('BUY_CLICK', liveProduct.id);
+    setCheckoutOpen(true);
+  };
+
+  const handleOpenReferTo = () => {
+    trackPdpEvent('SHARE_CLICK', liveProduct.id);
+    router.push(`/refer-to/${encodeURIComponent(liveProduct.id)}`);
+  };
 
   useEffect(() => {
     if (!activeReferralEvent?.id) return;
@@ -888,7 +941,7 @@ export default function ProductDetailView({
                 <button
                   type="button"
                   disabled={purchaseDisabled}
-                  onClick={() => setCheckoutOpen(true)}
+                  onClick={handleOpenCheckout}
                   className="w-full h-12 px-5 rounded-xl bg-[#000000] hover:bg-[#1A1A1A] text-[#FFFFFF] dark:bg-[#FFFFFF] dark:hover:bg-[#E5E5E5] dark:text-[#000000] disabled:opacity-45 disabled:cursor-not-allowed font-sans text-xs sm:text-sm font-bold uppercase tracking-wider inline-flex items-center justify-center gap-2 transition-colors cursor-pointer"
                 >
                   <CreditCard
@@ -912,7 +965,7 @@ export default function ProductDetailView({
 
                 <button
                   type="button"
-                  onClick={() => setSharePanelOpen(true)}
+                  onClick={handleOpenReferTo}
                   className="w-full h-12 px-5 rounded-xl bg-[#2E5339] hover:bg-[#23412C] dark:bg-[#3A6B49] dark:hover:bg-[#305A3D] text-[#FFFFFF] font-sans text-xs sm:text-sm font-bold uppercase tracking-wider inline-flex items-center justify-center gap-2 transition-colors cursor-pointer"
                 >
                   <ShareArrow className="w-[18px] h-[18px] shrink-0" aria-hidden="true" />
@@ -1166,59 +1219,102 @@ export default function ProductDetailView({
                     )}
                   </button>
                   {openAccordions.seller && (
-                    <div className="pb-4 flex flex-wrap items-center justify-between gap-3">
-                      <Link
-                        href={`/sellers/${encodeURIComponent(liveProduct.sellerProfileId)}`}
-                        className="flex items-center gap-3 min-w-0 group"
-                      >
-                        <div className="relative shrink-0">
-                          <UserAvatar
-                            avatarUrl={liveProduct.sellerLogoUrl}
-                            displayName={liveProduct.sellerName}
-                            size="md"
-                            shape="circle"
-                            className="bg-[#EDE4D7] dark:bg-[#262E2A] text-foreground border-border"
-                          />
-                          {liveProduct.hasActiveSellerBadge && (
-                            <span
-                              aria-label="Active Seller"
-                              className="absolute bottom-0 right-0 w-2.5 h-2.5 rounded-full bg-[#10B981] ring-2 ring-card"
+                    <div className="pb-4 space-y-3">
+                      <div className="flex flex-wrap items-center justify-between gap-3">
+                        <Link
+                          href={`/sellers/${encodeURIComponent(liveProduct.sellerProfileId)}`}
+                          className="flex items-center gap-3 min-w-0 group"
+                        >
+                          <div className="relative shrink-0">
+                            <UserAvatar
+                              avatarUrl={liveProduct.sellerLogoUrl}
+                              displayName={liveProduct.sellerName}
+                              size="md"
+                              shape="circle"
+                              className="bg-[#EDE4D7] dark:bg-[#262E2A] text-foreground border-border"
                             />
-                          )}
-                        </div>
-                        <div className="min-w-0">
-                          <p className="font-sans text-sm font-bold text-[#1E241E] dark:text-[#F4F2ED] truncate group-hover:underline">
-                            {liveProduct.sellerName}
-                          </p>
-                          <p className="text-xs text-[#596059] dark:text-[#B2B8B2] flex items-center gap-1.5 flex-wrap">
-                            <span>{liveProduct.sellerCity}</span>
-                            <span>·</span>
-                            <span>{liveProduct.category}</span>
                             {liveProduct.hasActiveSellerBadge && (
-                              <>
-                                <span>·</span>
-                                <span className="inline-flex items-center gap-1 font-bold text-[#1E241E] dark:text-[#F4F2ED]">
-                                  <Store className="w-3 h-3" aria-hidden="true" />
-                                  ACTIVE
-                                </span>
-                              </>
+                              <span
+                                aria-label="Active Seller"
+                                className="absolute bottom-0 right-0 w-2.5 h-2.5 rounded-full bg-[#10B981] ring-2 ring-card"
+                              />
                             )}
-                          </p>
-                        </div>
-                      </Link>
+                          </div>
+                          <div className="min-w-0">
+                            <p className="font-sans text-sm font-bold text-[#1E241E] dark:text-[#F4F2ED] truncate group-hover:underline">
+                              {liveProduct.sellerName}
+                            </p>
+                            <p className="text-xs text-[#596059] dark:text-[#B2B8B2] flex items-center gap-1.5 flex-wrap">
+                              <span>{liveProduct.sellerCity}</span>
+                              <span>·</span>
+                              <span>{liveProduct.category}</span>
+                              {liveProduct.hasActiveSellerBadge && (
+                                <>
+                                  <span>·</span>
+                                  <span className="inline-flex items-center gap-1 font-bold text-[#1E241E] dark:text-[#F4F2ED]">
+                                    <Store className="w-3 h-3" aria-hidden="true" />
+                                    ACTIVE
+                                  </span>
+                                </>
+                              )}
+                            </p>
+                          </div>
+                        </Link>
 
-                      {liveProduct.isSellerVerified && (
-                        <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-[#F2F6F2] dark:bg-[#1F2E24] border border-[#5C7C5D]/40 text-[#2E5339] dark:text-[#6E9470] text-[11px] font-bold shrink-0">
-                          <ShieldCheck className="w-3.5 h-3.5" aria-hidden="true" />
-                          KYC Verified
+                        {liveProduct.isSellerVerified && (
+                          <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-[#F2F6F2] dark:bg-[#1F2E24] border border-[#5C7C5D]/40 text-[#2E5339] dark:text-[#6E9470] text-[11px] font-bold shrink-0">
+                            <ShieldCheck className="w-3.5 h-3.5" aria-hidden="true" />
+                            KYC Verified
+                          </span>
+                        )}
+                      </div>
+
+                      <div className="flex items-start gap-2 rounded-xl bg-muted/40 border border-border/70 p-2.5 text-[11px] text-[#596059] dark:text-[#B2B8B2] leading-snug">
+                        <Info className="w-3.5 h-3.5 shrink-0 mt-0.5 text-[#2E5339] dark:text-[#6E9470]" aria-hidden="true" />
+                        <span>
+                          Verification confirms NairaScout KYC and business registration checks
+                          only; it does not endorse or guarantee product quality, authenticity, or
+                          delivery.
                         </span>
-                      )}
+                      </div>
                     </div>
                   )}
                 </div>
               </div>
             </div>
           </div>
+
+          {/* NS-PRD9-008: Below-the-Fold Discovery Sections (Similar Products, More from this Seller, Related Products) */}
+          {(discoveryCollections.similarProducts.length > 0 ||
+            discoveryCollections.moreFromSeller.length > 0 ||
+            discoveryCollections.relatedProducts.length > 0) && (
+            <div className="pt-6 border-t border-border space-y-8">
+              {discoveryCollections.similarProducts.length > 0 && (
+                <PdpDiscoveryRow
+                  title="Similar Products"
+                  items={discoveryCollections.similarProducts}
+                  onDismiss={(id) => dismissRecommendationId(id)}
+                />
+              )}
+
+              {discoveryCollections.moreFromSeller.length > 0 && (
+                <PdpDiscoveryRow
+                  title={`More from ${liveProduct.sellerName}`}
+                  viewAllHref={`/sellers/${encodeURIComponent(liveProduct.sellerProfileId)}`}
+                  items={discoveryCollections.moreFromSeller}
+                  onDismiss={(id) => dismissRecommendationId(id)}
+                />
+              )}
+
+              {discoveryCollections.relatedProducts.length > 0 && (
+                <PdpDiscoveryRow
+                  title="Related Products"
+                  items={discoveryCollections.relatedProducts}
+                  onDismiss={(id) => dismissRecommendationId(id)}
+                />
+              )}
+            </div>
+          )}
       </main>
 
       <SiteFooter className="pb-20 md:pb-0" />
@@ -1229,7 +1325,7 @@ export default function ProductDetailView({
           <button
             type="button"
             disabled={purchaseDisabled}
-            onClick={() => setCheckoutOpen(true)}
+            onClick={handleOpenCheckout}
             className="inline-flex items-center justify-center gap-1.5 h-11 px-3 rounded-xl bg-[#000000] hover:bg-[#1A1A1A] text-[#FFFFFF] dark:bg-[#FFFFFF] dark:hover:bg-[#E5E5E5] dark:text-[#000000] disabled:opacity-45 disabled:cursor-not-allowed font-sans text-xs font-bold uppercase tracking-wider transition-colors cursor-pointer"
           >
             <CreditCard
@@ -1254,7 +1350,7 @@ export default function ProductDetailView({
           </button>
           <button
             type="button"
-            onClick={() => setSharePanelOpen(true)}
+            onClick={handleOpenReferTo}
             className="inline-flex items-center justify-center gap-1.5 h-11 px-3 rounded-xl bg-[#2E5339] hover:bg-[#23412C] dark:bg-[#3A6B49] dark:hover:bg-[#305A3D] text-[#FFFFFF] font-sans text-xs font-bold uppercase tracking-wider transition-colors cursor-pointer"
           >
             <ShareArrow className="w-[18px] h-[18px] shrink-0" aria-hidden="true" />
@@ -1283,29 +1379,78 @@ export default function ProductDetailView({
         }}
         onConfirmOrder={handleConfirmOrder}
       />
-
-      <ScoutSelectionPanel
-        key={sharePanelOpen ? liveProduct.id : 'pdp-share-closed'}
-        product={sharePanelOpen ? liveProduct : null}
-        snapshot={snapshot}
-        onClose={() => setSharePanelOpen(false)}
-        onShareToScout={(prod, recipientScoutId) =>
-          handleSendReferral({
-            productListingId: prod.id,
-            recipientScoutIds: [recipientScoutId],
-            note: '',
-          })
-        }
-        onOpenShareModal={() => setReferModalOpen(true)}
-      />
-
-      <ReferProductModal
-        key={referModalOpen ? liveProduct.id : 'closed'}
-        product={referModalOpen ? liveProduct : null}
-        snapshot={snapshot}
-        onClose={() => setReferModalOpen(false)}
-        onSendReferral={handleSendReferral}
-      />
     </div>
+  );
+}
+
+function PdpDiscoveryRow({
+  title,
+  viewAllHref,
+  items,
+  onDismiss,
+}: {
+  title: string;
+  viewAllHref?: string;
+  items: ProductListing[];
+  onDismiss: (id: string) => void;
+}) {
+  return (
+    <section className="space-y-3">
+      <div className="flex items-center justify-between gap-2">
+        <h2 className="font-sans text-base sm:text-lg font-bold text-foreground">{title}</h2>
+        {viewAllHref && (
+          <Link
+            href={viewAllHref}
+            className="text-xs font-semibold text-[#2E5339] dark:text-[#6E9470] hover:underline"
+          >
+            View Storefront
+          </Link>
+        )}
+      </div>
+
+      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
+        {items.map((item) => (
+          <div
+            key={`${title}-${item.id}`}
+            className="relative rounded-xl border border-border bg-card overflow-hidden flex flex-col group"
+          >
+            <button
+              type="button"
+              onClick={() => onDismiss(item.id)}
+              aria-label={`Dismiss ${item.title}`}
+              title="Dismiss suggestion"
+              className="absolute top-1.5 right-1.5 z-10 w-6 h-6 rounded-full bg-black/60 text-white hover:bg-black/80 flex items-center justify-center opacity-85 hover:opacity-100 cursor-pointer"
+            >
+              <X className="w-3 h-3" aria-hidden="true" />
+            </button>
+
+            <Link
+              href={`/products/${encodeURIComponent(item.id)}`}
+              className="flex-1 flex flex-col"
+            >
+              <div className="aspect-[4/3] w-full bg-[#EDE4D7] dark:bg-[#262E2A] overflow-hidden">
+                <ProductImage
+                  src={item.imageUrl}
+                  alt={item.title}
+                  category={item.category}
+                  className="w-full h-full"
+                />
+              </div>
+              <div className="p-2.5 flex-1 flex flex-col justify-between gap-1">
+                <div className="space-y-0.5">
+                  <p className="text-xs font-semibold text-foreground line-clamp-2 group-hover:underline">
+                    {item.title}
+                  </p>
+                  <p className="text-[11px] text-muted-foreground truncate">{item.sellerName}</p>
+                </div>
+                <p className="font-numeric text-xs font-bold text-[#2E5339] dark:text-[#6E9470] tabular-nums">
+                  {formatWholeNaira(item.priceKobo)}
+                </p>
+              </div>
+            </Link>
+          </div>
+        ))}
+      </div>
+    </section>
   );
 }

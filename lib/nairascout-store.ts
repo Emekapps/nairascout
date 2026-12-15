@@ -90,6 +90,7 @@ import {
   inventoryLedger,
   listingHistory,
   listingPublicationEvents,
+  marketplaceAnalyticsEvents,
   marketplaceOrders,
   notifications,
   productListings,
@@ -126,6 +127,15 @@ import {
   sanitizeDeliveryCoverage,
   sanitizeStructuredSpecs,
 } from './listing-governance';
+import {
+  DEFAULT_MARKETPLACE_FILTERS,
+  MarketplaceFilterState,
+  MarketplaceSortOption,
+  computeProductRelevanceScore,
+  filterAndSortProducts,
+  scoreProductSearchMatch,
+  tokenizeSearchQuery,
+} from './search-filters';
 
 const SCOUT_BIO_MAX_LENGTH = 250;
 const RESERVED_IMPERSONATION_TERMS = [
@@ -2175,6 +2185,12 @@ export async function getNairaScoutSnapshot(
           variants: extractProductVariants(p.specifications, resolvedImages),
         }
       );
+    })
+    .sort((a, b) => {
+      const sb = computeProductRelevanceScore(b, '', nowCheck.getTime());
+      const sa = computeProductRelevanceScore(a, '', nowCheck.getTime());
+      if (sb !== sa) return sb - sa;
+      return new Date(b.publishedAt || b.createdAt).getTime() - new Date(a.publishedAt || a.createdAt).getTime();
     });
 
   const allScouts = await db.select().from(scoutProfiles);
@@ -3148,6 +3164,19 @@ export async function createOrderFromCheckout(
         : 'Direct marketplace checkout completed. No referral commission generated.',
       actionUrl: '/?tab=wallet',
       isRead: false,
+    });
+
+    await tx.insert(marketplaceAnalyticsEvents).values({
+      eventType: 'CONFIRMED_PURCHASE',
+      productListingId: product.id,
+      actorUserId,
+      sourceSurface: isReferral ? 'referral_checkout' : 'direct_checkout',
+      metadata: {
+        orderId,
+        quantity: qty,
+        eligibleMerchandiseKobo,
+        attributionType: isReferral ? 'referral_card' : 'direct',
+      },
     });
 
     invalidateSellerDashboardCache(product.sellerProfileId);
@@ -9786,17 +9815,27 @@ export interface GlobalSearchProductHit {
   id: string;
   title: string;
   category: string;
+  brand?: string | null;
   priceKobo: number;
   imageUrl: string;
   sellerName: string;
   sellerCity: string;
   sellerLogoUrl: string | null;
+  stock?: number;
+  availabilityStatus?: ListingAvailabilityStatus;
+  isStorePaused?: boolean;
 }
 
 export interface GlobalSearchCategoryHit {
   id: string;
   name: string;
   slug: string;
+  parentId?: string | null;
+}
+
+export interface GlobalSearchBrandHit {
+  name: string;
+  listingCount: number;
 }
 
 export interface GlobalSearchPersonHit {
@@ -9815,25 +9854,68 @@ export interface GlobalSearchResponse {
   query: string;
   products: GlobalSearchProductHit[];
   categories: GlobalSearchCategoryHit[];
+  brands: GlobalSearchBrandHit[];
   people: GlobalSearchPersonHit[];
+  responseTimeMs?: number;
 }
 
 export async function searchGlobalDirectory(
   rawQuery: string,
   viewerUserId: string | null
 ): Promise<GlobalSearchResponse> {
+  const startedAt = Date.now();
   const query = rawQuery.trim();
   if (query.length < 3 || !isPostgresConfigured()) {
-    return { query, products: [], categories: [], people: [] };
+    return { query, products: [], categories: [], brands: [], people: [], responseTimeMs: 0 };
   }
 
   const db = getDb();
   if (!db) {
-    return { query, products: [], categories: [], people: [] };
+    return { query, products: [], categories: [], brands: [], people: [], responseTimeMs: 0 };
   }
 
   await ensureTablesReady(db);
   const pattern = `%${query.replace(/[%_\\]/g, '\\$&')}%`;
+  const tokens = tokenizeSearchQuery(query).slice(0, 6);
+  const tokenConditions = tokens.map((tok) => {
+    const tokPat = `%${tok.replace(/[%_\\]/g, '\\$&')}%`;
+    return or(
+      ilike(productListings.title, tokPat),
+      ilike(productListings.shortDescription, tokPat),
+      ilike(productListings.description, tokPat),
+      ilike(productListings.brand, tokPat),
+      ilike(productListings.modelNumber, tokPat),
+      ilike(productListings.category, tokPat),
+      ilike(productListings.subcategory, tokPat),
+      ilike(productListings.sellerName, tokPat),
+      sql`${productListings.structuredSpecs}::text ILIKE ${tokPat}`
+    );
+  });
+
+  const ftsCondition = sql`to_tsvector(
+    'simple',
+    COALESCE(${productListings.title}, '') || ' ' ||
+    COALESCE(${productListings.shortDescription}, '') || ' ' ||
+    COALESCE(${productListings.description}, '') || ' ' ||
+    COALESCE(${productListings.brand}, '') || ' ' ||
+    COALESCE(${productListings.modelNumber}, '') || ' ' ||
+    COALESCE(${productListings.category}, '') || ' ' ||
+    COALESCE(${productListings.subcategory}, '') || ' ' ||
+    COALESCE(${productListings.sellerName}, '')
+  ) @@ plainto_tsquery('simple', ${query})`;
+
+  const phraseOrTokenMatch = or(
+    ftsCondition,
+    ilike(productListings.title, pattern),
+    ilike(productListings.shortDescription, pattern),
+    ilike(productListings.description, pattern),
+    ilike(productListings.brand, pattern),
+    ilike(productListings.modelNumber, pattern),
+    ilike(productListings.category, pattern),
+    ilike(productListings.subcategory, pattern),
+    ilike(productListings.sellerName, pattern),
+    ...(tokenConditions.length > 0 ? [or(...tokenConditions)] : [])
+  );
 
   const now = new Date();
   const [matchedProducts, matchedCategories, allScoutsRows, allSellerRows, allUserRows, allVerifsRows] =
@@ -9846,24 +9928,17 @@ export async function searchGlobalDirectory(
             eq(productListings.status, 'PUBLISHED'),
             eq(productListings.moderationStatus, 'APPROVED'),
             or(sql`${productListings.expiresAt} IS NULL`, gte(productListings.expiresAt, now)),
-            or(
-              ilike(productListings.title, pattern),
-              ilike(productListings.shortDescription, pattern),
-              ilike(productListings.description, pattern),
-              ilike(productListings.brand, pattern),
-              ilike(productListings.modelNumber, pattern),
-              ilike(productListings.category, pattern),
-              ilike(productListings.sellerName, pattern)
-            )
+            phraseOrTokenMatch
           )
         )
         .orderBy(desc(productListings.createdAt))
-        .limit(5),
+        .limit(60),
       db
         .select({
           id: listingCategories.id,
           name: listingCategories.name,
           slug: listingCategories.slug,
+          parentId: listingCategories.parentId,
         })
         .from(listingCategories)
         .where(
@@ -9907,31 +9982,97 @@ export async function searchGlobalDirectory(
       .map((v) => v.sellerProfileId as string)
   );
 
-  const products: GlobalSearchProductHit[] = matchedProducts
-    .filter((p) => {
-      const seller = sellerById.get(p.sellerProfileId);
-      return Boolean(
-        seller &&
-          normalizeSellerStatus(seller.sellerStatus) === 'ACTIVE' &&
-          !seller.isStorePaused &&
-          verifiedSellerIds.has(seller.id)
-      );
-    })
+  // NS-PRD9-004: Align paused-store visibility with main marketplace feed (still exclude inactive/unverified sellers)
+  const eligibleCandidates = matchedProducts.filter((p) => {
+    const seller = sellerById.get(p.sellerProfileId);
+    return Boolean(
+      seller &&
+        normalizeSellerStatus(seller.sellerStatus) === 'ACTIVE' &&
+        verifiedSellerIds.has(seller.id)
+    );
+  });
+
+  const rankedCandidates = eligibleCandidates
     .map((p) => {
       const seller = sellerById.get(p.sellerProfileId);
-      return {
+      const liveAvailability = computeAvailabilityStatus({
+        stock: p.stock,
+        lowStockThreshold: p.lowStockThreshold ?? DEFAULT_LOW_STOCK_THRESHOLD,
+        currentAvailability: p.availabilityStatus,
+      });
+      const candidateLike = {
         id: p.id,
         title: p.title,
+        shortDescription: p.shortDescription ?? null,
+        description: p.description,
         category: p.category,
+        subcategory: p.subcategory ?? null,
+        brand: p.brand ?? null,
+        modelNumber: p.modelNumber ?? null,
+        condition: p.condition ?? 'NEW',
+        structuredSpecs: Array.isArray(p.structuredSpecs) ? p.structuredSpecs : [],
+        specifications: Array.isArray(p.specifications) ? p.specifications : [],
         priceKobo: Number(p.priceKobo),
-        imageUrl: p.imageUrl,
+        stock: p.stock,
+        availabilityStatus: liveAvailability,
+        moderationStatus: p.moderationStatus,
+        status: p.status,
+        daysRemaining: computeLiveDaysRemaining(p.expiresAt, p.status),
+        isStorePaused: Boolean(seller?.isStorePaused),
+        sellerProfileId: p.sellerProfileId,
         sellerName: p.sellerName,
         sellerCity: p.sellerCity,
-        sellerLogoUrl: seller?.logoUrl ?? null,
+        sellerLga: p.sellerLga ?? seller?.sellerLga ?? null,
+        imageUrls: Array.isArray(p.imageUrls) ? p.imageUrls : [],
+        unitsSold: 0,
+        referralShares: p.referralShares ?? 0,
+        impressions: p.impressions ?? 0,
+        createdAt: p.createdAt.toISOString(),
+        publishedAt: p.publishedAt?.toISOString() ?? null,
       };
-    });
+      const matchScore = scoreProductSearchMatch(candidateLike, query);
+      const rankScore = computeProductRelevanceScore(candidateLike, query, now.getTime());
+      return { p, seller, liveAvailability, matchScore, rankScore };
+    })
+    .filter((entry) => entry.matchScore > 0)
+    .sort((a, b) => b.rankScore - a.rankScore);
 
+  const products: GlobalSearchProductHit[] = rankedCandidates.slice(0, 5).map(({ p, seller, liveAvailability }) => ({
+    id: p.id,
+    title: p.title,
+    category: p.category,
+    brand: p.brand ?? null,
+    priceKobo: Number(p.priceKobo),
+    imageUrl: p.imageUrl,
+    sellerName: p.sellerName,
+    sellerCity: p.sellerCity,
+    sellerLogoUrl: seller?.logoUrl ?? null,
+    stock: p.stock,
+    availabilityStatus: liveAvailability,
+    isStorePaused: Boolean(seller?.isStorePaused),
+  }));
+
+  // Matching public brands (Module 9.16.5)
+  const brandCounts = new Map<string, { display: string; count: number }>();
   const qLower = query.toLowerCase();
+  for (const { p } of rankedCandidates) {
+    const rawBrand = p.brand?.trim();
+    if (!rawBrand) continue;
+    if (
+      rawBrand.toLowerCase().includes(qLower) ||
+      tokens.some((tok) => rawBrand.toLowerCase().includes(tok))
+    ) {
+      const key = rawBrand.toLowerCase();
+      const existing = brandCounts.get(key);
+      if (existing) existing.count += 1;
+      else brandCounts.set(key, { display: rawBrand, count: 1 });
+    }
+  }
+  const brands: GlobalSearchBrandHit[] = Array.from(brandCounts.values())
+    .sort((a, b) => b.count - a.count || a.display.localeCompare(b.display))
+    .slice(0, 3)
+    .map((b) => ({ name: b.display, listingCount: b.count }));
+
   const people: GlobalSearchPersonHit[] = allScoutsRows
     .filter((s) => {
       if (viewerUserId && s.userId === viewerUserId) return false;
@@ -9945,7 +10086,7 @@ export async function searchGlobalDirectory(
         (seller ? seller.sellerName.toLowerCase().includes(qLower) : false)
       );
     })
-    .slice(0, 5)
+    .slice(0, 4)
     .map((s) => {
       const seller = sellerByOwner.get(s.userId);
       const sellerActive = Boolean(seller && normalizeSellerStatus(seller.sellerStatus) !== 'CLOSED');
@@ -9978,8 +10119,271 @@ export async function searchGlobalDirectory(
   return {
     query,
     products,
-    categories: matchedCategories,
+    categories: matchedCategories.slice(0, 4),
+    brands,
     people,
+    responseTimeMs: Date.now() - startedAt,
+  };
+}
+
+// NS-PRD9-017: Server-side cursor-paginated marketplace listing discovery (20 items/page default)
+export async function searchMarketplaceListings(input: {
+  viewerUserId: string | null;
+  q?: string;
+  category?: string;
+  forYouOnly?: boolean;
+  location?: string;
+  filters?: Partial<MarketplaceFilterState>;
+  sort?: MarketplaceSortOption;
+  cursor?: string | null;
+  limit?: number;
+}): Promise<{
+  items: ProductListing[];
+  totalCount: number;
+  nextCursor: string | null;
+  hasMore: boolean;
+  responseTimeMs: number;
+}> {
+  const startedAt = Date.now();
+  const limit = Math.max(1, Math.min(50, Math.floor(input.limit ?? 20)));
+  const snap = await getNairaScoutSnapshot(input.viewerUserId, null);
+
+  const mergedFilters: MarketplaceFilterState = {
+    ...DEFAULT_MARKETPLACE_FILTERS,
+    ...(input.filters ?? {}),
+    specFilters: {
+      ...(input.filters?.specFilters ?? {}),
+    },
+  };
+
+  const preferredCategories =
+    snap.authenticated && snap.activeScout
+      ? snap.activeScout.preferredCategories.filter(Boolean)
+      : [];
+
+  const sortedAll = filterAndSortProducts(snap.products, {
+    category: input.category || 'All',
+    forYouOnly: Boolean(input.forYouOnly),
+    preferredCategories,
+    location: input.location || 'All',
+    searchQuery: input.q || '',
+    filters: mergedFilters,
+    sort: input.sort || 'relevance',
+    nowMs: Date.now(),
+  });
+
+  let startIndex = 0;
+  if (input.cursor) {
+    try {
+      const parsed = JSON.parse(Buffer.from(input.cursor, 'base64url').toString('utf8')) as {
+        lastId?: string;
+        offset?: number;
+      };
+      if (parsed.lastId) {
+        const idx = sortedAll.findIndex((item) => item.id === parsed.lastId);
+        if (idx >= 0) startIndex = idx + 1;
+        else if (typeof parsed.offset === 'number' && parsed.offset >= 0) {
+          startIndex = Math.floor(parsed.offset);
+        }
+      } else if (typeof parsed.offset === 'number' && parsed.offset >= 0) {
+        startIndex = Math.floor(parsed.offset);
+      }
+    } catch {
+      const numericOffset = Number(input.cursor);
+      if (Number.isFinite(numericOffset) && numericOffset >= 0) {
+        startIndex = Math.floor(numericOffset);
+      }
+    }
+  }
+
+  const pageItems = sortedAll.slice(startIndex, startIndex + limit);
+  const nextOffset = startIndex + pageItems.length;
+  const hasMore = nextOffset < sortedAll.length;
+  const lastItem = pageItems[pageItems.length - 1];
+  const nextCursor =
+    hasMore && lastItem
+      ? Buffer.from(JSON.stringify({ lastId: lastItem.id, offset: nextOffset }), 'utf8').toString(
+          'base64url'
+        )
+      : null;
+
+  return {
+    items: pageItems,
+    totalCount: sortedAll.length,
+    nextCursor,
+    hasMore,
+    responseTimeMs: Date.now() - startedAt,
+  };
+}
+
+export type MarketplaceAnalyticsEventType =
+  | 'IMPRESSION'
+  | 'PDP_VISIT'
+  | 'BUY_CLICK'
+  | 'SHARE_CLICK'
+  | 'CHECKOUT_INITIATED'
+  | 'CONFIRMED_PURCHASE'
+  | 'SEARCH_QUERY';
+
+const ALLOWED_ANALYTICS_EVENT_TYPES = new Set<MarketplaceAnalyticsEventType>([
+  'IMPRESSION',
+  'PDP_VISIT',
+  'BUY_CLICK',
+  'SHARE_CLICK',
+  'CHECKOUT_INITIATED',
+  'CONFIRMED_PURCHASE',
+  'SEARCH_QUERY',
+]);
+
+// NS-PRD9-013: Append-only Marketplace Funnel Event Recording
+export async function recordMarketplaceAnalyticsEvent(input: {
+  eventType: string;
+  productListingId?: string | null;
+  productListingIds?: string[];
+  actorUserId?: string | null;
+  sourceSurface?: string;
+  metadata?: Record<string, unknown>;
+}): Promise<{ recorded: number }> {
+  if (!isPostgresConfigured()) return { recorded: 0 };
+  const eventType = input.eventType as MarketplaceAnalyticsEventType;
+  if (!ALLOWED_ANALYTICS_EVENT_TYPES.has(eventType)) {
+    throw new AuthorizationError('Unsupported marketplace analytics event type.', 400, 'INVALID_EVENT');
+  }
+
+  const db = getDb();
+  if (!db) return { recorded: 0 };
+  await ensureTablesReady(db);
+
+  const safeSurface = (input.sourceSurface || 'marketplace').slice(0, 64);
+  const safeMeta =
+    input.metadata && typeof input.metadata === 'object' && !Array.isArray(input.metadata)
+      ? input.metadata
+      : {};
+
+  if (eventType === 'IMPRESSION') {
+    const ids = Array.from(
+      new Set(
+        [
+          ...(Array.isArray(input.productListingIds) ? input.productListingIds : []),
+          ...(input.productListingId ? [input.productListingId] : []),
+        ]
+          .map((s) => String(s).trim())
+          .filter((s) => s.length > 0 && s.length <= 80)
+      )
+    ).slice(0, 20);
+
+    if (ids.length === 0) return { recorded: 0 };
+
+    await db.transaction(async (tx) => {
+      await tx.insert(marketplaceAnalyticsEvents).values(
+        ids.map((id) => ({
+          eventType: 'IMPRESSION',
+          productListingId: id,
+          actorUserId: input.actorUserId ?? null,
+          sourceSurface: safeSurface,
+          metadata: safeMeta,
+        }))
+      );
+      await tx
+        .update(productListings)
+        .set({
+          impressions: sql`${productListings.impressions} + 1`,
+        })
+        .where(inArray(productListings.id, ids));
+    });
+
+    return { recorded: ids.length };
+  }
+
+  const listingId = input.productListingId ? String(input.productListingId).trim().slice(0, 80) : null;
+  await db.insert(marketplaceAnalyticsEvents).values({
+    eventType,
+    productListingId: listingId || null,
+    actorUserId: input.actorUserId ?? null,
+    sourceSurface: safeSurface,
+    metadata: safeMeta,
+  });
+  return { recorded: 1 };
+}
+
+// NS-PRD9-011: Authoritative pre-checkout availability & price revalidation (9.11.5 / 9.11.7)
+export async function checkListingAvailabilityForCheckout(listingId: string): Promise<{
+  available: boolean;
+  reason: string | null;
+  stock: number;
+  priceKobo: number;
+  deliveryFeeKobo: number;
+  availabilityStatus: ListingAvailabilityStatus;
+  isStorePaused: boolean;
+} | null> {
+  if (!isPostgresConfigured()) return null;
+  const db = requireDb();
+  await ensureTablesReady(db);
+
+  const [listing] = await db
+    .select()
+    .from(productListings)
+    .where(eq(productListings.id, listingId))
+    .limit(1);
+
+  if (!listing) return null;
+
+  const [seller] = await db
+    .select()
+    .from(sellerProfiles)
+    .where(eq(sellerProfiles.id, listing.sellerProfileId))
+    .limit(1);
+  const [sellerVerif] = await db
+    .select({ status: verificationRecords.status })
+    .from(verificationRecords)
+    .where(
+      and(
+        eq(verificationRecords.sellerProfileId, listing.sellerProfileId),
+        eq(verificationRecords.category, 'SELLER')
+      )
+    )
+    .limit(1);
+
+  const liveAvailability = computeAvailabilityStatus({
+    stock: listing.stock,
+    lowStockThreshold: listing.lowStockThreshold ?? DEFAULT_LOW_STOCK_THRESHOLD,
+    currentAvailability: listing.availabilityStatus,
+  });
+
+  const isStorePaused = Boolean(seller?.isStorePaused);
+  const isExpired = Boolean(listing.expiresAt && listing.expiresAt.getTime() <= Date.now());
+  const moderationBlocked = Boolean(
+    listing.moderationStatus && listing.moderationStatus !== 'APPROVED'
+  );
+  const sellerEligible = Boolean(
+    seller &&
+      normalizeSellerStatus(seller.sellerStatus) === 'ACTIVE' &&
+      normalizeVerificationStatus(sellerVerif?.status) === 'VERIFIED'
+  );
+
+  let reason: string | null = null;
+  if (listing.status !== 'PUBLISHED') reason = 'This listing is no longer published.';
+  else if (isExpired) reason = 'This listing has expired and is unavailable for purchase.';
+  else if (moderationBlocked) reason = 'This listing is currently under review.';
+  else if (!sellerEligible) reason = 'This Seller store is not active.';
+  else if (isStorePaused) reason = 'This Seller storefront is temporarily paused.';
+  else if (
+    liveAvailability === 'TEMPORARILY_UNAVAILABLE' ||
+    liveAvailability === 'DISCONTINUED'
+  ) {
+    reason = `This item is currently ${liveAvailability.replace(/_/g, ' ').toLowerCase()}.`;
+  } else if (listing.stock <= 0 || liveAvailability === 'OUT_OF_STOCK') {
+    reason = 'This product is now out of stock.';
+  }
+
+  return {
+    available: reason === null,
+    reason,
+    stock: listing.stock,
+    priceKobo: Number(listing.priceKobo),
+    deliveryFeeKobo: Number(listing.deliveryFeeKobo),
+    availabilityStatus: liveAvailability,
+    isStorePaused,
   };
 }
 

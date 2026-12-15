@@ -41,6 +41,7 @@ interface AppShellProps {
   onOpenMobileSearch?: () => void;
   onSelectSearchProduct?: (product: GlobalSearchProductHit) => void;
   onSelectSearchCategory?: (category: GlobalSearchCategoryHit) => void;
+  onSelectSearchBrand?: (brandName: string) => void;
   onSelectSearchPerson?: (person: GlobalSearchPersonHit) => void;
   banners?: React.ReactNode;
   footer?: React.ReactNode;
@@ -72,6 +73,7 @@ export function AppShell({
   onOpenMobileSearch,
   onSelectSearchProduct,
   onSelectSearchCategory,
+  onSelectSearchBrand,
   onSelectSearchPerson,
   banners,
   footer,
@@ -118,6 +120,7 @@ export function AppShell({
           onOpenMobileSearch={onOpenMobileSearch}
           onSelectSearchProduct={onSelectSearchProduct}
           onSelectSearchCategory={onSelectSearchCategory}
+          onSelectSearchBrand={onSelectSearchBrand}
           onSelectSearchPerson={onSelectSearchPerson}
           onSelectHome={() => {
             if (onSelectTab) {

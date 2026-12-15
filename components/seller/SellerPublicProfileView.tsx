@@ -31,7 +31,6 @@ import { UserAvatar } from '@/components/shared/UserAvatar';
 import { ProductCard } from '@/components/marketplace/ProductCard';
 import CheckoutDrawer from '@/components/CheckoutDrawer';
 import ReferProductModal from '@/components/ReferProductModal';
-import { ScoutSelectionPanel } from '@/components/referrals/ScoutSelectionPanel';
 import CreateListingWizard from '@/components/seller/CreateListingWizard';
 import { LocationPickerSheet } from '@/components/location/LocationPickerSheet';
 
@@ -56,7 +55,6 @@ export default function SellerPublicProfileView({
     product: ProductListing;
     referralEvent: ProductReferralEvent | null;
   } | null>(null);
-  const [sharePanelProduct, setSharePanelProduct] = useState<ProductListing | null>(null);
   const [referModalState, setReferModalState] = useState<{
     product: ProductListing;
     initialRecipientId?: string;
@@ -276,6 +274,12 @@ export default function SellerPublicProfileView({
                       </span>
                     )}
                   </div>
+                  {seller.isVerified && (
+                    <p className="text-[11px] text-muted-foreground leading-snug">
+                      Verification confirms NairaScout KYC &amp; business checks only; it does not
+                      endorse or guarantee product quality, authenticity, or delivery.
+                    </p>
+                  )}
 
                   <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs text-muted-foreground">
                     <span className="inline-flex items-center gap-1">
@@ -382,7 +386,7 @@ export default function SellerPublicProfileView({
                     onBuyDirect={(item) =>
                       setCheckoutSession({ product: item, referralEvent: null })
                     }
-                    onRefer={(item) => setSharePanelProduct(item)}
+                    onRefer={(item) => router.push(`/refer-to/${encodeURIComponent(item.id)}`)}
                     onShareBatch={(item, recipientScoutIds) =>
                       handleSendReferral({
                         productListingId: item.id,
@@ -411,21 +415,6 @@ export default function SellerPublicProfileView({
           showFeedback('ok', 'Email verified. Complete your order below.');
         }}
         onConfirmOrder={handleConfirmOrder}
-      />
-
-      <ScoutSelectionPanel
-        key={sharePanelProduct?.id ?? 'seller-share-panel-closed'}
-        product={sharePanelProduct}
-        snapshot={snapshot}
-        onClose={() => setSharePanelProduct(null)}
-        onShareToScout={(product, recipientScoutId) =>
-          handleSendReferral({
-            productListingId: product.id,
-            recipientScoutIds: [recipientScoutId],
-            note: '',
-          })
-        }
-        onOpenShareModal={(product) => setReferModalState({ product })}
       />
 
       <ReferProductModal

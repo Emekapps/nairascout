@@ -23,6 +23,7 @@ import {
   DEFAULT_MARKETPLACE_FILTERS,
   countActiveMarketplaceFilters,
   type MarketplaceFilterState,
+  type MarketplaceSortOption,
 } from '@/lib/search-filters';
 import { NIGERIAN_STATES_SEED } from '@/lib/constants/nigeria-and-categories';
 import { createSupabaseBrowserClient } from '@/lib/supabase/client';
@@ -45,13 +46,16 @@ import CreateListingWizard from './seller/CreateListingWizard';
 import { LocationPickerSheet } from './location/LocationPickerSheet';
 import { SearchFiltersSheet } from './marketplace/SearchFiltersSheet';
 
-// NS-UI-310, NS-UI-343: Support initialSearchQuery, initialCategory, and initialFilters from URL params
+// NS-UI-310, NS-UI-343, NS-PRD9-015: Support URL search, category, location, sort, forYou, and filters
 interface NairaScoutAppProps {
   initialSnapshot: NairaScoutSnapshot;
   initialRefEvent?: string | null;
   initialTab?: NavTab;
   initialSearchQuery?: string;
   initialCategory?: string;
+  initialLocation?: string;
+  initialSort?: MarketplaceSortOption;
+  initialForYou?: boolean;
   initialFilters?: Partial<MarketplaceFilterState>;
 }
 
@@ -61,6 +65,9 @@ export default function NairaScoutApp({
   initialTab,
   initialSearchQuery = '',
   initialCategory = 'All',
+  initialLocation = 'All',
+  initialSort = 'relevance',
+  initialForYou = false,
   initialFilters,
 }: NairaScoutAppProps) {
   const router = useRouter();
@@ -70,7 +77,7 @@ export default function NairaScoutApp({
     initialTab ?? (initialRefEvent ? 'referrals' : 'marketplace')
   );
   const [globalSearchQuery, setGlobalSearchQuery] = useState(initialSearchQuery);
-  const [locationFilter, setLocationFilter] = useState<string>('All');
+  const [locationFilter, setLocationFilter] = useState<string>(initialLocation);
   const [locationSheetOpen, setLocationSheetOpen] = useState(false);
   const [filterSheetOpen, setFilterSheetOpen] = useState(false);
   const [marketplaceFilters, setMarketplaceFilters] = useState<MarketplaceFilterState>({
@@ -78,6 +85,8 @@ export default function NairaScoutApp({
     ...initialFilters,
   });
   const [marketplaceCategoryFilter, setMarketplaceCategoryFilter] = useState<string>(initialCategory);
+  const [marketplaceSort, setMarketplaceSort] = useState<MarketplaceSortOption>(initialSort);
+  const [marketplaceForYouOnly, setMarketplaceForYouOnly] = useState<boolean>(initialForYou);
   const [networkSubTab, setNetworkSubTab] = useState<NetworkSubTab>('explorer');
   const [networkScoutSearch, setNetworkScoutSearch] = useState('');
   const [checkoutSession, setCheckoutSession] = useState<{
@@ -118,6 +127,12 @@ export default function NairaScoutApp({
     setActiveTab('marketplace');
   };
 
+  const handleSelectSearchBrand = (brandName: string) => {
+    setMarketplaceFilters((prev) => ({ ...prev, brand: brandName }));
+    setGlobalSearchQuery('');
+    setActiveTab('marketplace');
+  };
+
   const handleSelectSearchPerson = (person: GlobalSearchPersonHit) => {
     if (!snapshot.authenticated && person.isSeller && person.sellerName) {
       setMarketplaceCategoryFilter('All');
@@ -145,6 +160,86 @@ export default function NairaScoutApp({
       }),
     }).catch(() => undefined);
   }, [initialRefEvent]);
+
+  // NS-PRD9-015: Synchronize marketplace discovery query, filters, sort, and location with URL parameters
+  const serializedSpecsParam = useMemo(() => {
+    const cleanEntries = Object.entries(marketplaceFilters.specFilters ?? {}).filter(
+      ([, v]) => v.trim().length > 0
+    );
+    return cleanEntries.length > 0 ? JSON.stringify(Object.fromEntries(cleanEntries)) : '';
+  }, [marketplaceFilters.specFilters]);
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || activeTab !== 'marketplace') return;
+    const current = new URLSearchParams(window.location.search);
+    const next = new URLSearchParams();
+    if (current.get('refEvent')) next.set('refEvent', current.get('refEvent')!);
+    if (current.get('refScout')) next.set('refScout', current.get('refScout')!);
+    if (globalSearchQuery.trim()) next.set('q', globalSearchQuery.trim());
+    if (marketplaceCategoryFilter && marketplaceCategoryFilter !== 'All') {
+      next.set('category', marketplaceCategoryFilter);
+    }
+    if (marketplaceFilters.subcategory.trim()) {
+      next.set('subcategory', marketplaceFilters.subcategory.trim());
+    }
+    if (marketplaceFilters.minPriceNaira.trim()) {
+      next.set('minPrice', marketplaceFilters.minPriceNaira.trim());
+    }
+    if (marketplaceFilters.maxPriceNaira.trim()) {
+      next.set('maxPrice', marketplaceFilters.maxPriceNaira.trim());
+    }
+    if (marketplaceFilters.brand.trim()) next.set('brand', marketplaceFilters.brand.trim());
+    if (marketplaceFilters.condition !== 'all') {
+      next.set('condition', marketplaceFilters.condition);
+    }
+    if (marketplaceFilters.availability !== 'all') {
+      next.set('availability', marketplaceFilters.availability);
+    }
+    if (serializedSpecsParam) next.set('specs', serializedSpecsParam);
+    if (marketplaceSort !== 'relevance') next.set('sort', marketplaceSort);
+    if (marketplaceForYouOnly) next.set('forYou', '1');
+    if (locationFilter && locationFilter !== 'All') next.set('location', locationFilter);
+    if (marketplaceFilters.commissionRange !== 'all') {
+      next.set('commission', marketplaceFilters.commissionRange);
+    }
+    if (marketplaceFilters.soldRange !== 'all') next.set('sold', marketplaceFilters.soldRange);
+    if (marketplaceFilters.forwardedRange !== 'all') {
+      next.set('forwarded', marketplaceFilters.forwardedRange);
+    }
+    if (marketplaceFilters.period !== 'all') next.set('period', marketplaceFilters.period);
+    if (marketplaceFilters.period === 'custom' && marketplaceFilters.customFrom) {
+      next.set('from', marketplaceFilters.customFrom);
+    }
+    if (marketplaceFilters.period === 'custom' && marketplaceFilters.customTo) {
+      next.set('to', marketplaceFilters.customTo);
+    }
+
+    const qs = next.toString();
+    const targetUrl = qs ? `${window.location.pathname}?${qs}` : window.location.pathname;
+    if (`${window.location.pathname}${window.location.search}` !== targetUrl) {
+      window.history.replaceState(null, '', targetUrl);
+    }
+  }, [
+    activeTab,
+    globalSearchQuery,
+    marketplaceCategoryFilter,
+    marketplaceFilters.subcategory,
+    marketplaceFilters.minPriceNaira,
+    marketplaceFilters.maxPriceNaira,
+    marketplaceFilters.brand,
+    marketplaceFilters.condition,
+    marketplaceFilters.availability,
+    marketplaceFilters.commissionRange,
+    marketplaceFilters.soldRange,
+    marketplaceFilters.forwardedRange,
+    marketplaceFilters.period,
+    marketplaceFilters.customFrom,
+    marketplaceFilters.customTo,
+    serializedSpecsParam,
+    marketplaceSort,
+    marketplaceForYouOnly,
+    locationFilter,
+  ]);
 
   const invalidateScoutQueries = () => {
     void queryClient.invalidateQueries({ queryKey: ['scout-stats'] });
@@ -582,6 +677,7 @@ export default function NairaScoutApp({
         onOpenFilters={() => setFilterSheetOpen(true)}
         onSelectSearchProduct={handleSelectSearchProduct}
         onSelectSearchCategory={handleSelectSearchCategory}
+        onSelectSearchBrand={handleSelectSearchBrand}
         onSelectSearchPerson={handleSelectSearchPerson}
         banners={banners}
         footer={
@@ -602,6 +698,7 @@ export default function NairaScoutApp({
           {activeTab === 'marketplace' && (
             <MarketplaceView
               snapshot={snapshot}
+              onSnapshotUpdate={setSnapshot}
               externalSearchQuery={globalSearchQuery}
               onExternalSearchChange={setGlobalSearchQuery}
               externalLocationFilter={locationFilter}
@@ -610,6 +707,10 @@ export default function NairaScoutApp({
               onExternalCategoryChange={setMarketplaceCategoryFilter}
               externalFilters={marketplaceFilters}
               onExternalFiltersChange={setMarketplaceFilters}
+              externalSort={marketplaceSort}
+              onExternalSortChange={setMarketplaceSort}
+              externalForYouOnly={marketplaceForYouOnly}
+              onExternalForYouChange={setMarketplaceForYouOnly}
               onStartDirectCheckout={(product) =>
                 setCheckoutSession({ product, referralEvent: null })
               }
@@ -782,8 +883,14 @@ export default function NairaScoutApp({
         key={filterSheetOpen ? 'filters-open' : 'filters-closed'}
         open={filterSheetOpen}
         filters={marketplaceFilters}
-        onApplyFilters={(next) => {
+        selectedCategory={marketplaceCategoryFilter}
+        categories={snapshot.categories}
+        products={snapshot.products}
+        onApplyFilters={(next, nextCategory) => {
           setMarketplaceFilters(next);
+          if (nextCategory !== undefined) {
+            setMarketplaceCategoryFilter(nextCategory);
+          }
           setActiveTab('marketplace');
         }}
         onClose={() => setFilterSheetOpen(false)}

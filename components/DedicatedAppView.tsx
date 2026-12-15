@@ -487,9 +487,22 @@ export default function DedicatedAppView({
     </>
   );
 
-  const applyFiltersToFeed = (next: MarketplaceFilterState) => {
+  const applyFiltersToFeed = (next: MarketplaceFilterState, nextCategory?: string) => {
     const params = new URLSearchParams();
     if (globalSearchQuery.trim()) params.set('q', globalSearchQuery.trim());
+    if (nextCategory && nextCategory !== 'All') params.set('category', nextCategory);
+    if (next.subcategory.trim()) params.set('subcategory', next.subcategory.trim());
+    if (next.minPriceNaira.trim()) params.set('minPrice', next.minPriceNaira.trim());
+    if (next.maxPriceNaira.trim()) params.set('maxPrice', next.maxPriceNaira.trim());
+    if (next.brand.trim()) params.set('brand', next.brand.trim());
+    if (next.condition !== 'all') params.set('condition', next.condition);
+    if (next.availability !== 'all') params.set('availability', next.availability);
+    const specEntries = Object.entries(next.specFilters ?? {}).filter(
+      ([, v]) => v.trim().length > 0
+    );
+    if (specEntries.length > 0) {
+      params.set('specs', JSON.stringify(Object.fromEntries(specEntries)));
+    }
     if (next.commissionRange !== 'all') params.set('commission', next.commissionRange);
     if (next.soldRange !== 'all') params.set('sold', next.soldRange);
     if (next.forwardedRange !== 'all') params.set('forwarded', next.forwardedRange);
@@ -537,6 +550,10 @@ export default function DedicatedAppView({
         onOpenFilters={() => setFilterSheetOpen(true)}
         onSelectSearchProduct={handleSelectSearchProduct}
         onSelectSearchCategory={handleSelectSearchCategory}
+        onSelectSearchBrand={(brandName) => {
+          setGlobalSearchQuery('');
+          router.push(`/?brand=${encodeURIComponent(brandName)}`);
+        }}
         onSelectSearchPerson={handleSelectSearchPerson}
         banners={banners}
         footer={<SiteFooter />}
@@ -712,6 +729,9 @@ export default function DedicatedAppView({
         key={filterSheetOpen ? 'dedicated-filters-open' : 'dedicated-filters-closed'}
         open={filterSheetOpen}
         filters={DEFAULT_MARKETPLACE_FILTERS}
+        selectedCategory="All"
+        categories={snapshot.categories}
+        products={snapshot.products}
         onApplyFilters={applyFiltersToFeed}
         onClose={() => setFilterSheetOpen(false)}
       />

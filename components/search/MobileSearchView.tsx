@@ -10,6 +10,7 @@ import {
   Search,
   Store,
   Tag,
+  Tags,
   User,
   X,
 } from '@/components/icons';
@@ -31,6 +32,7 @@ interface MobileSearchViewProps {
   onOpenLocationPicker: () => void;
   onSelectProduct: (product: GlobalSearchProductHit) => void;
   onSelectCategory: (category: GlobalSearchCategoryHit) => void;
+  onSelectBrand?: (brandName: string) => void;
   onSelectPerson: (person: GlobalSearchPersonHit) => void;
   onClose: () => void;
 }
@@ -44,6 +46,7 @@ export function MobileSearchView({
   onOpenLocationPicker,
   onSelectProduct,
   onSelectCategory,
+  onSelectBrand,
   onSelectPerson,
   onClose,
 }: MobileSearchViewProps) {
@@ -113,6 +116,7 @@ export function MobileSearchView({
     Boolean(searchResults) &&
     (searchResults!.products.length > 0 ||
       searchResults!.categories.length > 0 ||
+      (searchResults!.brands?.length ?? 0) > 0 ||
       searchResults!.people.length > 0);
 
   return (
@@ -331,6 +335,47 @@ export function MobileSearchView({
                             </span>
                           </div>
                           <span className="text-xs text-muted-foreground shrink-0">Filter feed</span>
+                        </button>
+                      ))}
+                    </div>
+                  </section>
+                )}
+
+                {(searchResults!.brands?.length ?? 0) > 0 && (
+                  <section className="space-y-2">
+                    <h3 className="px-1 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+                      Brands
+                    </h3>
+                    <div className="bg-card border border-border rounded-2xl divide-y divide-border overflow-hidden">
+                      {searchResults!.brands.map((b) => (
+                        <button
+                          key={b.name}
+                          type="button"
+                          onClick={() => {
+                            if (onSelectBrand) {
+                              onSelectBrand(b.name);
+                            } else {
+                              onSearchChange(b.name);
+                              onSearchSubmit();
+                            }
+                            onClose();
+                          }}
+                          className="w-full px-3.5 py-3 flex items-center justify-between gap-2 text-left hover:bg-muted/60 transition-colors cursor-pointer"
+                        >
+                          <div className="flex items-center gap-2.5 min-w-0">
+                            <span className="w-8 h-8 rounded-lg bg-secondary flex items-center justify-center shrink-0">
+                              <Tags
+                                className="w-4 h-4 text-secondary-foreground"
+                                aria-hidden="true"
+                              />
+                            </span>
+                            <span className="font-sans text-sm font-semibold text-foreground truncate">
+                              {b.name}
+                            </span>
+                          </div>
+                          <span className="text-xs text-muted-foreground font-numeric tabular-nums shrink-0">
+                            {b.listingCount} {b.listingCount === 1 ? 'listing' : 'listings'}
+                          </span>
                         </button>
                       ))}
                     </div>

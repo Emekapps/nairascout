@@ -284,6 +284,17 @@ export const sellerSubscriptionTransactions = pgTable('seller_subscription_trans
   createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
 });
 
+// NS-PRD9-013: Append-only Marketplace Discovery & Funnel Event Tracking
+export const marketplaceAnalyticsEvents = pgTable('marketplace_analytics_events', {
+  id: uuid('id').defaultRandom().primaryKey(),
+  eventType: text('event_type').notNull(), // 'IMPRESSION' | 'PDP_VISIT' | 'BUY_CLICK' | 'SHARE_CLICK' | 'CHECKOUT_INITIATED' | 'CONFIRMED_PURCHASE' | 'SEARCH_QUERY'
+  productListingId: text('product_listing_id'),
+  actorUserId: uuid('actor_user_id'),
+  sourceSurface: text('source_surface').default('marketplace').notNull(),
+  metadata: jsonb('metadata').$type<Record<string, unknown>>().default({}).notNull(),
+  createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+});
+
 const globalForDdl = globalThis as unknown as {
   __nsCommerceTablesReady?: Promise<void>;
 };
@@ -948,6 +959,59 @@ export async function ensureCommerceTables(
           ELSE 'IN_STOCK'
         END
         WHERE availability_status NOT IN ('TEMPORARILY_UNAVAILABLE', 'DISCONTINUED');
+      `);
+      // NS-PRD9-013 & NS-PRD9-014: Marketplace funnel event tracking & PostgreSQL search indexes
+      await executeSql(sql`
+        CREATE TABLE IF NOT EXISTS public.marketplace_analytics_events (
+          id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+          event_type text NOT NULL,
+          product_listing_id text,
+          actor_user_id uuid,
+          source_surface text NOT NULL DEFAULT 'marketplace',
+          metadata jsonb NOT NULL DEFAULT '{}'::jsonb,
+          created_at timestamptz NOT NULL DEFAULT now()
+        );
+      `);
+      await executeSql(sql`
+        CREATE INDEX IF NOT EXISTS idx_marketplace_analytics_type_created
+          ON public.marketplace_analytics_events(event_type, created_at DESC);
+      `);
+      await executeSql(sql`
+        CREATE INDEX IF NOT EXISTS idx_marketplace_analytics_listing_created
+          ON public.marketplace_analytics_events(product_listing_id, created_at DESC);
+      `);
+      await executeSql(sql`
+        CREATE INDEX IF NOT EXISTS idx_product_listings_discovery
+          ON public.product_listings(status, moderation_status, created_at DESC);
+      `);
+      await executeSql(sql`
+        CREATE INDEX IF NOT EXISTS idx_product_listings_fts_gin
+          ON public.product_listings
+          USING GIN (
+            to_tsvector(
+              'simple',
+              COALESCE(title, '') || ' ' ||
+              COALESCE(short_description, '') || ' ' ||
+              COALESCE(description, '') || ' ' ||
+              COALESCE(brand, '') || ' ' ||
+              COALESCE(model_number, '') || ' ' ||
+              COALESCE(category, '') || ' ' ||
+              COALESCE(subcategory, '') || ' ' ||
+              COALESCE(seller_name, '')
+            )
+          );
+      `);
+      await executeSql(sql`
+        DO $$
+        BEGIN
+          CREATE EXTENSION IF NOT EXISTS pg_trgm;
+          CREATE INDEX IF NOT EXISTS idx_product_listings_title_trgm
+            ON public.product_listings USING GIN (title gin_trgm_ops);
+          CREATE INDEX IF NOT EXISTS idx_product_listings_brand_trgm
+            ON public.product_listings USING GIN (COALESCE(brand, '') gin_trgm_ops);
+        EXCEPTION WHEN OTHERS THEN
+          NULL;
+        END $$;
       `);
     })().catch((err) => {
       globalForDdl.__nsCommerceTablesReady = undefined;
