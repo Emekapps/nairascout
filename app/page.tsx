@@ -39,22 +39,23 @@ const VALID_SORTS = new Set(['relevance', 'newest', 'price_asc', 'price_desc', '
 export default async function HomePage({ searchParams }: HomePageProps) {
   const params = await searchParams;
   const cookieStore = await cookies();
-  const refEvent = params.refEvent || cookieStore.get('ns_ref_event')?.value || null;
-  const refScout = params.refScout || cookieStore.get('ns_ref_scout')?.value || null;
+  const explicitRefEvent = params.refEvent || null;
+  const onboardingRefEvent = explicitRefEvent || cookieStore.get('ns_ref_event')?.value || null;
+  const onboardingRefScout = params.refScout || cookieStore.get('ns_ref_scout')?.value || null;
   const identity = await extractSessionIdentityFromRequest();
 
   if (identity && isPostgresConfigured()) {
     try {
       await ensureUserProvisionedInDb(identity, {
-        referralEventId: refEvent,
-        referralScoutUsername: refScout,
+        referralEventId: onboardingRefEvent,
+        referralScoutUsername: onboardingRefScout,
       });
     } catch (err) {
       console.error('[HomePage] PostgreSQL provisioning failed:', formatPostgresError(err), err);
     }
   }
 
-  const initialSnapshot = await getNairaScoutSnapshot(identity?.userId ?? null, refEvent);
+  const initialSnapshot = await getNairaScoutSnapshot(identity?.userId ?? null, explicitRefEvent);
   const requestedTab = params.tab && VALID_TABS.has(params.tab) ? params.tab : undefined;
   const requestedSort =
     params.sort && VALID_SORTS.has(params.sort) ? (params.sort as never) : 'relevance';

@@ -73,7 +73,10 @@ export function SellerQuickNavDrawer({
 
   const totalListings = snapshot.sellerListings.length;
   const openOrdersCount = snapshot.orders.filter(
-    (order) => order.fulfilmentStatus !== 'Delivered' && order.fulfilmentStatus !== 'Refunded'
+    (order) =>
+      order.fulfilmentStatus !== 'Delivered' &&
+      order.fulfilmentStatus !== 'Completed' &&
+      order.fulfilmentStatus !== 'Refunded'
   ).length;
 
   return (

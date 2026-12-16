@@ -50,11 +50,15 @@ const ANTI_ENUMERATION_LOGIN_ERROR = 'Invalid email or password.';
 export function LoginForm({
   initialError = null,
   reason = null,
+  nextPath = null,
 }: {
   initialError?: string | null;
   reason?: string | null;
+  nextPath?: string | null;
 }) {
   const router = useRouter();
+  const safeNextPath =
+    nextPath && nextPath.startsWith('/') && !nextPath.startsWith('//') ? nextPath : '/';
   const [mode, setMode] = useState<'otp' | 'password'>('otp');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -116,7 +120,7 @@ export function LoginForm({
         return;
       }
 
-      router.push('/');
+      router.push(safeNextPath);
       router.refresh();
     } catch (err) {
       setError(err instanceof Error ? err.message : ANTI_ENUMERATION_LOGIN_ERROR);
@@ -161,7 +165,10 @@ export function LoginForm({
         email: normalizedEmail,
         options: {
           shouldCreateUser: true,
-          emailRedirectTo: `${window.location.origin}/auth/callback`,
+          emailRedirectTo:
+            safeNextPath !== '/'
+              ? `${window.location.origin}/auth/callback?next=${encodeURIComponent(safeNextPath)}`
+              : `${window.location.origin}/auth/callback`,
         },
       });
 
@@ -290,7 +297,7 @@ export function LoginForm({
         return;
       }
 
-      router.push('/');
+      router.push(safeNextPath);
       router.refresh();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'OTP verification failed.');
@@ -554,7 +561,14 @@ export function LoginForm({
 
         <p className="text-center text-xs text-muted-foreground">
           New to Nairascout?{' '}
-          <Link href="/auth/register" className="font-semibold text-success hover:underline">
+          <Link
+            href={
+              safeNextPath !== '/'
+                ? `/auth/register?next=${encodeURIComponent(safeNextPath)}`
+                : '/auth/register'
+            }
+            className="font-semibold text-success hover:underline"
+          >
             Create your free Scout account
           </Link>
         </p>

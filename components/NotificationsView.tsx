@@ -178,17 +178,25 @@ export default function NotificationsView({ initialSnapshot }: NotificationsView
             </p>
           </div>
 
-          {unreadCount > 0 && (
-            <button
-              type="button"
-              disabled={markingAll}
-              onClick={handleMarkAllRead}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-xl border border-border bg-card hover:bg-muted text-foreground self-start sm:self-auto cursor-pointer disabled:opacity-50"
+          <div className="flex flex-wrap items-center gap-2 self-start sm:self-auto">
+            <Link
+              href="/settings?tab=notifications"
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-xl border border-border bg-card hover:bg-muted text-foreground"
             >
-              <CheckCheck className="w-3.5 h-3.5 text-[#5C7C5D] dark:text-[#6E9470]" aria-hidden="true" />
-              {markingAll ? 'Marking all...' : 'Mark all as read'}
-            </button>
-          )}
+              Preferences
+            </Link>
+            {unreadCount > 0 && (
+              <button
+                type="button"
+                disabled={markingAll}
+                onClick={handleMarkAllRead}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-xl border border-border bg-card hover:bg-muted text-foreground cursor-pointer disabled:opacity-50"
+              >
+                <CheckCheck className="w-3.5 h-3.5 text-[#5C7C5D] dark:text-[#6E9470]" aria-hidden="true" />
+                {markingAll ? 'Marking all...' : 'Mark all as read'}
+              </button>
+            )}
+          </div>
         </div>
 
         {notifications.length === 0 ? (

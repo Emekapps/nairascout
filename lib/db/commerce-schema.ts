@@ -16,6 +16,7 @@ import type {
   ListingTermsSnapshot,
   StructuredSpecEntry,
 } from '@/lib/listing-governance';
+import type { DeliveryAddressSnapshot } from '@/lib/buyer-commerce';
 import { users, sellerProfiles, subscriptionPlanEnum } from './schema';
 
 // NS-PRD8-001: Canonical Seller Product Catalogue entity decoupled from time-bounded listing instances
@@ -117,6 +118,7 @@ export const productReferralEvents = pgTable('product_referral_events', {
   ancestryPathSignature: text('ancestry_path_signature').notNull(),
   status: text('status').default('active').notNull(), // 'active' | 'expired' | 'converted'
   expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+  protectionExpiresAt: timestamp('protection_expires_at', { withTimezone: true }),
   deliveredAt: timestamp('delivered_at', { withTimezone: true }),
   openedAt: timestamp('opened_at', { withTimezone: true }),
   createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
@@ -124,6 +126,8 @@ export const productReferralEvents = pgTable('product_referral_events', {
 
 export const marketplaceOrders = pgTable('marketplace_orders', {
   id: text('id').primaryKey(),
+  orderGroupId: text('order_group_id'),
+  checkoutSessionId: text('checkout_session_id'),
   buyerScoutId: uuid('buyer_scout_id')
     .notNull()
     .references(() => users.id, { onDelete: 'restrict' }),
@@ -139,13 +143,21 @@ export const marketplaceOrders = pgTable('marketplace_orders', {
   quantity: integer('quantity').notNull(),
   eligibleMerchandiseKobo: bigint('eligible_merchandise_kobo', { mode: 'number' }).notNull(),
   deliveryFeeKobo: bigint('delivery_fee_kobo', { mode: 'number' }).notNull(),
+  taxKobo: bigint('tax_kobo', { mode: 'number' }).default(0).notNull(),
   totalChargedKobo: bigint('total_charged_kobo', { mode: 'number' }).notNull(),
+  deliveryMethod: text('delivery_method').default('DELIVERY').notNull(), // 'DELIVERY' | 'PICKUP'
+  deliveryAddressSnapshot: jsonb('delivery_address_snapshot').$type<DeliveryAddressSnapshot | null>(),
+  pickupArea: text('pickup_area'),
   attributionType: text('attribution_type').notNull(), // 'direct' | 'referral_card'
   referralEventId: uuid('referral_event_id').references(() => productReferralEvents.id, {
     onDelete: 'restrict',
   }),
-  fulfilmentStatus: text('fulfilment_status').default('Paid').notNull(),
+  fulfilmentStatus: text('fulfilment_status').default('Paid').notNull(), // 'Paid' | 'Processing' | 'Dispatched' | 'Delivered' | 'Completed' | 'Disputed' | 'Refunded'
   fulfilmentDeadline: timestamp('fulfilment_deadline', { withTimezone: true }).notNull(),
+  deliveredAt: timestamp('delivered_at', { withTimezone: true }),
+  buyerConfirmedAt: timestamp('buyer_confirmed_at', { withTimezone: true }),
+  buyerConfirmationDueAt: timestamp('buyer_confirmation_due_at', { withTimezone: true }),
+  completedAt: timestamp('completed_at', { withTimezone: true }),
   commissionSnapshot: jsonb('commission_snapshot').$type<CommissionBreakdown>().notNull(),
   termsSnapshot: jsonb('terms_snapshot').$type<ListingTermsSnapshot | null>(),
   createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
@@ -207,7 +219,138 @@ export const supportCases = pgTable('support_cases', {
   topic: text('topic').notNull(),
   subject: text('subject').notNull(),
   details: text('details').notNull(),
+  orderId: text('order_id'),
+  orderItemId: text('order_item_id'),
+  productListingId: text('product_listing_id'),
+  sellerScoutId: uuid('seller_scout_id'),
+  attachments: jsonb('attachments')
+    .$type<Array<{ path: string; name: string; mimeType: string; sizeBytes: number }>>()
+    .default([])
+    .notNull(),
   status: text('status').default('Under Review').notNull(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
+  createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+});
+
+// NS-PRD10-021: Chronological support case messages & attachments
+export const supportCaseMessages = pgTable('support_case_messages', {
+  id: uuid('id').defaultRandom().primaryKey(),
+  caseId: text('case_id')
+    .notNull()
+    .references(() => supportCases.id, { onDelete: 'cascade' }),
+  authorUserId: uuid('author_user_id')
+    .notNull()
+    .references(() => users.id, { onDelete: 'restrict' }),
+  authorRole: text('author_role').default('USER').notNull(), // 'USER' | 'SUPPORT' | 'SELLER'
+  message: text('message').notNull(),
+  attachments: jsonb('attachments')
+    .$type<Array<{ path: string; name: string; mimeType: string; sizeBytes: number }>>()
+    .default([])
+    .notNull(),
+  createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+});
+
+// NS-PRD10-003: Buyer saved Nigerian delivery addresses (max 5 per user)
+export const buyerAddresses = pgTable('buyer_addresses', {
+  id: uuid('id').defaultRandom().primaryKey(),
+  userId: uuid('user_id')
+    .notNull()
+    .references(() => users.id, { onDelete: 'cascade' }),
+  label: text('label').default('Home').notNull(),
+  recipientName: text('recipient_name').notNull(),
+  phone: text('phone').notNull(),
+  addressLine1: text('address_line_1').notNull(),
+  addressLine2: text('address_line_2'),
+  city: text('city').notNull(),
+  state: text('state').notNull(),
+  lga: text('lga').notNull(),
+  landmark: text('landmark'),
+  isDefault: boolean('is_default').default(false).notNull(),
+  createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
+});
+
+// NS-PRD10-006: Server-persisted Shopping Cart (30-day TTL, mixed Direct + Referral attribution)
+export const cartItems = pgTable('cart_items', {
+  id: uuid('id').defaultRandom().primaryKey(),
+  userId: uuid('user_id')
+    .notNull()
+    .references(() => users.id, { onDelete: 'cascade' }),
+  productListingId: text('product_listing_id')
+    .notNull()
+    .references(() => productListings.id, { onDelete: 'cascade' }),
+  quantity: integer('quantity').default(1).notNull(),
+  selectedVariantLabel: text('selected_variant_label'),
+  attributionType: text('attribution_type').default('direct').notNull(), // 'direct' | 'referral_card'
+  referralEventId: uuid('referral_event_id').references(() => productReferralEvents.id, {
+    onDelete: 'set null',
+  }),
+  unitPriceKoboAtAdd: bigint('unit_price_kobo_at_add', { mode: 'number' }).notNull(),
+  deliveryFeeKoboAtAdd: bigint('delivery_fee_kobo_at_add', { mode: 'number' }).default(0).notNull(),
+  expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+  createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
+});
+
+// NS-PRD10-007: DB-backed Checkout Sessions (30-min inactivity expiry & consolidated multi-item verification)
+export const checkoutSessions = pgTable('checkout_sessions', {
+  id: text('id').primaryKey(),
+  userId: uuid('user_id')
+    .notNull()
+    .references(() => users.id, { onDelete: 'cascade' }),
+  source: text('source').default('direct_buy').notNull(), // 'direct_buy' | 'cart'
+  status: text('status').default('ACTIVE').notNull(), // 'ACTIVE' | 'EXPIRED' | 'COMPLETED' | 'CANCELLED'
+  deliveryMethod: text('delivery_method').default('DELIVERY').notNull(), // 'DELIVERY' | 'PICKUP'
+  addressId: uuid('address_id'),
+  deliveryAddressSnapshot: jsonb('delivery_address_snapshot').$type<DeliveryAddressSnapshot | null>(),
+  itemsSnapshot: jsonb('items_snapshot')
+    .$type<
+      Array<{
+        productListingId: string;
+        productTitle: string;
+        sellerProfileId: string;
+        sellerName: string;
+        quantity: number;
+        selectedVariantLabel: string | null;
+        unitPriceKobo: number;
+        deliveryFeeKobo: number;
+        merchandiseSubtotalKobo: number;
+        attributionType: 'direct' | 'referral_card';
+        referralEventId: string | null;
+      }>
+    >()
+    .default([])
+    .notNull(),
+  merchandiseSubtotalKobo: bigint('merchandise_subtotal_kobo', { mode: 'number' }).default(0).notNull(),
+  deliveryTotalKobo: bigint('delivery_total_kobo', { mode: 'number' }).default(0).notNull(),
+  taxKobo: bigint('tax_kobo', { mode: 'number' }).default(0).notNull(),
+  totalKobo: bigint('total_kobo', { mode: 'number' }).default(0).notNull(),
+  priceOrStockWarning: text('price_or_stock_warning'),
+  expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+  completedAt: timestamp('completed_at', { withTimezone: true }),
+  createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
+});
+
+// NS-PRD10-016: Post-order Buyer Delivery Address Change Requests (immutable audit & Seller decision)
+export const orderAddressChangeRequests = pgTable('order_address_change_requests', {
+  id: uuid('id').defaultRandom().primaryKey(),
+  orderId: text('order_id')
+    .notNull()
+    .references(() => marketplaceOrders.id, { onDelete: 'cascade' }),
+  buyerUserId: uuid('buyer_user_id')
+    .notNull()
+    .references(() => users.id, { onDelete: 'restrict' }),
+  sellerUserId: uuid('seller_user_id')
+    .notNull()
+    .references(() => users.id, { onDelete: 'restrict' }),
+  previousAddressSnapshot: jsonb('previous_address_snapshot').$type<DeliveryAddressSnapshot | null>(),
+  requestedAddressSnapshot: jsonb('requested_address_snapshot').$type<DeliveryAddressSnapshot>().notNull(),
+  reason: text('reason').notNull(),
+  status: text('status').default('PENDING').notNull(), // 'PENDING' | 'APPROVED' | 'REJECTED'
+  reviewedBy: uuid('reviewed_by'),
+  reviewerNote: text('reviewer_note'),
+  reviewedAt: timestamp('reviewed_at', { withTimezone: true }),
   createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
 });
 
@@ -1012,6 +1155,139 @@ export async function ensureCommerceTables(
         EXCEPTION WHEN OTHERS THEN
           NULL;
         END $$;
+      `);
+      // NS-PRD10-001..022: Module 10 Buyer commerce tables, order confirmation timers, addresses, cart, checkout sessions & support threads
+      await executeSql(sql`
+        ALTER TABLE public.product_referral_events
+          ADD COLUMN IF NOT EXISTS protection_expires_at timestamptz;
+      `);
+      await executeSql(sql`
+        ALTER TABLE public.marketplace_orders
+          ADD COLUMN IF NOT EXISTS order_group_id text,
+          ADD COLUMN IF NOT EXISTS checkout_session_id text,
+          ADD COLUMN IF NOT EXISTS delivery_method text NOT NULL DEFAULT 'DELIVERY',
+          ADD COLUMN IF NOT EXISTS delivery_address_snapshot jsonb,
+          ADD COLUMN IF NOT EXISTS pickup_area text,
+          ADD COLUMN IF NOT EXISTS tax_kobo bigint NOT NULL DEFAULT 0,
+          ADD COLUMN IF NOT EXISTS delivered_at timestamptz,
+          ADD COLUMN IF NOT EXISTS buyer_confirmed_at timestamptz,
+          ADD COLUMN IF NOT EXISTS buyer_confirmation_due_at timestamptz,
+          ADD COLUMN IF NOT EXISTS completed_at timestamptz;
+      `);
+      await executeSql(sql`
+        ALTER TABLE public.support_cases
+          ADD COLUMN IF NOT EXISTS order_id text,
+          ADD COLUMN IF NOT EXISTS order_item_id text,
+          ADD COLUMN IF NOT EXISTS product_listing_id text,
+          ADD COLUMN IF NOT EXISTS seller_scout_id uuid,
+          ADD COLUMN IF NOT EXISTS attachments jsonb NOT NULL DEFAULT '[]'::jsonb,
+          ADD COLUMN IF NOT EXISTS updated_at timestamptz NOT NULL DEFAULT now();
+      `);
+      await executeSql(sql`
+        CREATE TABLE IF NOT EXISTS public.support_case_messages (
+          id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+          case_id text NOT NULL REFERENCES public.support_cases(id) ON DELETE CASCADE,
+          author_user_id uuid NOT NULL REFERENCES public.users(id) ON DELETE RESTRICT,
+          author_role text NOT NULL DEFAULT 'USER',
+          message text NOT NULL,
+          attachments jsonb NOT NULL DEFAULT '[]'::jsonb,
+          created_at timestamptz NOT NULL DEFAULT now()
+        );
+      `);
+      await executeSql(sql`
+        CREATE INDEX IF NOT EXISTS idx_support_case_messages_case_created
+          ON public.support_case_messages(case_id, created_at ASC);
+      `);
+      await executeSql(sql`
+        CREATE TABLE IF NOT EXISTS public.buyer_addresses (
+          id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+          user_id uuid NOT NULL REFERENCES public.users(id) ON DELETE CASCADE,
+          label text NOT NULL DEFAULT 'Home',
+          recipient_name text NOT NULL,
+          phone text NOT NULL,
+          address_line_1 text NOT NULL,
+          address_line_2 text,
+          city text NOT NULL,
+          state text NOT NULL,
+          lga text NOT NULL,
+          landmark text,
+          is_default boolean NOT NULL DEFAULT false,
+          created_at timestamptz NOT NULL DEFAULT now(),
+          updated_at timestamptz NOT NULL DEFAULT now()
+        );
+      `);
+      await executeSql(sql`
+        CREATE INDEX IF NOT EXISTS idx_buyer_addresses_user
+          ON public.buyer_addresses(user_id, is_default DESC, created_at DESC);
+      `);
+      await executeSql(sql`
+        CREATE TABLE IF NOT EXISTS public.cart_items (
+          id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+          user_id uuid NOT NULL REFERENCES public.users(id) ON DELETE CASCADE,
+          product_listing_id text NOT NULL REFERENCES public.product_listings(id) ON DELETE CASCADE,
+          quantity integer NOT NULL DEFAULT 1,
+          selected_variant_label text,
+          attribution_type text NOT NULL DEFAULT 'direct',
+          referral_event_id uuid REFERENCES public.product_referral_events(id) ON DELETE SET NULL,
+          unit_price_kobo_at_add bigint NOT NULL,
+          delivery_fee_kobo_at_add bigint NOT NULL DEFAULT 0,
+          expires_at timestamptz NOT NULL,
+          created_at timestamptz NOT NULL DEFAULT now(),
+          updated_at timestamptz NOT NULL DEFAULT now()
+        );
+      `);
+      await executeSql(sql`
+        CREATE UNIQUE INDEX IF NOT EXISTS idx_cart_items_user_listing_unique
+          ON public.cart_items(user_id, product_listing_id);
+      `);
+      await executeSql(sql`
+        CREATE TABLE IF NOT EXISTS public.checkout_sessions (
+          id text PRIMARY KEY,
+          user_id uuid NOT NULL REFERENCES public.users(id) ON DELETE CASCADE,
+          source text NOT NULL DEFAULT 'direct_buy',
+          status text NOT NULL DEFAULT 'ACTIVE',
+          delivery_method text NOT NULL DEFAULT 'DELIVERY',
+          address_id uuid,
+          delivery_address_snapshot jsonb,
+          items_snapshot jsonb NOT NULL DEFAULT '[]'::jsonb,
+          merchandise_subtotal_kobo bigint NOT NULL DEFAULT 0,
+          delivery_total_kobo bigint NOT NULL DEFAULT 0,
+          tax_kobo bigint NOT NULL DEFAULT 0,
+          total_kobo bigint NOT NULL DEFAULT 0,
+          price_or_stock_warning text,
+          expires_at timestamptz NOT NULL,
+          completed_at timestamptz,
+          created_at timestamptz NOT NULL DEFAULT now(),
+          updated_at timestamptz NOT NULL DEFAULT now()
+        );
+      `);
+      await executeSql(sql`
+        CREATE INDEX IF NOT EXISTS idx_checkout_sessions_user_status
+          ON public.checkout_sessions(user_id, status, expires_at DESC);
+      `);
+      await executeSql(sql`
+        CREATE TABLE IF NOT EXISTS public.order_address_change_requests (
+          id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+          order_id text NOT NULL REFERENCES public.marketplace_orders(id) ON DELETE CASCADE,
+          buyer_user_id uuid NOT NULL REFERENCES public.users(id) ON DELETE RESTRICT,
+          seller_user_id uuid NOT NULL REFERENCES public.users(id) ON DELETE RESTRICT,
+          previous_address_snapshot jsonb,
+          requested_address_snapshot jsonb NOT NULL,
+          reason text NOT NULL,
+          status text NOT NULL DEFAULT 'PENDING',
+          reviewed_by uuid,
+          reviewer_note text,
+          reviewed_at timestamptz,
+          created_at timestamptz NOT NULL DEFAULT now()
+        );
+      `);
+      await executeSql(sql`
+        CREATE INDEX IF NOT EXISTS idx_order_addr_change_order_status
+          ON public.order_address_change_requests(order_id, status, created_at DESC);
+      `);
+      await executeSql(sql`
+        CREATE INDEX IF NOT EXISTS idx_marketplace_orders_buyer_created
+          ON public.marketplace_orders(buyer_scout_id, created_at DESC);
       `);
     })().catch((err) => {
       globalForDdl.__nsCommerceTablesReady = undefined;

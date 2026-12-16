@@ -15,6 +15,8 @@ import {
   Plus,
   Settings,
   Shield,
+  ShoppingBag,
+  ShoppingCart,
   Store,
   User,
   Wallet,
@@ -31,6 +33,7 @@ interface MobileBottomNavProps {
   onSelectTab?: (tab: NavTab) => void;
   onOpenGuide?: () => void;
   inboxCount: number;
+  cartCount?: number;
   unreadWalletCount?: number;
   totalEarningsKobo?: number;
   authenticated: boolean;
@@ -45,6 +48,7 @@ export function MobileBottomNav({
   activeTab,
   onSelectTab,
   inboxCount,
+  cartCount = 0,
   unreadWalletCount = 0,
   totalEarningsKobo = 0,
   authenticated,
@@ -77,6 +81,8 @@ export function MobileBottomNav({
     pathname === '/wallet' || (pathname === '/' && activeTab === 'wallet');
   const isAccountsActive =
     accountSheetOpen ||
+    pathname?.startsWith('/cart') ||
+    pathname?.startsWith('/orders') ||
     pathname?.startsWith('/seller') ||
     pathname === '/settings' ||
     pathname?.startsWith('/referrals/sent') ||
@@ -324,6 +330,38 @@ export function MobileBottomNav({
 
               {/* Accounts Drawer Menu Items */}
               <div className="space-y-1.5">
+                {/* Shopping Cart & My Orders */}
+                <Link
+                  href="/cart"
+                  onClick={() => setAccountSheetOpen(false)}
+                  className="w-full flex items-center justify-between gap-3 px-3.5 py-3 rounded-xl hover:bg-muted text-sm font-medium text-foreground"
+                >
+                  <span className="flex items-center gap-3">
+                    <ShoppingCart className="w-4 h-4 text-muted-foreground" aria-hidden="true" />
+                    Shopping Cart
+                  </span>
+                  <span className="flex items-center gap-2">
+                    {cartCount > 0 && (
+                      <span className="font-numeric text-[11px] font-bold px-1.5 py-0.5 rounded-md bg-[#6B4214] dark:bg-[#8A5820] text-white tabular-nums">
+                        {cartCount}
+                      </span>
+                    )}
+                    <ChevronRight className="w-4 h-4 text-muted-foreground" aria-hidden="true" />
+                  </span>
+                </Link>
+
+                <Link
+                  href="/orders"
+                  onClick={() => setAccountSheetOpen(false)}
+                  className="w-full flex items-center justify-between gap-3 px-3.5 py-3 rounded-xl hover:bg-muted text-sm font-medium text-foreground"
+                >
+                  <span className="flex items-center gap-3">
+                    <ShoppingBag className="w-4 h-4 text-muted-foreground" aria-hidden="true" />
+                    My Orders
+                  </span>
+                  <ChevronRight className="w-4 h-4 text-muted-foreground" aria-hidden="true" />
+                </Link>
+
                 {/* Settings */}
                 <Link
                   href="/settings"

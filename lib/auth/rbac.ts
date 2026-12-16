@@ -335,6 +335,29 @@ export function assertActiveAccount(
 }
 
 /**
+ * NS-PRD10-021 (10.14.21): Allows ACTIVE, RESTRICTED, and SUSPENDED accounts to view existing
+ * order history (/orders) and submit order-linked Support cases (/support), while strictly
+ * blocking unauthenticated, PENDING_ACTIVATION, CLOSURE_PENDING, and CLOSED accounts.
+ */
+export function assertAccountAllowsOrderHistoryAndSupport(
+  ctx: UserAuthContext | null
+): asserts ctx is UserAuthContext {
+  if (!ctx) {
+    throw new AuthorizationError('Authentication required.', 401, 'UNAUTHENTICATED');
+  }
+  if (ctx.accountStatus === 'PENDING_ACTIVATION') {
+    throw new AuthorizationError(
+      'Complete account activation before viewing orders or submitting support cases.',
+      403,
+      'ACCOUNT_PENDING_ACTIVATION'
+    );
+  }
+  if (ctx.accountStatus === 'CLOSURE_PENDING' || ctx.accountStatus === 'CLOSED') {
+    throw new AuthorizationError('This account is closed or closing.', 403, 'ACCOUNT_CLOSED');
+  }
+}
+
+/**
  * Checks granular capability_restrictions for active non-expired locks.
  */
 export function assertCapabilityNotRestricted(

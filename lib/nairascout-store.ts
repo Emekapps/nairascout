@@ -28,6 +28,7 @@ import {
   UserAuthContext,
   VerificationStatus,
   WITHDRAWAL_COOLDOWN_HOURS,
+  assertAccountAllowsOrderHistoryAndSupport,
   assertAccountOperational,
   assertActiveAccount,
   assertAdminRole,
@@ -70,6 +71,7 @@ import {
   makerCheckerRequests,
   nigerianLgas,
   nigerianStates,
+  notificationPreferences,
   platformAdminRoles,
   platformPolicies,
   referralAncestry,
@@ -85,6 +87,9 @@ import {
   withdrawalRequests,
 } from './db/schema';
 import {
+  buyerAddresses,
+  cartItems,
+  checkoutSessions,
   commissionLedgerEntries,
   ensureCommerceTables,
   inventoryLedger,
@@ -93,10 +98,12 @@ import {
   marketplaceAnalyticsEvents,
   marketplaceOrders,
   notifications,
+  orderAddressChangeRequests,
   productListings,
   productReferralEvents,
   products,
   sellerSubscriptionTransactions,
+  supportCaseMessages,
   supportCases,
 } from './db/commerce-schema';
 import {
@@ -136,6 +143,22 @@ import {
   scoreProductSearchMatch,
   tokenizeSearchQuery,
 } from './search-filters';
+import {
+  ABANDONED_CHECKOUT_PROTECTION_DAYS,
+  ALL_SUPPORT_TOPIC_CODES,
+  BUYER_CONFIRMATION_WINDOW_HOURS,
+  BUYER_NOTIFICATION_GROUPS,
+  CART_ITEM_TTL_DAYS,
+  CHECKOUT_SESSION_TTL_MINUTES,
+  type DeliveryAddressInput,
+  type DeliveryAddressSnapshot,
+  type DeliveryMethod,
+  MAX_BUYER_ADDRESSES,
+  MAX_SUPPORT_ATTACHMENTS,
+  type SupportTopicCode,
+  isStateCoveredBySeller,
+  normalizeNigerianPhone,
+} from './buyer-commerce';
 
 const SCOUT_BIO_MAX_LENGTH = 250;
 const RESERVED_IMPERSONATION_TERMS = [
@@ -614,6 +637,7 @@ export interface ProductReferralEvent {
   ancestryPathSignature: string;
   createdAt: string;
   expiresAt: string;
+  protectionExpiresAt?: string | null;
   status: 'active' | 'expired' | 'converted';
 }
 
@@ -622,11 +646,29 @@ export type OrderFulfilmentStatus =
   | 'Processing'
   | 'Dispatched'
   | 'Delivered'
+  | 'Completed'
   | 'Disputed'
   | 'Refunded';
 
+export interface OrderAddressChangeRequestDTO {
+  id: string;
+  orderId: string;
+  buyerUserId: string;
+  sellerUserId: string;
+  previousAddressSnapshot: DeliveryAddressSnapshot | null;
+  requestedAddressSnapshot: DeliveryAddressSnapshot;
+  reason: string;
+  status: 'PENDING' | 'APPROVED' | 'REJECTED';
+  reviewedBy: string | null;
+  reviewerNote: string | null;
+  reviewedAt: string | null;
+  createdAt: string;
+}
+
 export interface MarketplaceOrder {
   id: string;
+  orderGroupId?: string | null;
+  checkoutSessionId?: string | null;
   buyerScoutId: string;
   buyerDisplayName: string;
   productListingId: string;
@@ -636,13 +678,24 @@ export interface MarketplaceOrder {
   quantity: number;
   eligibleMerchandiseKobo: number;
   deliveryFeeKobo: number;
+  taxKobo?: number;
   totalChargedKobo: number;
+  deliveryMethod?: DeliveryMethod;
+  deliveryAddressSnapshot?: DeliveryAddressSnapshot | null;
+  pickupArea?: string | null;
   attributionType: 'direct' | 'referral_card';
   referralEventId: string | null;
   fulfilmentStatus: OrderFulfilmentStatus;
   fulfilmentDeadline: string;
+  deliveredAt?: string | null;
+  buyerConfirmedAt?: string | null;
+  buyerConfirmationDueAt?: string | null;
+  completedAt?: string | null;
   createdAt: string;
   commissionSnapshot: CommissionBreakdown;
+  termsSnapshot?: ListingTermsSnapshot | null;
+  pendingAddressChangeRequest?: OrderAddressChangeRequestDTO | null;
+  addressChangeRequests?: OrderAddressChangeRequestDTO[];
 }
 
 export type LedgerEntryStatus = 'Pending' | 'Available' | 'On Hold' | 'Paid' | 'Reversed';
@@ -671,14 +724,165 @@ export interface DownstreamGenerationStat {
   scheduleFractionAtFullDepth: string;
 }
 
+export interface SupportAttachmentDTO {
+  path: string;
+  name: string;
+  mimeType: string;
+  sizeBytes: number;
+}
+
+export interface SupportCaseMessageDTO {
+  id: string;
+  caseId: string;
+  authorUserId: string;
+  authorRole: 'USER' | 'SUPPORT' | 'SELLER';
+  message: string;
+  attachments: SupportAttachmentDTO[];
+  createdAt: string;
+}
+
 export interface SupportCase {
   id: string;
   userId: string;
-  topic: 'attribution' | 'commission' | 'payout' | 'fulfilment' | 'abuse';
+  topic: SupportTopicCode;
   subject: string;
   details: string;
+  orderId?: string | null;
+  orderItemId?: string | null;
+  productListingId?: string | null;
+  sellerScoutId?: string | null;
+  attachments?: SupportAttachmentDTO[];
+  messages?: SupportCaseMessageDTO[];
   status: 'Open' | 'Under Review' | 'Resolved';
+  updatedAt?: string;
   createdAt: string;
+}
+
+export interface BuyerAddressDTO {
+  id: string;
+  userId: string;
+  label: string;
+  recipientName: string;
+  phone: string;
+  addressLine1: string;
+  addressLine2: string | null;
+  city: string;
+  state: string;
+  lga: string;
+  landmark: string | null;
+  isDefault: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface CartItemDTO {
+  id: string;
+  productListingId: string;
+  productTitle: string;
+  productImageUrl: string;
+  category: string;
+  sellerProfileId: string;
+  sellerScoutId: string;
+  sellerName: string;
+  sellerCity: string;
+  quantity: number;
+  selectedVariantLabel: string | null;
+  attributionType: 'direct' | 'referral_card';
+  referralEventId: string | null;
+  referralSenderHandle: string | null;
+  referralValid: boolean;
+  referralInvalidReason: string | null;
+  unitPriceKoboAtAdd: number;
+  currentUnitPriceKobo: number;
+  deliveryFeeKoboAtAdd: number;
+  currentDeliveryFeeKobo: number;
+  priceChanged: boolean;
+  currentStock: number;
+  stockInsufficient: boolean;
+  isUnavailable: boolean;
+  unavailableReason: string | null;
+  pickupAvailable: boolean;
+  pickupArea: string | null;
+  deliveryCoverageStates: string[];
+  expiresAt: string;
+  createdAt: string;
+}
+
+export interface CartSummaryDTO {
+  items: CartItemDTO[];
+  itemCount: number;
+  totalUnits: number;
+  merchandiseSubtotalKobo: number;
+  estimatedDeliveryKobo: number;
+  taxKobo: number;
+  estimatedTotalKobo: number;
+  hasPriceChanges: boolean;
+  hasAvailabilityIssues: boolean;
+  hasExpiredReferrals: boolean;
+}
+
+export interface CheckoutSessionDTO {
+  id: string;
+  userId: string;
+  source: 'direct_buy' | 'cart';
+  status: 'ACTIVE' | 'EXPIRED' | 'COMPLETED' | 'CANCELLED';
+  deliveryMethod: DeliveryMethod;
+  addressId: string | null;
+  deliveryAddressSnapshot: DeliveryAddressSnapshot | null;
+  itemsSnapshot: Array<{
+    productListingId: string;
+    productTitle: string;
+    sellerProfileId: string;
+    sellerName: string;
+    quantity: number;
+    selectedVariantLabel: string | null;
+    unitPriceKobo: number;
+    deliveryFeeKobo: number;
+    merchandiseSubtotalKobo: number;
+    attributionType: 'direct' | 'referral_card';
+    referralEventId: string | null;
+  }>;
+  merchandiseSubtotalKobo: number;
+  deliveryTotalKobo: number;
+  taxKobo: number;
+  totalKobo: number;
+  priceOrStockWarning: string | null;
+  expiresAt: string;
+  completedAt: string | null;
+  createdAt: string;
+}
+
+export interface NotificationPreferenceDTO {
+  categoryCode: string;
+  label: string;
+  description: string;
+  isEssential: boolean;
+  inAppEnabled: boolean;
+  emailEnabled: boolean;
+}
+
+export interface BuyerOrderDetailDTO {
+  order: MarketplaceOrder;
+  listingImageUrl: string | null;
+  listingCategory: string | null;
+  listingPickupAvailable: boolean;
+  listingPickupArea: string | null;
+  listingDeliveryStates: string[];
+  supportCases: SupportCase[];
+}
+
+export interface PaginatedBuyerOrdersResult {
+  orders: MarketplaceOrder[];
+  summary: {
+    allCount: number;
+    inProgressCount: number;
+    awaitingConfirmationCount: number;
+    completedCount: number;
+    disputedOrRefundedCount: number;
+  };
+  nextCursor: string | null;
+  hasMore: boolean;
+  totalCount: number;
 }
 
 export interface PlatformNotification {
@@ -903,6 +1107,9 @@ export interface NairaScoutSnapshot {
   };
   notifications: PlatformNotification[];
   supportCases: SupportCase[];
+  cartCount?: number;
+  buyerAddresses?: BuyerAddressDTO[];
+  buyerNotificationPreferences?: NotificationPreferenceDTO[];
   allScoutsDirectory: PublicScoutProfileDTO[];
   states: NigerianStateDTO[];
   lgas: NigerianLgaDTO[];
@@ -2091,6 +2298,7 @@ export async function getNairaScoutSnapshot(
   }
   const allSellers = didReconcile ? await db.select().from(sellerProfiles) : rawSellers;
   await reconcileExpiredListings(db);
+  await autoCompleteExpiredDeliveredOrders(db);
   const sellerById = new Map(allSellers.map((s) => [s.id, s]));
   const allVerifs = await db.select().from(verificationRecords);
 
@@ -2201,7 +2409,11 @@ export async function getNairaScoutSnapshot(
   const mapReferralEvent = (r: typeof productReferralEvents.$inferSelect): ProductReferralEvent => {
     const sender = scoutByUserId.get(r.senderScoutId);
     const recipient = scoutByUserId.get(r.recipientScoutId);
-    const isExpired = r.status === 'active' && r.expiresAt.getTime() < Date.now();
+    const effectiveExpiryMs = Math.max(
+      r.expiresAt.getTime(),
+      r.protectionExpiresAt ? r.protectionExpiresAt.getTime() : 0
+    );
+    const isExpired = r.status === 'active' && effectiveExpiryMs < Date.now();
     return {
       id: r.id,
       productListingId: r.productListingId,
@@ -2215,6 +2427,7 @@ export async function getNairaScoutSnapshot(
       ancestryPathSignature: r.ancestryPathSignature,
       createdAt: r.createdAt.toISOString(),
       expiresAt: r.expiresAt.toISOString(),
+      protectionExpiresAt: r.protectionExpiresAt?.toISOString() ?? null,
       status: (isExpired ? 'expired' : r.status) as ProductReferralEvent['status'],
     };
   };
@@ -2498,13 +2711,14 @@ export async function getNairaScoutSnapshot(
   const openBuyerOrdersCount = viewerOrdersForAssessment.filter(
     (o) =>
       o.buyerScoutId === viewerUserId &&
-      o.fulfilmentStatus !== 'Delivered' &&
+      o.fulfilmentStatus !== 'Completed' &&
       o.fulfilmentStatus !== 'Refunded'
   ).length;
   const openSellerOrdersCount = viewerOrdersForAssessment.filter(
     (o) =>
       o.sellerScoutId === viewerUserId &&
       o.fulfilmentStatus !== 'Delivered' &&
+      o.fulfilmentStatus !== 'Completed' &&
       o.fulfilmentStatus !== 'Refunded'
   ).length;
   const disputedOrdersCount = viewerOrdersForAssessment.filter(
@@ -2698,6 +2912,31 @@ export async function getNairaScoutSnapshot(
         Boolean(authCtx.seller.permissions.canViewFinancials))
   );
 
+  const addrChangeRows = await db
+    .select()
+    .from(orderAddressChangeRequests)
+    .orderBy(desc(orderAddressChangeRequests.createdAt));
+  const addrChangesByOrderId = new Map<string, OrderAddressChangeRequestDTO[]>();
+  for (const r of addrChangeRows) {
+    const dto: OrderAddressChangeRequestDTO = {
+      id: r.id,
+      orderId: r.orderId,
+      buyerUserId: r.buyerUserId,
+      sellerUserId: r.sellerUserId,
+      previousAddressSnapshot: r.previousAddressSnapshot ?? null,
+      requestedAddressSnapshot: r.requestedAddressSnapshot,
+      reason: r.reason,
+      status: r.status as OrderAddressChangeRequestDTO['status'],
+      reviewedBy: r.reviewedBy ?? null,
+      reviewerNote: r.reviewerNote ?? null,
+      reviewedAt: r.reviewedAt?.toISOString() ?? null,
+      createdAt: r.createdAt.toISOString(),
+    };
+    const arr = addrChangesByOrderId.get(r.orderId) ?? [];
+    arr.push(dto);
+    addrChangesByOrderId.set(r.orderId, arr);
+  }
+
   const visibleOrders: MarketplaceOrder[] = allOrders
     .filter(
       (o) =>
@@ -2705,25 +2944,52 @@ export async function getNairaScoutSnapshot(
         (canSeeDetailedSellerOrders && sellerOwnerUserId && o.sellerScoutId === sellerOwnerUserId) ||
         o.commissionSnapshot.allocations.some((a) => a.scoutId === viewerUserId)
     )
-    .map((o) => ({
-      id: o.id,
-      buyerScoutId: o.buyerScoutId,
-      buyerDisplayName: o.buyerDisplayName,
-      productListingId: o.productListingId,
-      productTitle: o.productTitle,
-      sellerScoutId: o.sellerScoutId,
-      sellerName: o.sellerName,
-      quantity: o.quantity,
-      eligibleMerchandiseKobo: Number(o.eligibleMerchandiseKobo),
-      deliveryFeeKobo: Number(o.deliveryFeeKobo),
-      totalChargedKobo: Number(o.totalChargedKobo),
-      attributionType: o.attributionType as 'direct' | 'referral_card',
-      referralEventId: o.referralEventId,
-      fulfilmentStatus: o.fulfilmentStatus as OrderFulfilmentStatus,
-      fulfilmentDeadline: o.fulfilmentDeadline.toISOString().slice(0, 10),
-      createdAt: o.createdAt.toISOString().slice(0, 10),
-      commissionSnapshot: o.commissionSnapshot,
-    }));
+    .map((o) => {
+      const reqs = addrChangesByOrderId.get(o.id) ?? [];
+      const pendingReq = reqs.find((r) => r.status === 'PENDING') ?? null;
+      const isBuyerOnly =
+        o.buyerScoutId === viewerUserId &&
+        !(canSeeDetailedSellerOrders && sellerOwnerUserId && o.sellerScoutId === sellerOwnerUserId) &&
+        !authCtx.adminRole;
+      const sanitizedSnapshot: CommissionBreakdown = isBuyerOnly
+        ? {
+            ...o.commissionSnapshot,
+            allocations: [],
+          }
+        : o.commissionSnapshot;
+      return {
+        id: o.id,
+        orderGroupId: o.orderGroupId ?? null,
+        checkoutSessionId: o.checkoutSessionId ?? null,
+        buyerScoutId: o.buyerScoutId,
+        buyerDisplayName: o.buyerDisplayName,
+        productListingId: o.productListingId,
+        productTitle: o.productTitle,
+        sellerScoutId: o.sellerScoutId,
+        sellerName: o.sellerName,
+        quantity: o.quantity,
+        eligibleMerchandiseKobo: Number(o.eligibleMerchandiseKobo),
+        deliveryFeeKobo: Number(o.deliveryFeeKobo),
+        taxKobo: Number(o.taxKobo ?? 0),
+        totalChargedKobo: Number(o.totalChargedKobo),
+        deliveryMethod: (o.deliveryMethod as DeliveryMethod) || 'DELIVERY',
+        deliveryAddressSnapshot: o.deliveryAddressSnapshot ?? null,
+        pickupArea: o.pickupArea ?? null,
+        attributionType: o.attributionType as 'direct' | 'referral_card',
+        referralEventId: o.referralEventId,
+        fulfilmentStatus: o.fulfilmentStatus as OrderFulfilmentStatus,
+        fulfilmentDeadline: o.fulfilmentDeadline.toISOString().slice(0, 10),
+        deliveredAt: o.deliveredAt?.toISOString() ?? null,
+        buyerConfirmedAt: o.buyerConfirmedAt?.toISOString() ?? null,
+        buyerConfirmationDueAt: o.buyerConfirmationDueAt?.toISOString() ?? null,
+        completedAt: o.completedAt?.toISOString() ?? null,
+        createdAt: o.createdAt.toISOString().slice(0, 10),
+        commissionSnapshot: sanitizedSnapshot,
+        termsSnapshot: o.termsSnapshot ?? null,
+        pendingAddressChangeRequest: pendingReq,
+        addressChangeRequests: reqs,
+      };
+    });
 
   const ledgerRows = await db
     .select()
@@ -2857,6 +3123,62 @@ export async function getNairaScoutSnapshot(
     monthlyPublicationsUsed = Math.max(pubEventRows.length, legacyCount);
   }
 
+  const [cartRowsViewer, viewerAddrRows, viewerNotifPrefRows] = await Promise.all([
+    db
+      .select({ id: cartItems.id, expiresAt: cartItems.expiresAt })
+      .from(cartItems)
+      .where(eq(cartItems.userId, viewerUserId)),
+    db
+      .select()
+      .from(buyerAddresses)
+      .where(eq(buyerAddresses.userId, viewerUserId))
+      .orderBy(desc(buyerAddresses.isDefault), desc(buyerAddresses.createdAt)),
+    db
+      .select()
+      .from(notificationPreferences)
+      .where(eq(notificationPreferences.userId, viewerUserId)),
+  ]);
+  const activeCartCount = cartRowsViewer.filter(
+    (c) => c.expiresAt.getTime() > Date.now()
+  ).length;
+  const prefByCode = new Map(viewerNotifPrefRows.map((p) => [p.categoryCode, p]));
+  const buyerNotificationPreferences: NotificationPreferenceDTO[] = BUYER_NOTIFICATION_GROUPS.map(
+    (g) => {
+      const saved = prefByCode.get(g.code);
+      return {
+        categoryCode: g.code,
+        label: g.label,
+        description: g.description,
+        isEssential: g.isEssential,
+        inAppEnabled: g.isEssential ? true : (saved?.inAppEnabled ?? g.defaultInApp),
+        emailEnabled: g.isEssential ? true : (saved?.emailEnabled ?? g.defaultEmail),
+      };
+    }
+  );
+  const supportCaseIds = supportRows.map((c) => c.id);
+  const supportMsgRows =
+    supportCaseIds.length > 0
+      ? await db
+          .select()
+          .from(supportCaseMessages)
+          .where(inArray(supportCaseMessages.caseId, supportCaseIds))
+          .orderBy(asc(supportCaseMessages.createdAt))
+      : [];
+  const msgsByCaseId = new Map<string, SupportCaseMessageDTO[]>();
+  for (const m of supportMsgRows) {
+    const arr = msgsByCaseId.get(m.caseId) ?? [];
+    arr.push({
+      id: m.id,
+      caseId: m.caseId,
+      authorUserId: m.authorUserId,
+      authorRole: (m.authorRole as SupportCaseMessageDTO['authorRole']) || 'USER',
+      message: m.message,
+      attachments: Array.isArray(m.attachments) ? m.attachments : [],
+      createdAt: m.createdAt.toISOString(),
+    });
+    msgsByCaseId.set(m.caseId, arr);
+  }
+
   return {
     authenticated: true,
     dbConfigured,
@@ -2906,9 +3228,34 @@ export async function getNairaScoutSnapshot(
       topic: c.topic as SupportCase['topic'],
       subject: c.subject,
       details: c.details,
+      orderId: c.orderId ?? null,
+      orderItemId: c.orderItemId ?? null,
+      productListingId: c.productListingId ?? null,
+      sellerScoutId: c.sellerScoutId ?? null,
+      attachments: Array.isArray(c.attachments) ? c.attachments : [],
+      messages: msgsByCaseId.get(c.id) ?? [],
       status: c.status as SupportCase['status'],
+      updatedAt: c.updatedAt?.toISOString(),
       createdAt: c.createdAt.toISOString(),
     })),
+    cartCount: activeCartCount,
+    buyerAddresses: viewerAddrRows.map((a) => ({
+      id: a.id,
+      userId: a.userId,
+      label: a.label,
+      recipientName: a.recipientName,
+      phone: a.phone,
+      addressLine1: a.addressLine1,
+      addressLine2: a.addressLine2 ?? null,
+      city: a.city,
+      state: a.state,
+      lga: a.lga,
+      landmark: a.landmark ?? null,
+      isDefault: a.isDefault,
+      createdAt: a.createdAt.toISOString(),
+      updatedAt: a.updatedAt.toISOString(),
+    })),
+    buyerNotificationPreferences,
     allScoutsDirectory,
     states: statesList,
     lgas: lgasList,
@@ -2921,13 +3268,168 @@ export async function getNairaScoutSnapshot(
 // SERVER-ENFORCED TRANSACTIONAL ACTIONS (100% DRIZZLE POSTGRESQL)
 // ============================================================================
 
-// NS-COM-001 & NS-ORD-001: Order checkout with integer kobo 13-generation ledger attribution & 10-day SLA
+async function resolveDeliverySnapshotForOrderTx(
+  tx: Parameters<Parameters<NairaScoutDb['transaction']>[0]>[0],
+  actorUserId: string,
+  coverage: DeliveryCoverageConfig,
+  deliveryMethod: DeliveryMethod,
+  addressId?: string | null,
+  inlineAddress?: DeliveryAddressInput | null
+): Promise<{
+  deliveryMethod: DeliveryMethod;
+  deliveryAddressSnapshot: DeliveryAddressSnapshot | null;
+  pickupArea: string | null;
+}> {
+  if (deliveryMethod === 'PICKUP') {
+    if (!coverage.pickupAvailable) {
+      throw new AuthorizationError(
+        'Store pickup is not available for this product.',
+        400,
+        'PICKUP_NOT_AVAILABLE'
+      );
+    }
+    return {
+      deliveryMethod: 'PICKUP',
+      deliveryAddressSnapshot: null,
+      pickupArea: coverage.pickupArea || 'Seller Store Pickup',
+    };
+  }
+
+  const nowIso = new Date().toISOString();
+  if (addressId) {
+    if (!isUuid(addressId)) {
+      throw new AuthorizationError('Invalid delivery address selected.', 400, 'INVALID_ADDRESS');
+    }
+    const [addr] = await tx
+      .select()
+      .from(buyerAddresses)
+      .where(and(eq(buyerAddresses.id, addressId), eq(buyerAddresses.userId, actorUserId)))
+      .limit(1);
+    if (!addr) {
+      throw new AuthorizationError('Selected delivery address not found.', 404, 'ADDRESS_NOT_FOUND');
+    }
+    if (!isStateCoveredBySeller(coverage.states, addr.state)) {
+      throw new AuthorizationError(
+        `Seller only delivers to: ${coverage.states.join(', ')}. Choose another address or Pickup.`,
+        409,
+        'STATE_NOT_COVERED'
+      );
+    }
+    return {
+      deliveryMethod: 'DELIVERY',
+      deliveryAddressSnapshot: {
+        addressId: addr.id,
+        label: addr.label,
+        recipientName: addr.recipientName,
+        phone: addr.phone,
+        addressLine1: addr.addressLine1,
+        addressLine2: addr.addressLine2 ?? null,
+        city: addr.city,
+        state: addr.state,
+        lga: addr.lga,
+        landmark: addr.landmark ?? null,
+        capturedAt: nowIso,
+      },
+      pickupArea: null,
+    };
+  }
+
+  if (inlineAddress) {
+    const phoneCheck = normalizeNigerianPhone(inlineAddress.phone || '');
+    if (!phoneCheck.valid) {
+      throw new AuthorizationError(phoneCheck.error || 'Invalid Nigerian phone number.', 400, 'INVALID_PHONE');
+    }
+    const recipientName = String(inlineAddress.recipientName || '').trim();
+    const addressLine1 = String(inlineAddress.addressLine1 || '').trim();
+    const city = String(inlineAddress.city || '').trim();
+    const state = String(inlineAddress.state || '').trim();
+    const lga = String(inlineAddress.lga || '').trim();
+    if (!recipientName || !addressLine1 || !city || !state || !lga) {
+      throw new AuthorizationError(
+        'Recipient name, street address, city, state, and LGA are required for delivery.',
+        400,
+        'INVALID_ADDRESS'
+      );
+    }
+    if (!isStateCoveredBySeller(coverage.states, state)) {
+      throw new AuthorizationError(
+        `Seller only delivers to: ${coverage.states.join(', ')}. Choose another state or Pickup.`,
+        409,
+        'STATE_NOT_COVERED'
+      );
+    }
+    return {
+      deliveryMethod: 'DELIVERY',
+      deliveryAddressSnapshot: {
+        addressId: null,
+        label: inlineAddress.label?.trim() || 'Checkout Address',
+        recipientName,
+        phone: phoneCheck.normalized,
+        addressLine1,
+        addressLine2: inlineAddress.addressLine2?.trim() || null,
+        city,
+        state,
+        lga,
+        landmark: inlineAddress.landmark?.trim() || null,
+        capturedAt: nowIso,
+      },
+      pickupArea: null,
+    };
+  }
+
+  // Fallback to saved default address if present
+  const [defaultAddr] = await tx
+    .select()
+    .from(buyerAddresses)
+    .where(eq(buyerAddresses.userId, actorUserId))
+    .orderBy(desc(buyerAddresses.isDefault), desc(buyerAddresses.createdAt))
+    .limit(1);
+  if (!defaultAddr) {
+    throw new AuthorizationError(
+      'Please add or select a Nigerian delivery address before completing your order.',
+      400,
+      'ADDRESS_REQUIRED'
+    );
+  }
+  if (!isStateCoveredBySeller(coverage.states, defaultAddr.state)) {
+    throw new AuthorizationError(
+      `Your saved address (${defaultAddr.state}) is outside the Seller's delivery coverage (${coverage.states.join(', ')}).`,
+      409,
+      'STATE_NOT_COVERED'
+    );
+  }
+  return {
+    deliveryMethod: 'DELIVERY',
+    deliveryAddressSnapshot: {
+      addressId: defaultAddr.id,
+      label: defaultAddr.label,
+      recipientName: defaultAddr.recipientName,
+      phone: defaultAddr.phone,
+      addressLine1: defaultAddr.addressLine1,
+      addressLine2: defaultAddr.addressLine2 ?? null,
+      city: defaultAddr.city,
+      state: defaultAddr.state,
+      lga: defaultAddr.lga,
+      landmark: defaultAddr.landmark ?? null,
+      capturedAt: nowIso,
+    },
+    pickupArea: null,
+  };
+}
+
+// NS-COM-001, NS-ORD-001 & NS-PRD10-003..010: Order checkout with delivery/pickup snapshot, explicit expired-referral switch & 13-gen ledger
 export async function createOrderFromCheckout(
   actorUserId: string,
   input: {
     productListingId: string;
     quantity: number;
     referralEventId: string | null;
+    allowDirectFallback?: boolean;
+    deliveryMethod?: DeliveryMethod;
+    addressId?: string | null;
+    inlineAddress?: DeliveryAddressInput | null;
+    checkoutSessionId?: string | null;
+    orderGroupId?: string | null;
   }
 ): Promise<MarketplaceOrder> {
   const db = requireDb();
@@ -2963,7 +3465,6 @@ export async function createOrderFromCheckout(
       throw new AuthorizationError('Published product listing not found.', 404, 'LISTING_NOT_FOUND');
     }
 
-    // NS-PRD8-014 & NS-PRD8-016: Block checkout on expired, unapproved, or unavailable listings
     if (product.expiresAt && product.expiresAt.getTime() <= Date.now()) {
       throw new AuthorizationError(
         'This listing has expired after its 10-day duration and is unavailable for purchase.',
@@ -2989,7 +3490,6 @@ export async function createOrderFromCheckout(
       );
     }
 
-    // NS-SEL-155: Enforce Seller storefront availability (ACTIVE, VERIFIED, and unpaused) on checkout
     const [sellerRow] = await tx
       .select()
       .from(sellerProfiles)
@@ -3018,43 +3518,75 @@ export async function createOrderFromCheckout(
       );
     }
 
-    const qty = Math.max(1, Math.min(product.stock, Math.floor(input.quantity || 1)));
-    if (product.stock < qty) {
+    const reqQty = Math.max(1, Math.floor(input.quantity || 1));
+    if (product.stock < reqQty || product.stock <= 0) {
       throw new AuthorizationError('Insufficient product inventory.', 400, 'OUT_OF_STOCK');
     }
+    const qty = reqQty;
+
+    const coverage = sanitizeDeliveryCoverage(product.deliveryCoverage, product.sellerCity);
+    const requestedMethod: DeliveryMethod = input.deliveryMethod === 'PICKUP' ? 'PICKUP' : 'DELIVERY';
+    const deliveryResolved = await resolveDeliverySnapshotForOrderTx(
+      tx,
+      actorUserId,
+      coverage,
+      requestedMethod,
+      input.addressId,
+      input.inlineAddress
+    );
 
     let validReferralEventId: string | null = null;
     if (input.referralEventId) {
       if (!isUuid(input.referralEventId)) {
-        throw new AuthorizationError('Invalid referral event identifier.', 400, 'INVALID_REFERRAL_CARD');
-      }
-      const evRows = await tx
-        .select()
-        .from(productReferralEvents)
-        .where(eq(productReferralEvents.id, input.referralEventId))
-        .limit(1);
-      const refEvent = evRows[0];
-      if (
-        !refEvent ||
-        refEvent.productListingId !== product.id ||
-        refEvent.status === 'expired' ||
-        refEvent.expiresAt.getTime() < Date.now()
-      ) {
-        throw new AuthorizationError(
-          'Referral card is invalid or expired for this product.',
-          400,
-          'INVALID_REFERRAL_CARD'
+        if (!input.allowDirectFallback) {
+          throw new AuthorizationError(
+            'Referral card is invalid. Switch to Direct Marketplace to complete your purchase.',
+            409,
+            'REFERRAL_EXPIRED_CAN_SWITCH_DIRECT'
+          );
+        }
+      } else {
+        const evRows = await tx
+          .select()
+          .from(productReferralEvents)
+          .where(eq(productReferralEvents.id, input.referralEventId))
+          .limit(1);
+        const refEvent = evRows[0];
+        const effectiveExpiryMs = refEvent
+          ? Math.max(
+              refEvent.expiresAt.getTime(),
+              refEvent.protectionExpiresAt ? refEvent.protectionExpiresAt.getTime() : 0
+            )
+          : 0;
+        const recipientMatch =
+          refEvent && refEvent.recipientScoutId === actorUserId;
+        const isReferralUsable = Boolean(
+          refEvent &&
+            recipientMatch &&
+            refEvent.productListingId === product.id &&
+            refEvent.status === 'active' &&
+            effectiveExpiryMs >= Date.now()
         );
+        if (!isReferralUsable) {
+          if (!input.allowDirectFallback) {
+            throw new AuthorizationError(
+              'Referral card is invalid, expired, or belongs to another Scout. Switch to Direct Marketplace to continue.',
+              409,
+              'REFERRAL_EXPIRED_CAN_SWITCH_DIRECT'
+            );
+          }
+        } else {
+          validReferralEventId = refEvent!.id;
+          await tx
+            .update(productReferralEvents)
+            .set({
+              status: 'converted',
+              deliveredAt: refEvent!.deliveredAt ?? refEvent!.createdAt,
+              openedAt: refEvent!.openedAt ?? new Date(),
+            })
+            .where(eq(productReferralEvents.id, refEvent!.id));
+        }
       }
-      validReferralEventId = refEvent.id;
-      await tx
-        .update(productReferralEvents)
-        .set({
-          status: 'converted',
-          deliveredAt: refEvent.deliveredAt ?? refEvent.createdAt,
-          openedAt: refEvent.openedAt ?? new Date(),
-        })
-        .where(eq(productReferralEvents.id, refEvent.id));
     }
 
     const nextStock = product.stock - qty;
@@ -3074,8 +3606,10 @@ export async function createOrderFromCheckout(
       .where(eq(productListings.id, product.id));
 
     const eligibleMerchandiseKobo = Number(product.priceKobo) * qty;
-    const deliveryFeeKobo = Number(product.deliveryFeeKobo);
-    const totalChargedKobo = eligibleMerchandiseKobo + deliveryFeeKobo;
+    const deliveryFeeKobo =
+      deliveryResolved.deliveryMethod === 'PICKUP' ? 0 : Number(product.deliveryFeeKobo);
+    const taxKobo = 0;
+    const totalChargedKobo = eligibleMerchandiseKobo + deliveryFeeKobo + taxKobo;
     const isReferral = Boolean(validReferralEventId);
 
     const sellerAncestry = isReferral
@@ -3102,12 +3636,14 @@ export async function createOrderFromCheckout(
       condition: normalizeProductCondition(product.condition),
       brand: product.brand ?? null,
       modelNumber: product.modelNumber ?? null,
-      deliveryCoverage: sanitizeDeliveryCoverage(product.deliveryCoverage, product.sellerCity),
+      deliveryCoverage: coverage,
       capturedAt: now.toISOString(),
     };
 
     await tx.insert(marketplaceOrders).values({
       id: orderId,
+      orderGroupId: input.orderGroupId ?? null,
+      checkoutSessionId: input.checkoutSessionId ?? null,
       buyerScoutId: actorUserId,
       buyerDisplayName: buyerScout.displayName,
       productListingId: product.id,
@@ -3117,7 +3653,11 @@ export async function createOrderFromCheckout(
       quantity: qty,
       eligibleMerchandiseKobo,
       deliveryFeeKobo,
+      taxKobo,
       totalChargedKobo,
+      deliveryMethod: deliveryResolved.deliveryMethod,
+      deliveryAddressSnapshot: deliveryResolved.deliveryAddressSnapshot,
+      pickupArea: deliveryResolved.pickupArea,
       attributionType: isReferral ? 'referral_card' : 'direct',
       referralEventId: validReferralEventId,
       fulfilmentStatus: 'Paid',
@@ -3158,11 +3698,20 @@ export async function createOrderFromCheckout(
     await tx.insert(notifications).values({
       userId: actorUserId,
       category: 'ORDER',
-      title: `Order ${orderId} confirmed (${isReferral ? 'Referral-Attributed' : 'Direct'})`,
+      title: `Order ${orderId} confirmed (${isReferral ? 'Purchase via Referral' : 'Direct Marketplace'})`,
       body: isReferral
-        ? `Referral event preserved. Pending commissions calculated across Seller ancestry (${breakdown.actualAncestryDepth} generations).`
-        : 'Direct marketplace checkout completed. No referral commission generated.',
-      actionUrl: '/?tab=wallet',
+        ? `Your order for ${product.title} is confirmed with referral attribution. Seller will fulfil within 10 calendar days.`
+        : `Your Direct Marketplace order for ${product.title} is confirmed. Seller will fulfil within 10 calendar days.`,
+      actionUrl: `/orders/${orderId}`,
+      isRead: false,
+    });
+
+    await tx.insert(notifications).values({
+      userId: product.sellerScoutId,
+      category: 'SELLER_ORDER',
+      title: `New Order ${orderId} Received`,
+      body: `${buyerScout.displayName} ordered ${qty} × ${product.title} (${deliveryResolved.deliveryMethod === 'PICKUP' ? 'Store Pickup' : deliveryResolved.deliveryAddressSnapshot?.state || 'Delivery'}). Fulfil within 10 days.`,
+      actionUrl: '/seller/orders',
       isRead: false,
     });
 
@@ -3175,6 +3724,7 @@ export async function createOrderFromCheckout(
         orderId,
         quantity: qty,
         eligibleMerchandiseKobo,
+        deliveryMethod: deliveryResolved.deliveryMethod,
         attributionType: isReferral ? 'referral_card' : 'direct',
       },
     });
@@ -3182,6 +3732,8 @@ export async function createOrderFromCheckout(
     invalidateSellerDashboardCache(product.sellerProfileId);
     return {
       id: orderId,
+      orderGroupId: input.orderGroupId ?? null,
+      checkoutSessionId: input.checkoutSessionId ?? null,
       buyerScoutId: actorUserId,
       buyerDisplayName: buyerScout.displayName,
       productListingId: product.id,
@@ -3191,15 +3743,110 @@ export async function createOrderFromCheckout(
       quantity: qty,
       eligibleMerchandiseKobo,
       deliveryFeeKobo,
+      taxKobo,
       totalChargedKobo,
+      deliveryMethod: deliveryResolved.deliveryMethod,
+      deliveryAddressSnapshot: deliveryResolved.deliveryAddressSnapshot,
+      pickupArea: deliveryResolved.pickupArea,
       attributionType: isReferral ? 'referral_card' : 'direct',
       referralEventId: validReferralEventId,
       fulfilmentStatus: 'Paid',
       fulfilmentDeadline: deadline.toISOString().slice(0, 10),
+      deliveredAt: null,
+      buyerConfirmedAt: null,
+      buyerConfirmationDueAt: null,
+      completedAt: null,
       createdAt: now.toISOString().slice(0, 10),
       commissionSnapshot: breakdown,
+      termsSnapshot,
     };
   });
+}
+
+// NS-PRD10-017: Auto-complete Delivered orders after 72-hour Buyer confirmation window & release Pending commissions
+export async function autoCompleteExpiredDeliveredOrders(db: NairaScoutDb): Promise<number> {
+  const now = new Date();
+  const expiredDelivered = await db
+    .select()
+    .from(marketplaceOrders)
+    .where(
+      and(
+        eq(marketplaceOrders.fulfilmentStatus, 'Delivered'),
+        lte(marketplaceOrders.buyerConfirmationDueAt, now)
+      )
+    );
+  if (expiredDelivered.length === 0) return 0;
+
+  let completedCount = 0;
+  for (const ord of expiredDelivered) {
+    await db.transaction(async (tx) => {
+      const updated = await tx
+        .update(marketplaceOrders)
+        .set({
+          fulfilmentStatus: 'Completed',
+          completedAt: now,
+        })
+        .where(
+          and(
+            eq(marketplaceOrders.id, ord.id),
+            eq(marketplaceOrders.fulfilmentStatus, 'Delivered')
+          )
+        )
+        .returning({ id: marketplaceOrders.id });
+      if (updated.length === 0) return;
+      completedCount += 1;
+
+      const entries = await tx
+        .select()
+        .from(commissionLedgerEntries)
+        .where(eq(commissionLedgerEntries.orderId, ord.id));
+      const rootEntries = entries.filter((l) => !l.linkedToReference);
+      const alreadyReleasedRefs = new Set(
+        entries
+          .filter((l) => l.status === 'Available' && l.linkedToReference)
+          .map((l) => l.linkedToReference!)
+      );
+
+      for (const root of rootEntries) {
+        if (alreadyReleasedRefs.has(root.reference)) continue;
+        await tx.insert(commissionLedgerEntries).values({
+          reference: `${root.reference}-AVA`,
+          orderId: ord.id,
+          referralEventId: root.referralEventId,
+          beneficiaryScoutId: root.beneficiaryScoutId,
+          generation: root.generation,
+          fractionLabel: root.fractionLabel,
+          amountKobo: Number(root.amountKobo),
+          status: 'Available',
+          ruleVersion: COMMISSION_RULE_VERSION,
+          description: `72h confirmation window elapsed · commission released to Available (${root.reference})`,
+          linkedToReference: root.reference,
+        });
+        const formattedAmount = `₦${(Number(root.amountKobo) / 100).toLocaleString('en-NG', {
+          minimumFractionDigits: 2,
+          maximumFractionDigits: 2,
+        })}`;
+        await tx.insert(notifications).values({
+          userId: root.beneficiaryScoutId,
+          category: 'WALLET',
+          title: 'Commission Released to Available',
+          body: `${formattedAmount} for ${ord.productTitle} (${ord.id}) — 72-hour Buyer confirmation window completed.`,
+          actionUrl: '/wallet',
+          isRead: false,
+        });
+      }
+
+      await tx.insert(notifications).values({
+        userId: ord.buyerScoutId,
+        category: 'ORDER',
+        title: `Order ${ord.id} Marked Completed`,
+        body: `Your 72-hour delivery confirmation window for ${ord.productTitle} has closed and the order is now Completed.`,
+        actionUrl: `/orders/${ord.id}`,
+        isRead: false,
+      });
+    });
+  }
+  return completedCount;
 }
 
 export async function advanceOrderStatus(
@@ -3210,7 +3857,7 @@ export async function advanceOrderStatus(
   await ensureTablesReady(db);
 
   const ctx = await loadDbAuthContext(actorUserId);
-  assertActiveAccount(ctx);
+  assertAccountAllowsOrderHistoryAndSupport(ctx);
 
   return db.transaction(async (tx) => {
     const rows = await tx
@@ -3235,24 +3882,96 @@ export async function advanceOrderStatus(
       }
     }
     const isOrderBuyer = order.buyerScoutId === actorUserId;
+    const isAdmin = Boolean(ctx.adminRole);
 
-    if (!isOrderSeller && !isOrderBuyer && !ctx.adminRole) {
+    if (!isOrderSeller && !isOrderBuyer && !isAdmin) {
       throw new AuthorizationError('You are not authorized to update this order.', 403, 'FORBIDDEN');
     }
-    if (order.fulfilmentStatus === 'Refunded') {
-      throw new AuthorizationError('Refunded orders are terminal.', 400, 'ORDER_TERMINAL');
+    if (!isOrderBuyer && !isAdmin) {
+      assertActiveAccount(ctx);
+    }
+
+    const currentStatus = order.fulfilmentStatus as OrderFulfilmentStatus;
+    if (currentStatus === 'Refunded' || currentStatus === 'Completed') {
+      throw new AuthorizationError(
+        `${currentStatus} orders are terminal and cannot be transitioned.`,
+        409,
+        'ORDER_TERMINAL'
+      );
+    }
+
+    // NS-PRD10-017: Strict Buyer vs Seller permission boundaries
+    if (isOrderBuyer && !isOrderSeller && !isAdmin) {
+      if (input.nextStatus === 'Completed') {
+        if (currentStatus !== 'Dispatched' && currentStatus !== 'Delivered') {
+          throw new AuthorizationError(
+            'You can confirm receipt only after the Seller has marked the order Dispatched or Delivered.',
+            409,
+            'INVALID_ORDER_TRANSITION'
+          );
+        }
+      } else if (input.nextStatus === 'Disputed') {
+        if (
+          currentStatus !== 'Paid' &&
+          currentStatus !== 'Processing' &&
+          currentStatus !== 'Dispatched' &&
+          currentStatus !== 'Delivered'
+        ) {
+          throw new AuthorizationError('Dispute cannot be opened in this order state.', 409, 'INVALID_ORDER_TRANSITION');
+        }
+      } else {
+        throw new AuthorizationError(
+          'Buyers can only confirm receipt or open a dispute on an order.',
+          403,
+          'FORBIDDEN'
+        );
+      }
+    } else if (isOrderSeller && !isAdmin) {
+      const allowedBySeller: Record<string, OrderFulfilmentStatus[]> = {
+        Paid: ['Processing', 'Dispatched', 'Disputed'],
+        Processing: ['Dispatched', 'Disputed'],
+        Dispatched: ['Delivered', 'Disputed'],
+        Delivered: ['Disputed'],
+        Disputed: ['Refunded'],
+      };
+      const allowed = allowedBySeller[currentStatus] ?? [];
+      if (!allowed.includes(input.nextStatus)) {
+        throw new AuthorizationError(
+          `Sellers cannot transition an order from ${currentStatus} to ${input.nextStatus}. Buyers confirm receipt after delivery.`,
+          409,
+          'INVALID_ORDER_TRANSITION'
+        );
+      }
+    }
+
+    const now = new Date();
+    const updatePatch: Partial<typeof marketplaceOrders.$inferInsert> = {
+      fulfilmentStatus: input.nextStatus,
+    };
+
+    if (input.nextStatus === 'Delivered') {
+      updatePatch.deliveredAt = order.deliveredAt ?? now;
+      updatePatch.buyerConfirmationDueAt = new Date(
+        now.getTime() + BUYER_CONFIRMATION_WINDOW_HOURS * 60 * 60 * 1000
+      );
+    } else if (input.nextStatus === 'Completed') {
+      updatePatch.deliveredAt = order.deliveredAt ?? now;
+      updatePatch.buyerConfirmedAt = isOrderBuyer ? now : order.buyerConfirmedAt ?? null;
+      updatePatch.completedAt = now;
     }
 
     await tx
       .update(marketplaceOrders)
-      .set({ fulfilmentStatus: input.nextStatus })
+      .set(updatePatch)
       .where(eq(marketplaceOrders.id, order.id));
 
     let newLedgerStatus: LedgerEntryStatus | null = null;
     let reasonLabel = '';
-    if (input.nextStatus === 'Delivered') {
+    if (input.nextStatus === 'Completed') {
       newLedgerStatus = 'Available';
-      reasonLabel = 'Delivery confirmed · commission released to Available';
+      reasonLabel = isOrderBuyer
+        ? 'Buyer confirmed receipt · commission released to Available'
+        : 'Order completed · commission released to Available';
     } else if (input.nextStatus === 'Disputed') {
       newLedgerStatus = 'On Hold';
       reasonLabel = 'Delivery dispute opened · commission placed On Hold';
@@ -3262,14 +3981,18 @@ export async function advanceOrderStatus(
     }
 
     if (newLedgerStatus) {
-      const rootEntries = await tx
+      const entries = await tx
         .select()
         .from(commissionLedgerEntries)
         .where(eq(commissionLedgerEntries.orderId, order.id));
+      const rootEntries = entries.filter((l) => !l.linkedToReference);
+      const existingRefs = new Set(entries.map((l) => l.reference));
 
-      for (const root of rootEntries.filter((l) => !l.linkedToReference)) {
+      for (const root of rootEntries) {
+        const targetRef = `${root.reference}-${newLedgerStatus.slice(0, 3).toUpperCase()}`;
+        if (existingRefs.has(targetRef)) continue;
         await tx.insert(commissionLedgerEntries).values({
-          reference: `${root.reference}-${newLedgerStatus.slice(0, 3).toUpperCase()}`,
+          reference: targetRef,
           orderId: order.id,
           referralEventId: root.referralEventId,
           beneficiaryScoutId: root.beneficiaryScoutId,
@@ -3303,9 +4026,66 @@ export async function advanceOrderStatus(
       }
     }
 
+    // NS-PRD10-022: Buyer deep-link notifications on every fulfilment milestone
+    const buyerNotifCopy: Record<string, { title: string; body: string }> = {
+      Processing: {
+        title: `Order ${order.id} is Being Prepared`,
+        body: `${order.sellerName} has started preparing ${order.productTitle}.`,
+      },
+      Dispatched: {
+        title: `Order ${order.id} Dispatched`,
+        body: `${order.productTitle} is now in transit. You can confirm receipt once it arrives.`,
+      },
+      Delivered: {
+        title: `Order ${order.id} Delivered — Confirm Within 72 Hours`,
+        body: `${order.sellerName} marked ${order.productTitle} as delivered. Please inspect and confirm receipt within 72 hours, or open a dispute if there is an issue.`,
+      },
+      Completed: {
+        title: `Order ${order.id} Completed`,
+        body: `Thank you for confirming receipt of ${order.productTitle}.`,
+      },
+      Disputed: {
+        title: `Dispute Opened on Order ${order.id}`,
+        body: `Your order ${order.productTitle} is marked Under Dispute while Trust & Safety reviews.`,
+      },
+      Refunded: {
+        title: `Order ${order.id} Refunded`,
+        body: `Order ${order.id} (${order.productTitle}) has been marked Refunded.`,
+      },
+    };
+    if (buyerNotifCopy[input.nextStatus]) {
+      await tx.insert(notifications).values({
+        userId: order.buyerScoutId,
+        category: 'ORDER',
+        title: buyerNotifCopy[input.nextStatus].title,
+        body: buyerNotifCopy[input.nextStatus].body,
+        actionUrl: `/orders/${order.id}`,
+        isRead: false,
+      });
+    }
+
+    if (isOrderBuyer && (input.nextStatus === 'Completed' || input.nextStatus === 'Disputed')) {
+      await tx.insert(notifications).values({
+        userId: order.sellerScoutId,
+        category: 'SELLER_ORDER',
+        title:
+          input.nextStatus === 'Completed'
+            ? `Buyer Confirmed Order ${order.id}`
+            : `Buyer Opened Dispute on Order ${order.id}`,
+        body:
+          input.nextStatus === 'Completed'
+            ? `${order.buyerDisplayName} confirmed receipt for ${order.productTitle}.`
+            : `${order.buyerDisplayName} opened a dispute on ${order.productTitle}. Review in Seller Orders.`,
+        actionUrl: '/seller/orders',
+        isRead: false,
+      });
+    }
+
     invalidateSellerDashboardCache();
     return {
       id: order.id,
+      orderGroupId: order.orderGroupId ?? null,
+      checkoutSessionId: order.checkoutSessionId ?? null,
       buyerScoutId: order.buyerScoutId,
       buyerDisplayName: order.buyerDisplayName,
       productListingId: order.productListingId,
@@ -3315,13 +4095,23 @@ export async function advanceOrderStatus(
       quantity: order.quantity,
       eligibleMerchandiseKobo: Number(order.eligibleMerchandiseKobo),
       deliveryFeeKobo: Number(order.deliveryFeeKobo),
+      taxKobo: Number(order.taxKobo ?? 0),
       totalChargedKobo: Number(order.totalChargedKobo),
+      deliveryMethod: (order.deliveryMethod as DeliveryMethod) || 'DELIVERY',
+      deliveryAddressSnapshot: order.deliveryAddressSnapshot ?? null,
+      pickupArea: order.pickupArea ?? null,
       attributionType: order.attributionType as 'direct' | 'referral_card',
       referralEventId: order.referralEventId,
       fulfilmentStatus: input.nextStatus,
       fulfilmentDeadline: order.fulfilmentDeadline.toISOString().slice(0, 10),
+      deliveredAt: (updatePatch.deliveredAt ?? order.deliveredAt)?.toISOString() ?? null,
+      buyerConfirmedAt: (updatePatch.buyerConfirmedAt ?? order.buyerConfirmedAt)?.toISOString() ?? null,
+      buyerConfirmationDueAt:
+        (updatePatch.buyerConfirmationDueAt ?? order.buyerConfirmationDueAt)?.toISOString() ?? null,
+      completedAt: (updatePatch.completedAt ?? order.completedAt)?.toISOString() ?? null,
       createdAt: order.createdAt.toISOString().slice(0, 10),
       commissionSnapshot: order.commissionSnapshot,
+      termsSnapshot: order.termsSnapshot ?? null,
     };
   });
 }
@@ -7446,7 +8236,10 @@ export async function closeSellerCapabilityVoluntarily(actorUserId: string, reas
       .from(marketplaceOrders)
       .where(eq(marketplaceOrders.sellerScoutId, seller.ownerUserId));
     const unresolvedOrders = sellerOrders.filter(
-      (o) => o.fulfilmentStatus !== 'Delivered' && o.fulfilmentStatus !== 'Refunded'
+      (o) =>
+        o.fulfilmentStatus !== 'Delivered' &&
+        o.fulfilmentStatus !== 'Completed' &&
+        o.fulfilmentStatus !== 'Refunded'
     );
     if (unresolvedOrders.length > 0) {
       throw new AuthorizationError(
@@ -7550,6 +8343,7 @@ export async function closeAccountVoluntarily(actorUserId: string, reason?: stri
       (o) =>
         o.sellerScoutId === actorUserId &&
         o.fulfilmentStatus !== 'Delivered' &&
+        o.fulfilmentStatus !== 'Completed' &&
         o.fulfilmentStatus !== 'Refunded'
     );
     if (disputedOrders.length > 0 || openSellerOrders.length > 0) {
@@ -7602,6 +8396,18 @@ export async function closeAccountVoluntarily(actorUserId: string, reason?: stri
       .update(sellerTeamMembers)
       .set({ status: 'REVOKED', revokedAt: new Date() })
       .where(eq(sellerTeamMembers.userId, actorUserId));
+
+    // NS-PRD10-019: Purge active shopping cart items and cancel active checkout sessions while preserving orders/ledger
+    await tx.delete(cartItems).where(eq(cartItems.userId, actorUserId));
+    await tx
+      .update(checkoutSessions)
+      .set({ status: 'CANCELLED', updatedAt: new Date() })
+      .where(
+        and(
+          eq(checkoutSessions.userId, actorUserId),
+          eq(checkoutSessions.status, 'ACTIVE')
+        )
+      );
 
     // Step 2: Finalize CLOSED while preserving users, referral_ancestry, events, orders, ledger
     await tx
@@ -9336,26 +10142,110 @@ export async function submitSupportCaseForActor(
     topic: SupportCase['topic'];
     subject: string;
     details: string;
+    orderId?: string | null;
+    orderItemId?: string | null;
+    productListingId?: string | null;
+    attachments?: SupportAttachmentDTO[];
   }
 ): Promise<SupportCase> {
   const db = requireDb();
   await ensureTablesReady(db);
 
   const ctx = await loadDbAuthContext(actorUserId);
-  assertAccountOperational(ctx);
+  assertAccountAllowsOrderHistoryAndSupport(ctx);
+
+  const normalizedTopic = String(input.topic || '').trim();
+  if (!ALL_SUPPORT_TOPIC_CODES.has(normalizedTopic)) {
+    throw new AuthorizationError('Invalid support case category.', 400, 'INVALID_SUPPORT_TOPIC');
+  }
+  const subject = input.subject.trim();
+  const details = input.details.trim();
+  if (subject.length < 3 || subject.length > 160) {
+    throw new AuthorizationError('Support case subject must be 3–160 characters.', 400, 'INVALID_SUBJECT');
+  }
+  if (details.length < 10 || details.length > 4000) {
+    throw new AuthorizationError('Please provide details (10–4000 characters).', 400, 'INVALID_DETAILS');
+  }
+
+  const sanitizedAttachments = Array.isArray(input.attachments)
+    ? input.attachments.slice(0, MAX_SUPPORT_ATTACHMENTS).map((a) => ({
+        path: String(a.path || '').trim(),
+        name: String(a.name || 'attachment').slice(0, 120),
+        mimeType: String(a.mimeType || 'application/octet-stream').slice(0, 80),
+        sizeBytes: Math.max(0, Number(a.sizeBytes || 0)),
+      }))
+    : [];
+
+  let resolvedOrderId = input.orderId?.trim() || null;
+  let resolvedListingId = input.productListingId?.trim() || null;
+  let resolvedSellerId: string | null = null;
+
+  if (resolvedOrderId) {
+    const [ord] = await db
+      .select()
+      .from(marketplaceOrders)
+      .where(eq(marketplaceOrders.id, resolvedOrderId))
+      .limit(1);
+    if (!ord) {
+      throw new AuthorizationError('Referenced order not found.', 404, 'ORDER_NOT_FOUND');
+    }
+    const isSellerOwner = ctx.seller?.sellerProfileId
+      ? (
+          await db
+            .select({ ownerUserId: sellerProfiles.ownerUserId })
+            .from(sellerProfiles)
+            .where(eq(sellerProfiles.id, ctx.seller.sellerProfileId))
+            .limit(1)
+        )[0]?.ownerUserId === ord.sellerScoutId
+      : false;
+    if (ord.buyerScoutId !== actorUserId && ord.sellerScoutId !== actorUserId && !isSellerOwner && !ctx.adminRole) {
+      throw new AuthorizationError('You do not have access to attach this order.', 403, 'FORBIDDEN');
+    }
+    resolvedOrderId = ord.id;
+    resolvedListingId = resolvedListingId || ord.productListingId;
+    resolvedSellerId = ord.sellerScoutId;
+  }
+
+  // NS-PRD10-020: Suspended accounts may only submit support cases linked to an existing order or appeal/restriction help
+  if (ctx.accountStatus === 'SUSPENDED' && !resolvedOrderId && normalizedTopic !== 'suspended_account_order_help') {
+    throw new AuthorizationError(
+      'Suspended accounts can submit order-linked support inquiries. Please select an order.',
+      403,
+      'ORDER_REQUIRED_FOR_SUSPENDED'
+    );
+  }
 
   const id = `SUP-${Date.now().toString().slice(-5)}${Math.floor(10 + Math.random() * 89)}`;
-  const [created] = await db
-    .insert(supportCases)
-    .values({
-      id,
-      userId: actorUserId,
-      topic: input.topic,
-      subject: input.subject.trim(),
-      details: input.details.trim(),
-      status: 'Under Review',
-    })
-    .returning();
+  const now = new Date();
+  const [created] = await db.transaction(async (tx) => {
+    const [inserted] = await tx
+      .insert(supportCases)
+      .values({
+        id,
+        userId: actorUserId,
+        topic: normalizedTopic,
+        subject,
+        details,
+        orderId: resolvedOrderId,
+        orderItemId: input.orderItemId?.trim() || null,
+        productListingId: resolvedListingId,
+        sellerScoutId: resolvedSellerId,
+        attachments: sanitizedAttachments,
+        status: 'Under Review',
+        updatedAt: now,
+      })
+      .returning();
+
+    await tx.insert(supportCaseMessages).values({
+      caseId: inserted.id,
+      authorUserId: actorUserId,
+      authorRole: 'USER',
+      message: details,
+      attachments: sanitizedAttachments,
+    });
+
+    return [inserted];
+  });
 
   return {
     id: created.id,
@@ -9363,7 +10253,24 @@ export async function submitSupportCaseForActor(
     topic: created.topic as SupportCase['topic'],
     subject: created.subject,
     details: created.details,
+    orderId: created.orderId ?? null,
+    orderItemId: created.orderItemId ?? null,
+    productListingId: created.productListingId ?? null,
+    sellerScoutId: created.sellerScoutId ?? null,
+    attachments: Array.isArray(created.attachments) ? created.attachments : [],
+    messages: [
+      {
+        id: `${created.id}-init`,
+        caseId: created.id,
+        authorUserId: actorUserId,
+        authorRole: 'USER',
+        message: details,
+        attachments: sanitizedAttachments,
+        createdAt: created.createdAt.toISOString(),
+      },
+    ],
     status: created.status as SupportCase['status'],
+    updatedAt: created.updatedAt?.toISOString() ?? created.createdAt.toISOString(),
     createdAt: created.createdAt.toISOString(),
   };
 }
@@ -11900,3 +12807,1676 @@ export async function getPublicSellerProfile(sellerProfileId: string): Promise<{
 }
 
 
+
+// ============================================================================
+// MODULE 10: BUYER ADDRESSES, CART, CHECKOUT SESSIONS, ORDERS, SUPPORT & NOTIF PREFS
+// ============================================================================
+
+function mapBuyerAddressRow(row: typeof buyerAddresses.$inferSelect): BuyerAddressDTO {
+  return {
+    id: row.id,
+    userId: row.userId,
+    label: row.label,
+    recipientName: row.recipientName,
+    phone: row.phone,
+    addressLine1: row.addressLine1,
+    addressLine2: row.addressLine2 ?? null,
+    city: row.city,
+    state: row.state,
+    lga: row.lga,
+    landmark: row.landmark ?? null,
+    isDefault: row.isDefault,
+    createdAt: row.createdAt.toISOString(),
+    updatedAt: row.updatedAt.toISOString(),
+  };
+}
+
+function validateAndCleanAddressInput(input: DeliveryAddressInput): {
+  label: string;
+  recipientName: string;
+  phone: string;
+  addressLine1: string;
+  addressLine2: string | null;
+  city: string;
+  state: string;
+  lga: string;
+  landmark: string | null;
+  isDefault: boolean;
+} {
+  const phoneCheck = normalizeNigerianPhone(input.phone || '');
+  if (!phoneCheck.valid) {
+    throw new AuthorizationError(phoneCheck.error || 'Invalid Nigerian phone number.', 400, 'INVALID_PHONE');
+  }
+  const label = (input.label || 'Home').trim().slice(0, 40) || 'Home';
+  const recipientName = (input.recipientName || '').trim().slice(0, 80);
+  const addressLine1 = (input.addressLine1 || '').trim().slice(0, 180);
+  const addressLine2 = input.addressLine2 ? input.addressLine2.trim().slice(0, 120) : null;
+  const city = (input.city || '').trim().slice(0, 60);
+  const state = (input.state || '').trim().slice(0, 60);
+  const lga = (input.lga || '').trim().slice(0, 80);
+  const landmark = input.landmark ? input.landmark.trim().slice(0, 140) : null;
+
+  if (recipientName.length < 2) {
+    throw new AuthorizationError('Recipient name is required.', 400, 'INVALID_RECIPIENT');
+  }
+  if (addressLine1.length < 5) {
+    throw new AuthorizationError('Street address must be at least 5 characters.', 400, 'INVALID_ADDRESS');
+  }
+  if (!city || !state || !lga) {
+    throw new AuthorizationError('City, State, and LGA are required.', 400, 'INVALID_LOCATION');
+  }
+
+  return {
+    label,
+    recipientName,
+    phone: phoneCheck.normalized,
+    addressLine1,
+    addressLine2: addressLine2 || null,
+    city,
+    state,
+    lga,
+    landmark: landmark || null,
+    isDefault: Boolean(input.isDefault),
+  };
+}
+
+// NS-PRD10-003: Buyer Nigerian Delivery Address Book (max 5 addresses)
+export async function getBuyerAddressesForActor(actorUserId: string): Promise<BuyerAddressDTO[]> {
+  const db = requireDb();
+  await ensureTablesReady(db);
+  const ctx = await loadDbAuthContext(actorUserId);
+  assertAccountAllowsOrderHistoryAndSupport(ctx);
+
+  const rows = await db
+    .select()
+    .from(buyerAddresses)
+    .where(eq(buyerAddresses.userId, actorUserId))
+    .orderBy(desc(buyerAddresses.isDefault), desc(buyerAddresses.createdAt));
+  return rows.map(mapBuyerAddressRow);
+}
+
+export async function createBuyerAddressForActor(
+  actorUserId: string,
+  input: DeliveryAddressInput
+): Promise<BuyerAddressDTO> {
+  const db = requireDb();
+  await ensureTablesReady(db);
+  const ctx = await loadDbAuthContext(actorUserId);
+  assertAccountOperational(ctx);
+
+  const clean = validateAndCleanAddressInput(input);
+  return db.transaction(async (tx) => {
+    const existing = await tx
+      .select()
+      .from(buyerAddresses)
+      .where(eq(buyerAddresses.userId, actorUserId));
+    if (existing.length >= MAX_BUYER_ADDRESSES) {
+      throw new AuthorizationError(
+        `Maximum ${MAX_BUYER_ADDRESSES} saved delivery addresses reached. Remove or edit an existing address.`,
+        409,
+        'MAX_ADDRESSES_REACHED'
+      );
+    }
+
+    const shouldBeDefault = clean.isDefault || existing.length === 0;
+    if (shouldBeDefault) {
+      await tx
+        .update(buyerAddresses)
+        .set({ isDefault: false, updatedAt: new Date() })
+        .where(eq(buyerAddresses.userId, actorUserId));
+    }
+
+    const [created] = await tx
+      .insert(buyerAddresses)
+      .values({
+        userId: actorUserId,
+        label: clean.label,
+        recipientName: clean.recipientName,
+        phone: clean.phone,
+        addressLine1: clean.addressLine1,
+        addressLine2: clean.addressLine2,
+        city: clean.city,
+        state: clean.state,
+        lga: clean.lga,
+        landmark: clean.landmark,
+        isDefault: shouldBeDefault,
+      })
+      .returning();
+
+    return mapBuyerAddressRow(created);
+  });
+}
+
+export async function updateBuyerAddressForActor(
+  actorUserId: string,
+  addressId: string,
+  input: DeliveryAddressInput
+): Promise<BuyerAddressDTO> {
+  const db = requireDb();
+  await ensureTablesReady(db);
+  const ctx = await loadDbAuthContext(actorUserId);
+  assertAccountOperational(ctx);
+  if (!isUuid(addressId)) {
+    throw new AuthorizationError('Invalid address ID.', 400, 'INVALID_ADDRESS');
+  }
+
+  const clean = validateAndCleanAddressInput(input);
+  return db.transaction(async (tx) => {
+    const [existing] = await tx
+      .select()
+      .from(buyerAddresses)
+      .where(and(eq(buyerAddresses.id, addressId), eq(buyerAddresses.userId, actorUserId)))
+      .limit(1);
+    if (!existing) {
+      throw new AuthorizationError('Address not found.', 404, 'ADDRESS_NOT_FOUND');
+    }
+
+    if (clean.isDefault) {
+      await tx
+        .update(buyerAddresses)
+        .set({ isDefault: false, updatedAt: new Date() })
+        .where(eq(buyerAddresses.userId, actorUserId));
+    }
+
+    const [updated] = await tx
+      .update(buyerAddresses)
+      .set({
+        label: clean.label,
+        recipientName: clean.recipientName,
+        phone: clean.phone,
+        addressLine1: clean.addressLine1,
+        addressLine2: clean.addressLine2,
+        city: clean.city,
+        state: clean.state,
+        lga: clean.lga,
+        landmark: clean.landmark,
+        isDefault: clean.isDefault || existing.isDefault,
+        updatedAt: new Date(),
+      })
+      .where(eq(buyerAddresses.id, addressId))
+      .returning();
+
+    return mapBuyerAddressRow(updated);
+  });
+}
+
+export async function deleteBuyerAddressForActor(
+  actorUserId: string,
+  addressId: string
+): Promise<BuyerAddressDTO[]> {
+  const db = requireDb();
+  await ensureTablesReady(db);
+  const ctx = await loadDbAuthContext(actorUserId);
+  assertAccountOperational(ctx);
+  if (!isUuid(addressId)) {
+    throw new AuthorizationError('Invalid address ID.', 400, 'INVALID_ADDRESS');
+  }
+
+  return db.transaction(async (tx) => {
+    const [existing] = await tx
+      .select()
+      .from(buyerAddresses)
+      .where(and(eq(buyerAddresses.id, addressId), eq(buyerAddresses.userId, actorUserId)))
+      .limit(1);
+    if (!existing) {
+      throw new AuthorizationError('Address not found.', 404, 'ADDRESS_NOT_FOUND');
+    }
+
+    await tx.delete(buyerAddresses).where(eq(buyerAddresses.id, addressId));
+
+    const remaining = await tx
+      .select()
+      .from(buyerAddresses)
+      .where(eq(buyerAddresses.userId, actorUserId))
+      .orderBy(desc(buyerAddresses.isDefault), desc(buyerAddresses.createdAt));
+
+    if (existing.isDefault && remaining.length > 0 && !remaining.some((a) => a.isDefault)) {
+      await tx
+        .update(buyerAddresses)
+        .set({ isDefault: true, updatedAt: new Date() })
+        .where(eq(buyerAddresses.id, remaining[0].id));
+      remaining[0] = { ...remaining[0], isDefault: true };
+    }
+    return remaining.map(mapBuyerAddressRow);
+  });
+}
+
+// NS-PRD10-006: Server-Persisted Shopping Cart (30-day TTL, mixed Direct + Referral origin, price/stock/pause checks)
+export async function getCartForActor(actorUserId: string): Promise<CartSummaryDTO> {
+  const db = requireDb();
+  await ensureTablesReady(db);
+  const ctx = await loadDbAuthContext(actorUserId);
+  assertAccountAllowsOrderHistoryAndSupport(ctx);
+
+  const now = new Date();
+  await db
+    .delete(cartItems)
+    .where(and(eq(cartItems.userId, actorUserId), lte(cartItems.expiresAt, now)));
+
+  const rows = await db
+    .select()
+    .from(cartItems)
+    .where(eq(cartItems.userId, actorUserId))
+    .orderBy(desc(cartItems.createdAt));
+
+  if (rows.length === 0) {
+    return {
+      items: [],
+      itemCount: 0,
+      totalUnits: 0,
+      merchandiseSubtotalKobo: 0,
+      estimatedDeliveryKobo: 0,
+      taxKobo: 0,
+      estimatedTotalKobo: 0,
+      hasPriceChanges: false,
+      hasAvailabilityIssues: false,
+      hasExpiredReferrals: false,
+    };
+  }
+
+  const listingIds = Array.from(new Set(rows.map((r) => r.productListingId)));
+  const refIds = Array.from(
+    new Set(rows.map((r) => r.referralEventId).filter((v): v is string => Boolean(v)))
+  );
+
+  const [listingRows, refRows] = await Promise.all([
+    db.select().from(productListings).where(inArray(productListings.id, listingIds)),
+    refIds.length > 0
+      ? db.select().from(productReferralEvents).where(inArray(productReferralEvents.id, refIds))
+      : Promise.resolve([]),
+  ]);
+
+  const listingById = new Map(listingRows.map((l) => [l.id, l]));
+  const sellerIds = Array.from(new Set(listingRows.map((l) => l.sellerProfileId)));
+  const [sellerRows, sellerVerifRows] = await Promise.all([
+    sellerIds.length > 0
+      ? db.select().from(sellerProfiles).where(inArray(sellerProfiles.id, sellerIds))
+      : Promise.resolve([]),
+    sellerIds.length > 0
+      ? db
+          .select()
+          .from(verificationRecords)
+          .where(
+            and(
+              inArray(verificationRecords.sellerProfileId, sellerIds),
+              eq(verificationRecords.category, 'SELLER')
+            )
+          )
+      : Promise.resolve([]),
+  ]);
+  const sellerById = new Map(sellerRows.map((s) => [s.id, s]));
+  const verifBySellerId = new Map(
+    sellerVerifRows.map((v) => [v.sellerProfileId || '', normalizeVerificationStatus(v.status)])
+  );
+
+  const refById = new Map(refRows.map((r) => [r.id, r]));
+  const senderIds = Array.from(new Set(refRows.map((r) => r.senderScoutId)));
+  const senderScouts =
+    senderIds.length > 0
+      ? await db.select().from(scoutProfiles).where(inArray(scoutProfiles.userId, senderIds))
+      : [];
+  const senderHandleByUserId = new Map(senderScouts.map((s) => [s.userId, s.username]));
+
+  const items: CartItemDTO[] = [];
+  let merchandiseSubtotalKobo = 0;
+  let estimatedDeliveryKobo = 0;
+  let hasPriceChanges = false;
+  let hasAvailabilityIssues = false;
+  let hasExpiredReferrals = false;
+
+  for (const row of rows) {
+    const listing = listingById.get(row.productListingId);
+    if (!listing) continue;
+    const seller = sellerById.get(listing.sellerProfileId);
+    const sellerVerifStatus = verifBySellerId.get(listing.sellerProfileId) ?? 'NOT_STARTED';
+    const coverage = sanitizeDeliveryCoverage(listing.deliveryCoverage, listing.sellerCity);
+
+    let unavailableReason: string | null = null;
+    if (listing.status !== 'PUBLISHED') {
+      unavailableReason = 'This listing is no longer published.';
+    } else if (listing.expiresAt && listing.expiresAt.getTime() <= now.getTime()) {
+      unavailableReason = 'This listing has expired after its 10-day window.';
+    } else if (listing.moderationStatus && listing.moderationStatus !== 'APPROVED') {
+      unavailableReason = 'Listing is under moderation review.';
+    } else if (
+      listing.availabilityStatus === 'TEMPORARILY_UNAVAILABLE' ||
+      listing.availabilityStatus === 'DISCONTINUED'
+    ) {
+      unavailableReason = `Seller marked this item ${listing.availabilityStatus.replace(/_/g, ' ').toLowerCase()}.`;
+    } else if (!seller || normalizeSellerStatus(seller.sellerStatus) !== 'ACTIVE' || sellerVerifStatus !== 'VERIFIED') {
+      unavailableReason = 'Seller storefront is currently inactive.';
+    } else if (seller.isStorePaused) {
+      unavailableReason = seller.storePauseReason
+        ? `Store temporarily paused: ${seller.storePauseReason}`
+        : 'Seller store is temporarily paused.';
+    } else if (listing.stock <= 0) {
+      unavailableReason = 'Out of stock.';
+    }
+
+    const stockInsufficient = listing.stock < row.quantity;
+    if (unavailableReason || stockInsufficient) {
+      hasAvailabilityIssues = true;
+    }
+
+    let referralValid = true;
+    let referralInvalidReason: string | null = null;
+    let referralSenderHandle: string | null = null;
+    if (row.attributionType === 'referral_card') {
+      const ref = row.referralEventId ? refById.get(row.referralEventId) : undefined;
+      referralSenderHandle = ref ? senderHandleByUserId.get(ref.senderScoutId) ?? null : null;
+      const effectiveExpiryMs = ref
+        ? Math.max(
+            ref.expiresAt.getTime(),
+            ref.protectionExpiresAt ? ref.protectionExpiresAt.getTime() : 0
+          )
+        : 0;
+      if (
+        !ref ||
+        ref.recipientScoutId !== actorUserId ||
+        ref.productListingId !== listing.id ||
+        ref.status !== 'active' ||
+        effectiveExpiryMs < now.getTime()
+      ) {
+        referralValid = false;
+        referralInvalidReason =
+          'This referral link has expired or been converted. Switch item to Direct Marketplace to check out.';
+        hasExpiredReferrals = true;
+      }
+    }
+
+    const currentUnitPriceKobo = Number(listing.priceKobo);
+    const currentDeliveryFeeKobo = Number(listing.deliveryFeeKobo);
+    const priceChanged =
+      currentUnitPriceKobo !== Number(row.unitPriceKoboAtAdd) ||
+      currentDeliveryFeeKobo !== Number(row.deliveryFeeKoboAtAdd);
+    if (priceChanged) hasPriceChanges = true;
+
+    const cleanedImgs = sanitizeListingImageUrls(listing.imageUrls);
+    const productImageUrl = cleanedImgs[0] || listing.imageUrl;
+
+    if (!unavailableReason) {
+      merchandiseSubtotalKobo += currentUnitPriceKobo * row.quantity;
+      estimatedDeliveryKobo += currentDeliveryFeeKobo;
+    }
+
+    items.push({
+      id: row.id,
+      productListingId: listing.id,
+      productTitle: listing.title,
+      productImageUrl,
+      category: listing.category,
+      sellerProfileId: listing.sellerProfileId,
+      sellerScoutId: listing.sellerScoutId,
+      sellerName: listing.sellerName,
+      sellerCity: listing.sellerCity,
+      quantity: row.quantity,
+      selectedVariantLabel: row.selectedVariantLabel ?? null,
+      attributionType: row.attributionType === 'referral_card' ? 'referral_card' : 'direct',
+      referralEventId: row.referralEventId ?? null,
+      referralSenderHandle,
+      referralValid,
+      referralInvalidReason,
+      unitPriceKoboAtAdd: Number(row.unitPriceKoboAtAdd),
+      currentUnitPriceKobo,
+      deliveryFeeKoboAtAdd: Number(row.deliveryFeeKoboAtAdd),
+      currentDeliveryFeeKobo,
+      priceChanged,
+      currentStock: listing.stock,
+      stockInsufficient,
+      isUnavailable: Boolean(unavailableReason),
+      unavailableReason,
+      pickupAvailable: Boolean(coverage.pickupAvailable),
+      pickupArea: coverage.pickupArea ?? null,
+      deliveryCoverageStates: coverage.states,
+      expiresAt: row.expiresAt.toISOString(),
+      createdAt: row.createdAt.toISOString(),
+    });
+  }
+
+  return {
+    items,
+    itemCount: items.length,
+    totalUnits: items.reduce((s, i) => s + i.quantity, 0),
+    merchandiseSubtotalKobo,
+    estimatedDeliveryKobo,
+    taxKobo: 0,
+    estimatedTotalKobo: merchandiseSubtotalKobo + estimatedDeliveryKobo,
+    hasPriceChanges,
+    hasAvailabilityIssues,
+    hasExpiredReferrals,
+  };
+}
+
+export async function upsertCartItemForActor(
+  actorUserId: string,
+  input: {
+    productListingId: string;
+    quantity?: number;
+    selectedVariantLabel?: string | null;
+    referralEventId?: string | null;
+    switchToDirect?: boolean;
+    mode?: 'add' | 'set';
+  }
+): Promise<CartSummaryDTO> {
+  const db = requireDb();
+  await ensureTablesReady(db);
+  const ctx = await loadDbAuthContext(actorUserId);
+  assertAccountOperational(ctx);
+  assertCapabilityNotRestricted(ctx, 'INITIATE_PURCHASE');
+
+  const [listing] = await db
+    .select()
+    .from(productListings)
+    .where(eq(productListings.id, input.productListingId))
+    .limit(1);
+  if (!listing || listing.status !== 'PUBLISHED') {
+    throw new AuthorizationError('Published product listing not found.', 404, 'LISTING_NOT_FOUND');
+  }
+  if (listing.stock <= 0 || listing.availabilityStatus === 'DISCONTINUED' || listing.availabilityStatus === 'TEMPORARILY_UNAVAILABLE') {
+    throw new AuthorizationError('This product is currently unavailable to add to cart.', 409, 'LISTING_UNAVAILABLE');
+  }
+
+  const [existing] = await db
+    .select()
+    .from(cartItems)
+    .where(
+      and(
+        eq(cartItems.userId, actorUserId),
+        eq(cartItems.productListingId, listing.id)
+      )
+    )
+    .limit(1);
+
+  const requestedQty = Math.max(1, Math.floor(input.quantity ?? 1));
+  const nextQty =
+    input.mode === 'set'
+      ? Math.min(listing.stock, requestedQty)
+      : Math.min(listing.stock, (existing?.quantity ?? 0) + requestedQty);
+
+  let nextAttribution: 'direct' | 'referral_card' = 'direct';
+  let nextReferralEventId: string | null = null;
+
+  if (!input.switchToDirect) {
+    const candidateRefId =
+      input.referralEventId !== undefined ? input.referralEventId : existing?.referralEventId ?? null;
+    if (candidateRefId && isUuid(candidateRefId)) {
+      const [ref] = await db
+        .select()
+        .from(productReferralEvents)
+        .where(eq(productReferralEvents.id, candidateRefId))
+        .limit(1);
+      const effectiveExpiryMs = ref
+        ? Math.max(
+            ref.expiresAt.getTime(),
+            ref.protectionExpiresAt ? ref.protectionExpiresAt.getTime() : 0
+          )
+        : 0;
+      if (
+        ref &&
+        ref.recipientScoutId === actorUserId &&
+        ref.productListingId === listing.id &&
+        ref.status === 'active' &&
+        effectiveExpiryMs >= Date.now()
+      ) {
+        nextAttribution = 'referral_card';
+        nextReferralEventId = ref.id;
+      }
+    }
+  }
+
+  const now = new Date();
+  const expiresAt = new Date(now.getTime() + CART_ITEM_TTL_DAYS * 24 * 60 * 60 * 1000);
+
+  if (existing) {
+    await db
+      .update(cartItems)
+      .set({
+        quantity: Math.max(1, nextQty),
+        selectedVariantLabel:
+          input.selectedVariantLabel !== undefined
+            ? input.selectedVariantLabel
+            : existing.selectedVariantLabel,
+        attributionType: nextAttribution,
+        referralEventId: nextReferralEventId,
+        unitPriceKoboAtAdd: Number(listing.priceKobo),
+        deliveryFeeKoboAtAdd: Number(listing.deliveryFeeKobo),
+        expiresAt,
+        updatedAt: now,
+      })
+      .where(eq(cartItems.id, existing.id));
+  } else {
+    await db.insert(cartItems).values({
+      userId: actorUserId,
+      productListingId: listing.id,
+      quantity: Math.max(1, nextQty),
+      selectedVariantLabel: input.selectedVariantLabel?.trim() || null,
+      attributionType: nextAttribution,
+      referralEventId: nextReferralEventId,
+      unitPriceKoboAtAdd: Number(listing.priceKobo),
+      deliveryFeeKoboAtAdd: Number(listing.deliveryFeeKobo),
+      expiresAt,
+    });
+  }
+
+  return getCartForActor(actorUserId);
+}
+
+export async function removeCartItemForActor(
+  actorUserId: string,
+  cartItemId: string
+): Promise<CartSummaryDTO> {
+  const db = requireDb();
+  await ensureTablesReady(db);
+  const ctx = await loadDbAuthContext(actorUserId);
+  assertAccountAllowsOrderHistoryAndSupport(ctx);
+
+  if (isUuid(cartItemId)) {
+    await db
+      .delete(cartItems)
+      .where(and(eq(cartItems.id, cartItemId), eq(cartItems.userId, actorUserId)));
+  } else {
+    await db
+      .delete(cartItems)
+      .where(and(eq(cartItems.productListingId, cartItemId), eq(cartItems.userId, actorUserId)));
+  }
+  return getCartForActor(actorUserId);
+}
+
+export async function clearCartForActor(actorUserId: string): Promise<CartSummaryDTO> {
+  const db = requireDb();
+  await ensureTablesReady(db);
+  const ctx = await loadDbAuthContext(actorUserId);
+  assertAccountAllowsOrderHistoryAndSupport(ctx);
+  await db.delete(cartItems).where(eq(cartItems.userId, actorUserId));
+  return getCartForActor(actorUserId);
+}
+
+// NS-PRD10-007: DB-backed Checkout Sessions (30-min inactivity expiry + 7-day abandoned-checkout referral protection)
+function mapCheckoutSessionRow(row: typeof checkoutSessions.$inferSelect): CheckoutSessionDTO {
+  const effectiveStatus =
+    row.status === 'ACTIVE' && row.expiresAt.getTime() <= Date.now() ? 'EXPIRED' : row.status;
+  return {
+    id: row.id,
+    userId: row.userId,
+    source: row.source === 'cart' ? 'cart' : 'direct_buy',
+    status: effectiveStatus as CheckoutSessionDTO['status'],
+    deliveryMethod: row.deliveryMethod === 'PICKUP' ? 'PICKUP' : 'DELIVERY',
+    addressId: row.addressId ?? null,
+    deliveryAddressSnapshot: row.deliveryAddressSnapshot ?? null,
+    itemsSnapshot: Array.isArray(row.itemsSnapshot) ? row.itemsSnapshot : [],
+    merchandiseSubtotalKobo: Number(row.merchandiseSubtotalKobo),
+    deliveryTotalKobo: Number(row.deliveryTotalKobo),
+    taxKobo: Number(row.taxKobo ?? 0),
+    totalKobo: Number(row.totalKobo),
+    priceOrStockWarning: row.priceOrStockWarning ?? null,
+    expiresAt: row.expiresAt.toISOString(),
+    completedAt: row.completedAt?.toISOString() ?? null,
+    createdAt: row.createdAt.toISOString(),
+  };
+}
+
+export async function getActiveCheckoutSessionForActor(
+  actorUserId: string,
+  sessionId?: string | null
+): Promise<CheckoutSessionDTO | null> {
+  const db = requireDb();
+  await ensureTablesReady(db);
+  const ctx = await loadDbAuthContext(actorUserId);
+  assertAccountAllowsOrderHistoryAndSupport(ctx);
+
+  const now = new Date();
+  await db
+    .update(checkoutSessions)
+    .set({ status: 'EXPIRED', updatedAt: now })
+    .where(
+      and(
+        eq(checkoutSessions.userId, actorUserId),
+        eq(checkoutSessions.status, 'ACTIVE'),
+        lte(checkoutSessions.expiresAt, now)
+      )
+    );
+
+  const rows = sessionId
+    ? await db
+        .select()
+        .from(checkoutSessions)
+        .where(and(eq(checkoutSessions.id, sessionId), eq(checkoutSessions.userId, actorUserId)))
+        .limit(1)
+    : await db
+        .select()
+        .from(checkoutSessions)
+        .where(
+          and(
+            eq(checkoutSessions.userId, actorUserId),
+            eq(checkoutSessions.status, 'ACTIVE')
+          )
+        )
+        .orderBy(desc(checkoutSessions.updatedAt))
+        .limit(1);
+
+  return rows[0] ? mapCheckoutSessionRow(rows[0]) : null;
+}
+
+export async function createOrRefreshCheckoutSessionForActor(
+  actorUserId: string,
+  input: {
+    source: 'direct_buy' | 'cart';
+    productListingId?: string;
+    quantity?: number;
+    selectedVariantLabel?: string | null;
+    referralEventId?: string | null;
+    allowDirectFallback?: boolean;
+    deliveryMethod?: DeliveryMethod;
+    addressId?: string | null;
+    inlineAddress?: DeliveryAddressInput | null;
+  }
+): Promise<CheckoutSessionDTO> {
+  const db = requireDb();
+  await ensureTablesReady(db);
+  const ctx = await loadDbAuthContext(actorUserId);
+  assertAccountOperational(ctx);
+  assertCapabilityNotRestricted(ctx, 'INITIATE_PURCHASE');
+
+  const now = new Date();
+  const expiresAt = new Date(now.getTime() + CHECKOUT_SESSION_TTL_MINUTES * 60 * 1000);
+  const protectionUntil = new Date(
+    now.getTime() + ABANDONED_CHECKOUT_PROTECTION_DAYS * 24 * 60 * 60 * 1000
+  );
+
+  let itemsSnapshot: CheckoutSessionDTO['itemsSnapshot'] = [];
+  const warnings: string[] = [];
+  const deliveryMethod: DeliveryMethod = input.deliveryMethod === 'PICKUP' ? 'PICKUP' : 'DELIVERY';
+
+  if (input.source === 'cart') {
+    const cart = await getCartForActor(actorUserId);
+    if (cart.items.length === 0) {
+      throw new AuthorizationError('Your shopping cart is empty.', 400, 'EMPTY_CART');
+    }
+    if (cart.hasAvailabilityIssues) {
+      throw new AuthorizationError(
+        'Remove or update unavailable or out-of-stock items in your cart before checkout.',
+        409,
+        'CART_UNAVAILABLE_ITEMS'
+      );
+    }
+    if (cart.hasExpiredReferrals && !input.allowDirectFallback) {
+      throw new AuthorizationError(
+        'One or more referral items in your cart have expired. Switch them to Direct Marketplace to proceed.',
+        409,
+        'REFERRAL_EXPIRED_CAN_SWITCH_DIRECT'
+      );
+    }
+    if (cart.hasPriceChanges) {
+      warnings.push('One or more item prices or delivery fees changed since you added them to your cart.');
+    }
+    itemsSnapshot = cart.items.map((item) => {
+      const useDirect = !item.referralValid && Boolean(input.allowDirectFallback);
+      return {
+        productListingId: item.productListingId,
+        productTitle: item.productTitle,
+        sellerProfileId: item.sellerProfileId,
+        sellerName: item.sellerName,
+        quantity: item.quantity,
+        selectedVariantLabel: item.selectedVariantLabel,
+        unitPriceKobo: item.currentUnitPriceKobo,
+        deliveryFeeKobo: deliveryMethod === 'PICKUP' ? 0 : item.currentDeliveryFeeKobo,
+        merchandiseSubtotalKobo: item.currentUnitPriceKobo * item.quantity,
+        attributionType: useDirect ? 'direct' : item.attributionType,
+        referralEventId: useDirect ? null : item.referralEventId,
+      };
+    });
+  } else {
+    if (!input.productListingId) {
+      throw new AuthorizationError('Product listing ID is required.', 400, 'LISTING_NOT_FOUND');
+    }
+    const [listing] = await db
+      .select()
+      .from(productListings)
+      .where(and(eq(productListings.id, input.productListingId), eq(productListings.status, 'PUBLISHED')))
+      .limit(1);
+    if (!listing) {
+      throw new AuthorizationError('Published listing not found.', 404, 'LISTING_NOT_FOUND');
+    }
+    const qty = Math.max(1, Math.min(listing.stock, Math.floor(input.quantity ?? 1)));
+    let attrType: 'direct' | 'referral_card' = 'direct';
+    let refId: string | null = null;
+    if (input.referralEventId && isUuid(input.referralEventId)) {
+      const [ref] = await db
+        .select()
+        .from(productReferralEvents)
+        .where(eq(productReferralEvents.id, input.referralEventId))
+        .limit(1);
+      const effExp = ref
+        ? Math.max(ref.expiresAt.getTime(), ref.protectionExpiresAt?.getTime() ?? 0)
+        : 0;
+      if (ref && ref.recipientScoutId === actorUserId && ref.productListingId === listing.id && ref.status === 'active' && effExp >= now.getTime()) {
+        attrType = 'referral_card';
+        refId = ref.id;
+      } else if (!input.allowDirectFallback) {
+        throw new AuthorizationError(
+          'Referral card is invalid or expired. Switch to Direct Marketplace to continue.',
+          409,
+          'REFERRAL_EXPIRED_CAN_SWITCH_DIRECT'
+        );
+      }
+    }
+    itemsSnapshot = [
+      {
+        productListingId: listing.id,
+        productTitle: listing.title,
+        sellerProfileId: listing.sellerProfileId,
+        sellerName: listing.sellerName,
+        quantity: qty,
+        selectedVariantLabel: input.selectedVariantLabel?.trim() || null,
+        unitPriceKobo: Number(listing.priceKobo),
+        deliveryFeeKobo: deliveryMethod === 'PICKUP' ? 0 : Number(listing.deliveryFeeKobo),
+        merchandiseSubtotalKobo: Number(listing.priceKobo) * qty,
+        attributionType: attrType,
+        referralEventId: refId,
+      },
+    ];
+  }
+
+  let deliveryAddressSnapshot: DeliveryAddressSnapshot | null = null;
+  let resolvedAddressId: string | null = null;
+  if (deliveryMethod === 'DELIVERY' && (input.addressId || input.inlineAddress)) {
+    const resolved = await db.transaction((tx) =>
+      resolveDeliverySnapshotForOrderTx(
+        tx,
+        actorUserId,
+        {
+          states: ['Nationwide'],
+          estimatedDeliveryDays: '2–5 business days',
+          pickupAvailable: false,
+          pickupArea: null,
+        },
+        'DELIVERY',
+        input.addressId,
+        input.inlineAddress
+      )
+    );
+    deliveryAddressSnapshot = resolved.deliveryAddressSnapshot;
+    resolvedAddressId = resolved.deliveryAddressSnapshot?.addressId ?? null;
+  }
+
+  // Extend 7-day abandoned-checkout attribution protection on active referral events in this session
+  const activeRefIds = itemsSnapshot
+    .map((i) => i.referralEventId)
+    .filter((id): id is string => Boolean(id && isUuid(id)));
+  if (activeRefIds.length > 0) {
+    await db
+      .update(productReferralEvents)
+      .set({ protectionExpiresAt: protectionUntil })
+      .where(
+        and(
+          inArray(productReferralEvents.id, activeRefIds),
+          eq(productReferralEvents.status, 'active')
+        )
+      );
+  }
+
+  const merchandiseSubtotalKobo = itemsSnapshot.reduce((s, i) => s + i.merchandiseSubtotalKobo, 0);
+  const deliveryTotalKobo = itemsSnapshot.reduce((s, i) => s + i.deliveryFeeKobo, 0);
+  const taxKobo = 0;
+  const totalKobo = merchandiseSubtotalKobo + deliveryTotalKobo + taxKobo;
+
+  await db
+    .update(checkoutSessions)
+    .set({ status: 'CANCELLED', updatedAt: now })
+    .where(and(eq(checkoutSessions.userId, actorUserId), eq(checkoutSessions.status, 'ACTIVE')));
+
+  const sessionId = `CHK-${Date.now().toString().slice(-6)}${Math.floor(10 + Math.random() * 89)}`;
+  const [created] = await db
+    .insert(checkoutSessions)
+    .values({
+      id: sessionId,
+      userId: actorUserId,
+      source: input.source,
+      status: 'ACTIVE',
+      deliveryMethod,
+      addressId: resolvedAddressId,
+      deliveryAddressSnapshot,
+      itemsSnapshot,
+      merchandiseSubtotalKobo,
+      deliveryTotalKobo,
+      taxKobo,
+      totalKobo,
+      priceOrStockWarning: warnings.length > 0 ? warnings.join(' ') : null,
+      expiresAt,
+    })
+    .returning();
+
+  return mapCheckoutSessionRow(created);
+}
+
+export async function confirmCheckoutSessionForActor(
+  actorUserId: string,
+  input: {
+    sessionId: string;
+    deliveryMethod?: DeliveryMethod;
+    addressId?: string | null;
+    inlineAddress?: DeliveryAddressInput | null;
+    allowDirectFallback?: boolean;
+  }
+): Promise<{ orderGroupId: string; orders: MarketplaceOrder[] }> {
+  const db = requireDb();
+  await ensureTablesReady(db);
+  const ctx = await loadDbAuthContext(actorUserId);
+  assertAccountOperational(ctx);
+  assertCapabilityNotRestricted(ctx, 'INITIATE_PURCHASE');
+
+  const [sessionRow] = await db
+    .select()
+    .from(checkoutSessions)
+    .where(and(eq(checkoutSessions.id, input.sessionId), eq(checkoutSessions.userId, actorUserId)))
+    .limit(1);
+  if (!sessionRow) {
+    throw new AuthorizationError('Checkout session not found.', 404, 'CHECKOUT_SESSION_NOT_FOUND');
+  }
+  if (sessionRow.status !== 'ACTIVE' || sessionRow.expiresAt.getTime() <= Date.now()) {
+    await db
+      .update(checkoutSessions)
+      .set({ status: 'EXPIRED', updatedAt: new Date() })
+      .where(eq(checkoutSessions.id, sessionRow.id));
+    throw new AuthorizationError(
+      'Your checkout session expired after 30 minutes of inactivity. Please review your cart and start a fresh checkout.',
+      409,
+      'CHECKOUT_SESSION_EXPIRED'
+    );
+  }
+
+  const items = Array.isArray(sessionRow.itemsSnapshot) ? sessionRow.itemsSnapshot : [];
+  if (items.length === 0) {
+    throw new AuthorizationError('Checkout session has no items.', 400, 'EMPTY_CHECKOUT_SESSION');
+  }
+
+  const orderGroupId = `GRP-${Date.now().toString().slice(-6)}${Math.floor(10 + Math.random() * 89)}`;
+  const effectiveMethod: DeliveryMethod =
+    input.deliveryMethod ?? (sessionRow.deliveryMethod === 'PICKUP' ? 'PICKUP' : 'DELIVERY');
+  const effectiveAddressId = input.addressId !== undefined ? input.addressId : sessionRow.addressId;
+  const effectiveInlineAddress: DeliveryAddressInput | null =
+    input.inlineAddress ??
+    (sessionRow.deliveryAddressSnapshot && !effectiveAddressId
+      ? {
+          label: sessionRow.deliveryAddressSnapshot.label ?? undefined,
+          recipientName: sessionRow.deliveryAddressSnapshot.recipientName,
+          phone: sessionRow.deliveryAddressSnapshot.phone,
+          addressLine1: sessionRow.deliveryAddressSnapshot.addressLine1,
+          addressLine2: sessionRow.deliveryAddressSnapshot.addressLine2,
+          city: sessionRow.deliveryAddressSnapshot.city,
+          state: sessionRow.deliveryAddressSnapshot.state,
+          lga: sessionRow.deliveryAddressSnapshot.lga,
+          landmark: sessionRow.deliveryAddressSnapshot.landmark,
+        }
+      : null);
+
+  const createdOrders: MarketplaceOrder[] = [];
+  for (const item of items) {
+    const order = await createOrderFromCheckout(actorUserId, {
+      productListingId: item.productListingId,
+      quantity: item.quantity,
+      referralEventId: item.referralEventId ?? null,
+      allowDirectFallback: input.allowDirectFallback,
+      deliveryMethod: effectiveMethod,
+      addressId: effectiveAddressId,
+      inlineAddress: effectiveInlineAddress,
+      checkoutSessionId: sessionRow.id,
+      orderGroupId,
+    });
+    createdOrders.push(order);
+  }
+
+  if (sessionRow.source === 'cart') {
+    const listingIds = items.map((i) => i.productListingId);
+    await db
+      .delete(cartItems)
+      .where(and(eq(cartItems.userId, actorUserId), inArray(cartItems.productListingId, listingIds)));
+  }
+
+  await db
+    .update(checkoutSessions)
+    .set({ status: 'COMPLETED', completedAt: new Date(), updatedAt: new Date() })
+    .where(eq(checkoutSessions.id, sessionRow.id));
+
+  return { orderGroupId, orders: createdOrders };
+}
+
+// NS-PRD10-011..015: Buyer Order Dashboard & Detail (20-order cursor pagination, strict Buyer redaction, SUSPENDED read allowed)
+export async function listBuyerOrdersForActor(
+  actorUserId: string,
+  params?: {
+    cursor?: string | null;
+    limit?: number;
+    status?: string | null;
+    search?: string | null;
+    seller?: string | null;
+    from?: string | null;
+    to?: string | null;
+    attribution?: string | null;
+  }
+): Promise<PaginatedBuyerOrdersResult> {
+  const db = requireDb();
+  await ensureTablesReady(db);
+  const ctx = await loadDbAuthContext(actorUserId);
+  assertAccountAllowsOrderHistoryAndSupport(ctx);
+
+  await autoCompleteExpiredDeliveredOrders(db);
+
+  const allBuyerOrders = await db
+    .select()
+    .from(marketplaceOrders)
+    .where(eq(marketplaceOrders.buyerScoutId, actorUserId))
+    .orderBy(desc(marketplaceOrders.createdAt), desc(marketplaceOrders.id));
+
+  const summary = {
+    allCount: allBuyerOrders.length,
+    inProgressCount: allBuyerOrders.filter((o) =>
+      o.fulfilmentStatus === 'Paid' ||
+      o.fulfilmentStatus === 'Processing' ||
+      o.fulfilmentStatus === 'Dispatched'
+    ).length,
+    awaitingConfirmationCount: allBuyerOrders.filter((o) => o.fulfilmentStatus === 'Delivered').length,
+    completedCount: allBuyerOrders.filter((o) => o.fulfilmentStatus === 'Completed').length,
+    disputedOrRefundedCount: allBuyerOrders.filter(
+      (o) => o.fulfilmentStatus === 'Disputed' || o.fulfilmentStatus === 'Refunded'
+    ).length,
+  };
+
+  const conditions = [eq(marketplaceOrders.buyerScoutId, actorUserId)];
+  const statusParam = params?.status?.trim();
+  if (statusParam && statusParam !== 'ALL') {
+    if (statusParam === 'IN_PROGRESS') {
+      conditions.push(inArray(marketplaceOrders.fulfilmentStatus, ['Paid', 'Processing', 'Dispatched']));
+    } else if (statusParam === 'ISSUES') {
+      conditions.push(inArray(marketplaceOrders.fulfilmentStatus, ['Disputed', 'Refunded']));
+    } else {
+      conditions.push(eq(marketplaceOrders.fulfilmentStatus, statusParam));
+    }
+  }
+
+  const sellerParam = params?.seller?.trim();
+  if (sellerParam) {
+    conditions.push(ilike(marketplaceOrders.sellerName, `%${sellerParam}%`));
+  }
+
+  const searchParam = params?.search?.trim();
+  if (searchParam) {
+    conditions.push(
+      or(
+        ilike(marketplaceOrders.id, `%${searchParam}%`),
+        ilike(marketplaceOrders.productTitle, `%${searchParam}%`),
+        ilike(marketplaceOrders.sellerName, `%${searchParam}%`),
+        ilike(marketplaceOrders.orderGroupId, `%${searchParam}%`)
+      )!
+    );
+  }
+
+  const attrParam = params?.attribution?.trim();
+  if (attrParam === 'direct' || attrParam === 'referral_card') {
+    conditions.push(eq(marketplaceOrders.attributionType, attrParam));
+  }
+
+  const fromParam = params?.from?.trim();
+  if (fromParam && /^\d{4}-\d{2}-\d{2}$/.test(fromParam)) {
+    const startLagos = new Date(`${fromParam}T00:00:00+01:00`);
+    if (!Number.isNaN(startLagos.getTime())) {
+      conditions.push(gte(marketplaceOrders.createdAt, startLagos));
+    }
+  }
+
+  const toParam = params?.to?.trim();
+  if (toParam && /^\d{4}-\d{2}-\d{2}$/.test(toParam)) {
+    const endLagos = new Date(`${toParam}T23:59:59.999+01:00`);
+    if (!Number.isNaN(endLagos.getTime())) {
+      conditions.push(lte(marketplaceOrders.createdAt, endLagos));
+    }
+  }
+
+  const countRows = await db
+    .select({ count: sql<number>`count(*)::int` })
+    .from(marketplaceOrders)
+    .where(and(...conditions));
+  const totalCount = Number(countRows[0]?.count ?? 0);
+
+  const limit = Math.min(Math.max(Number(params?.limit ?? 20), 1), 50);
+  const pageConditions = [...conditions];
+  const cursorParam = params?.cursor?.trim();
+  if (cursorParam) {
+    const [rawTs, rawId] = cursorParam.split('|');
+    const cursorDate = new Date(rawTs);
+    if (!Number.isNaN(cursorDate.getTime()) && rawId) {
+      pageConditions.push(
+        or(
+          lt(marketplaceOrders.createdAt, cursorDate),
+          and(eq(marketplaceOrders.createdAt, cursorDate), lt(marketplaceOrders.id, rawId))
+        )!
+      );
+    }
+  }
+
+  const rows = await db
+    .select()
+    .from(marketplaceOrders)
+    .where(and(...pageConditions))
+    .orderBy(desc(marketplaceOrders.createdAt), desc(marketplaceOrders.id))
+    .limit(limit + 1);
+
+  const hasMore = rows.length > limit;
+  const pageRows = hasMore ? rows.slice(0, limit) : rows;
+  const lastRow = pageRows[pageRows.length - 1];
+  const nextCursor =
+    hasMore && lastRow ? `${lastRow.createdAt.toISOString()}|${lastRow.id}` : null;
+
+  const orderIds = pageRows.map((o) => o.id);
+  const addrChanges =
+    orderIds.length > 0
+      ? await db
+          .select()
+          .from(orderAddressChangeRequests)
+          .where(inArray(orderAddressChangeRequests.orderId, orderIds))
+          .orderBy(desc(orderAddressChangeRequests.createdAt))
+      : [];
+  const addrByOrder = new Map<string, OrderAddressChangeRequestDTO[]>();
+  for (const r of addrChanges) {
+    const arr = addrByOrder.get(r.orderId) ?? [];
+    arr.push({
+      id: r.id,
+      orderId: r.orderId,
+      buyerUserId: r.buyerUserId,
+      sellerUserId: r.sellerUserId,
+      previousAddressSnapshot: r.previousAddressSnapshot ?? null,
+      requestedAddressSnapshot: r.requestedAddressSnapshot,
+      reason: r.reason,
+      status: r.status as OrderAddressChangeRequestDTO['status'],
+      reviewedBy: r.reviewedBy ?? null,
+      reviewerNote: r.reviewerNote ?? null,
+      reviewedAt: r.reviewedAt?.toISOString() ?? null,
+      createdAt: r.createdAt.toISOString(),
+    });
+    addrByOrder.set(r.orderId, arr);
+  }
+
+  const orders: MarketplaceOrder[] = pageRows.map((o) => {
+    const reqs = addrByOrder.get(o.id) ?? [];
+    return {
+      id: o.id,
+      orderGroupId: o.orderGroupId ?? null,
+      checkoutSessionId: o.checkoutSessionId ?? null,
+      buyerScoutId: o.buyerScoutId,
+      buyerDisplayName: o.buyerDisplayName,
+      productListingId: o.productListingId,
+      productTitle: o.productTitle,
+      sellerScoutId: o.sellerScoutId,
+      sellerName: o.sellerName,
+      quantity: o.quantity,
+      eligibleMerchandiseKobo: Number(o.eligibleMerchandiseKobo),
+      deliveryFeeKobo: Number(o.deliveryFeeKobo),
+      taxKobo: Number(o.taxKobo ?? 0),
+      totalChargedKobo: Number(o.totalChargedKobo),
+      deliveryMethod: (o.deliveryMethod as DeliveryMethod) || 'DELIVERY',
+      deliveryAddressSnapshot: o.deliveryAddressSnapshot ?? null,
+      pickupArea: o.pickupArea ?? null,
+      attributionType: o.attributionType as 'direct' | 'referral_card',
+      referralEventId: o.referralEventId,
+      fulfilmentStatus: o.fulfilmentStatus as OrderFulfilmentStatus,
+      fulfilmentDeadline: o.fulfilmentDeadline.toISOString().slice(0, 10),
+      deliveredAt: o.deliveredAt?.toISOString() ?? null,
+      buyerConfirmedAt: o.buyerConfirmedAt?.toISOString() ?? null,
+      buyerConfirmationDueAt: o.buyerConfirmationDueAt?.toISOString() ?? null,
+      completedAt: o.completedAt?.toISOString() ?? null,
+      createdAt: o.createdAt.toISOString().slice(0, 10),
+      commissionSnapshot: {
+        ...o.commissionSnapshot,
+        allocations: [], // Strictly redacted on Buyer view
+      },
+      termsSnapshot: o.termsSnapshot ?? null,
+      pendingAddressChangeRequest: reqs.find((r) => r.status === 'PENDING') ?? null,
+      addressChangeRequests: reqs,
+    };
+  });
+
+  return { orders, summary, nextCursor, hasMore, totalCount };
+}
+
+export async function getBuyerOrderDetailForActor(
+  actorUserId: string,
+  orderId: string
+): Promise<BuyerOrderDetailDTO | null> {
+  const db = requireDb();
+  await ensureTablesReady(db);
+  const ctx = await loadDbAuthContext(actorUserId);
+  assertAccountAllowsOrderHistoryAndSupport(ctx);
+
+  await autoCompleteExpiredDeliveredOrders(db);
+
+  const [o] = await db
+    .select()
+    .from(marketplaceOrders)
+    .where(eq(marketplaceOrders.id, orderId))
+    .limit(1);
+  if (!o) return null;
+
+  let isSeller = o.sellerScoutId === actorUserId;
+  if (!isSeller && ctx.seller) {
+    const [sp] = await db
+      .select({ ownerUserId: sellerProfiles.ownerUserId })
+      .from(sellerProfiles)
+      .where(eq(sellerProfiles.id, ctx.seller.sellerProfileId))
+      .limit(1);
+    if (sp?.ownerUserId === o.sellerScoutId) isSeller = true;
+  }
+  const isBuyer = o.buyerScoutId === actorUserId;
+  if (!isBuyer && !isSeller && !ctx.adminRole) {
+    throw new AuthorizationError('You do not have access to view this order.', 403, 'FORBIDDEN');
+  }
+
+  const [listingRows, addrRows, linkedSupportRows] = await Promise.all([
+    db.select().from(productListings).where(eq(productListings.id, o.productListingId)).limit(1),
+    db
+      .select()
+      .from(orderAddressChangeRequests)
+      .where(eq(orderAddressChangeRequests.orderId, o.id))
+      .orderBy(desc(orderAddressChangeRequests.createdAt)),
+    db
+      .select()
+      .from(supportCases)
+      .where(and(eq(supportCases.orderId, o.id), eq(supportCases.userId, o.buyerScoutId)))
+      .orderBy(desc(supportCases.createdAt)),
+  ]);
+
+  const listing = listingRows[0];
+  const coverage = listing
+    ? sanitizeDeliveryCoverage(listing.deliveryCoverage, listing.sellerCity)
+    : o.termsSnapshot?.deliveryCoverage ?? {
+        states: ['Nationwide'],
+        estimatedDeliveryDays: '2–5 business days',
+        pickupAvailable: false,
+        pickupArea: null,
+      };
+  const imgs = listing ? sanitizeListingImageUrls(listing.imageUrls) : [];
+  const addrDtos: OrderAddressChangeRequestDTO[] = addrRows.map((r) => ({
+    id: r.id,
+    orderId: r.orderId,
+    buyerUserId: r.buyerUserId,
+    sellerUserId: r.sellerUserId,
+    previousAddressSnapshot: r.previousAddressSnapshot ?? null,
+    requestedAddressSnapshot: r.requestedAddressSnapshot,
+    reason: r.reason,
+    status: r.status as OrderAddressChangeRequestDTO['status'],
+    reviewedBy: r.reviewedBy ?? null,
+    reviewerNote: r.reviewerNote ?? null,
+    reviewedAt: r.reviewedAt?.toISOString() ?? null,
+    createdAt: r.createdAt.toISOString(),
+  }));
+
+  const isBuyerOnly = isBuyer && !isSeller && !ctx.adminRole;
+  const orderDto: MarketplaceOrder = {
+    id: o.id,
+    orderGroupId: o.orderGroupId ?? null,
+    checkoutSessionId: o.checkoutSessionId ?? null,
+    buyerScoutId: o.buyerScoutId,
+    buyerDisplayName: o.buyerDisplayName,
+    productListingId: o.productListingId,
+    productTitle: o.productTitle,
+    sellerScoutId: o.sellerScoutId,
+    sellerName: o.sellerName,
+    quantity: o.quantity,
+    eligibleMerchandiseKobo: Number(o.eligibleMerchandiseKobo),
+    deliveryFeeKobo: Number(o.deliveryFeeKobo),
+    taxKobo: Number(o.taxKobo ?? 0),
+    totalChargedKobo: Number(o.totalChargedKobo),
+    deliveryMethod: (o.deliveryMethod as DeliveryMethod) || 'DELIVERY',
+    deliveryAddressSnapshot: o.deliveryAddressSnapshot ?? null,
+    pickupArea: o.pickupArea ?? null,
+    attributionType: o.attributionType as 'direct' | 'referral_card',
+    referralEventId: o.referralEventId,
+    fulfilmentStatus: o.fulfilmentStatus as OrderFulfilmentStatus,
+    fulfilmentDeadline: o.fulfilmentDeadline.toISOString().slice(0, 10),
+    deliveredAt: o.deliveredAt?.toISOString() ?? null,
+    buyerConfirmedAt: o.buyerConfirmedAt?.toISOString() ?? null,
+    buyerConfirmationDueAt: o.buyerConfirmationDueAt?.toISOString() ?? null,
+    completedAt: o.completedAt?.toISOString() ?? null,
+    createdAt: o.createdAt.toISOString().slice(0, 10),
+    commissionSnapshot: isBuyerOnly
+      ? { ...o.commissionSnapshot, allocations: [] }
+      : o.commissionSnapshot,
+    termsSnapshot: o.termsSnapshot ?? null,
+    pendingAddressChangeRequest: addrDtos.find((r) => r.status === 'PENDING') ?? null,
+    addressChangeRequests: addrDtos,
+  };
+
+  return {
+    order: orderDto,
+    listingImageUrl: imgs[0] || listing?.imageUrl || null,
+    listingCategory: listing?.category ?? null,
+    listingPickupAvailable: Boolean(coverage.pickupAvailable),
+    listingPickupArea: coverage.pickupArea ?? null,
+    listingDeliveryStates: coverage.states,
+    supportCases: linkedSupportRows.map((c) => ({
+      id: c.id,
+      userId: c.userId,
+      topic: c.topic as SupportCase['topic'],
+      subject: c.subject,
+      details: c.details,
+      orderId: c.orderId ?? null,
+      orderItemId: c.orderItemId ?? null,
+      productListingId: c.productListingId ?? null,
+      sellerScoutId: c.sellerScoutId ?? null,
+      attachments: Array.isArray(c.attachments) ? c.attachments : [],
+      status: c.status as SupportCase['status'],
+      updatedAt: c.updatedAt?.toISOString(),
+      createdAt: c.createdAt.toISOString(),
+    })),
+  };
+}
+
+// NS-PRD10-016: Post-order Buyer Delivery Address Change Requests (immutable original order snapshot)
+export async function requestOrderAddressChangeForActor(
+  actorUserId: string,
+  input: {
+    orderId: string;
+    addressId?: string | null;
+    inlineAddress?: DeliveryAddressInput | null;
+    reason: string;
+  }
+): Promise<OrderAddressChangeRequestDTO> {
+  const db = requireDb();
+  await ensureTablesReady(db);
+  const ctx = await loadDbAuthContext(actorUserId);
+  assertAccountAllowsOrderHistoryAndSupport(ctx);
+
+  const reason = (input.reason || '').trim();
+  if (reason.length < 5) {
+    throw new AuthorizationError('Please explain why you need to update the delivery address.', 400, 'REASON_REQUIRED');
+  }
+
+  return db.transaction(async (tx) => {
+    const [order] = await tx
+      .select()
+      .from(marketplaceOrders)
+      .where(eq(marketplaceOrders.id, input.orderId))
+      .limit(1);
+    if (!order || order.buyerScoutId !== actorUserId) {
+      throw new AuthorizationError('Order not found for your account.', 404, 'ORDER_NOT_FOUND');
+    }
+    if (order.deliveryMethod === 'PICKUP') {
+      throw new AuthorizationError('Store pickup orders do not have a delivery address.', 409, 'PICKUP_ORDER');
+    }
+    if (order.fulfilmentStatus !== 'Paid' && order.fulfilmentStatus !== 'Processing') {
+      throw new AuthorizationError(
+        'Delivery address change requests can only be submitted before the Seller dispatches the order.',
+        409,
+        'ORDER_ALREADY_DISPATCHED'
+      );
+    }
+
+    const existingPending = await tx
+      .select()
+      .from(orderAddressChangeRequests)
+      .where(
+        and(
+          eq(orderAddressChangeRequests.orderId, order.id),
+          eq(orderAddressChangeRequests.status, 'PENDING')
+        )
+      )
+      .limit(1);
+    if (existingPending[0]) {
+      throw new AuthorizationError(
+        'An address change request is already pending Seller review for this order.',
+        409,
+        'REQUEST_ALREADY_PENDING'
+      );
+    }
+
+    const [listing] = await tx
+      .select()
+      .from(productListings)
+      .where(eq(productListings.id, order.productListingId))
+      .limit(1);
+    const coverage = listing
+      ? sanitizeDeliveryCoverage(listing.deliveryCoverage, listing.sellerCity)
+      : order.termsSnapshot?.deliveryCoverage ?? {
+          states: ['Nationwide'],
+          estimatedDeliveryDays: '2–5 business days',
+          pickupAvailable: false,
+          pickupArea: null,
+        };
+
+    const resolved = await resolveDeliverySnapshotForOrderTx(
+      tx,
+      actorUserId,
+      coverage,
+      'DELIVERY',
+      input.addressId,
+      input.inlineAddress
+    );
+    if (!resolved.deliveryAddressSnapshot) {
+      throw new AuthorizationError('A valid replacement delivery address is required.', 400, 'INVALID_ADDRESS');
+    }
+
+    const [created] = await tx
+      .insert(orderAddressChangeRequests)
+      .values({
+        orderId: order.id,
+        buyerUserId: actorUserId,
+        sellerUserId: order.sellerScoutId,
+        previousAddressSnapshot: order.deliveryAddressSnapshot ?? null,
+        requestedAddressSnapshot: resolved.deliveryAddressSnapshot,
+        reason,
+        status: 'PENDING',
+      })
+      .returning();
+
+    await tx.insert(notifications).values({
+      userId: order.sellerScoutId,
+      category: 'SELLER_ORDER',
+      title: `Delivery Address Change Requested (${order.id})`,
+      body: `${order.buyerDisplayName} requested an address update for ${order.productTitle}. Review in Seller Orders before dispatch.`,
+      actionUrl: '/seller/orders',
+      isRead: false,
+    });
+
+    return {
+      id: created.id,
+      orderId: created.orderId,
+      buyerUserId: created.buyerUserId,
+      sellerUserId: created.sellerUserId,
+      previousAddressSnapshot: created.previousAddressSnapshot ?? null,
+      requestedAddressSnapshot: created.requestedAddressSnapshot,
+      reason: created.reason,
+      status: created.status as OrderAddressChangeRequestDTO['status'],
+      reviewedBy: created.reviewedBy ?? null,
+      reviewerNote: created.reviewerNote ?? null,
+      reviewedAt: created.reviewedAt?.toISOString() ?? null,
+      createdAt: created.createdAt.toISOString(),
+    };
+  });
+}
+
+export async function respondToOrderAddressChangeForActor(
+  actorUserId: string,
+  input: {
+    requestId: string;
+    decision: 'APPROVED' | 'REJECTED';
+    reviewerNote?: string | null;
+  }
+): Promise<OrderAddressChangeRequestDTO> {
+  const db = requireDb();
+  await ensureTablesReady(db);
+  const ctx = await loadDbAuthContext(actorUserId);
+  assertActiveAccount(ctx);
+  if (!isUuid(input.requestId)) {
+    throw new AuthorizationError('Invalid address change request ID.', 400, 'INVALID_REQUEST');
+  }
+
+  return db.transaction(async (tx) => {
+    const [reqRow] = await tx
+      .select()
+      .from(orderAddressChangeRequests)
+      .where(eq(orderAddressChangeRequests.id, input.requestId))
+      .limit(1);
+    if (!reqRow) {
+      throw new AuthorizationError('Address change request not found.', 404, 'REQUEST_NOT_FOUND');
+    }
+
+    let isAllowedSeller = reqRow.sellerUserId === actorUserId;
+    if (!isAllowedSeller && ctx.seller && ctx.seller.permissions.canManageOrders) {
+      const [sp] = await tx
+        .select({ ownerUserId: sellerProfiles.ownerUserId })
+        .from(sellerProfiles)
+        .where(eq(sellerProfiles.id, ctx.seller.sellerProfileId))
+        .limit(1);
+      if (sp?.ownerUserId === reqRow.sellerUserId) isAllowedSeller = true;
+    }
+    if (!isAllowedSeller && !ctx.adminRole) {
+      throw new AuthorizationError('Only the fulfilling Seller can decide address change requests.', 403, 'FORBIDDEN');
+    }
+    if (reqRow.status !== 'PENDING') {
+      throw new AuthorizationError('This request has already been decided.', 409, 'ALREADY_DECIDED');
+    }
+
+    const now = new Date();
+    const note = input.reviewerNote?.trim() || null;
+    const [updated] = await tx
+      .update(orderAddressChangeRequests)
+      .set({
+        status: input.decision,
+        reviewedBy: actorUserId,
+        reviewerNote: note,
+        reviewedAt: now,
+      })
+      .where(eq(orderAddressChangeRequests.id, reqRow.id))
+      .returning();
+
+    await tx.insert(notifications).values({
+      userId: reqRow.buyerUserId,
+      category: 'ORDER',
+      title:
+        input.decision === 'APPROVED'
+          ? `Address Change Approved (${reqRow.orderId})`
+          : `Address Change Declined (${reqRow.orderId})`,
+      body:
+        input.decision === 'APPROVED'
+          ? `Seller approved your updated delivery address for order ${reqRow.orderId}.`
+          : `Seller declined your address change request for order ${reqRow.orderId}${note ? `: ${note}` : '.'}`,
+      actionUrl: `/orders/${reqRow.orderId}`,
+      isRead: false,
+    });
+
+    return {
+      id: updated.id,
+      orderId: updated.orderId,
+      buyerUserId: updated.buyerUserId,
+      sellerUserId: updated.sellerUserId,
+      previousAddressSnapshot: updated.previousAddressSnapshot ?? null,
+      requestedAddressSnapshot: updated.requestedAddressSnapshot,
+      reason: updated.reason,
+      status: updated.status as OrderAddressChangeRequestDTO['status'],
+      reviewedBy: updated.reviewedBy ?? null,
+      reviewerNote: updated.reviewerNote ?? null,
+      reviewedAt: updated.reviewedAt?.toISOString() ?? null,
+      createdAt: updated.createdAt.toISOString(),
+    };
+  });
+}
+
+// NS-PRD10-021: Support Cases with Messages & Attachments
+export async function getSupportCasesWithMessagesForActor(
+  actorUserId: string
+): Promise<SupportCase[]> {
+  const db = requireDb();
+  await ensureTablesReady(db);
+  const ctx = await loadDbAuthContext(actorUserId);
+  assertAccountAllowsOrderHistoryAndSupport(ctx);
+
+  const rows = await db
+    .select()
+    .from(supportCases)
+    .where(eq(supportCases.userId, actorUserId))
+    .orderBy(desc(supportCases.createdAt));
+
+  if (rows.length === 0) return [];
+  const caseIds = rows.map((r) => r.id);
+  const msgRows = await db
+    .select()
+    .from(supportCaseMessages)
+    .where(inArray(supportCaseMessages.caseId, caseIds))
+    .orderBy(asc(supportCaseMessages.createdAt));
+
+  const msgsByCase = new Map<string, SupportCaseMessageDTO[]>();
+  for (const m of msgRows) {
+    const arr = msgsByCase.get(m.caseId) ?? [];
+    arr.push({
+      id: m.id,
+      caseId: m.caseId,
+      authorUserId: m.authorUserId,
+      authorRole: (m.authorRole as SupportCaseMessageDTO['authorRole']) || 'USER',
+      message: m.message,
+      attachments: Array.isArray(m.attachments) ? m.attachments : [],
+      createdAt: m.createdAt.toISOString(),
+    });
+    msgsByCase.set(m.caseId, arr);
+  }
+
+  return rows.map((c) => ({
+    id: c.id,
+    userId: c.userId,
+    topic: c.topic as SupportCase['topic'],
+    subject: c.subject,
+    details: c.details,
+    orderId: c.orderId ?? null,
+    orderItemId: c.orderItemId ?? null,
+    productListingId: c.productListingId ?? null,
+    sellerScoutId: c.sellerScoutId ?? null,
+    attachments: Array.isArray(c.attachments) ? c.attachments : [],
+    messages: msgsByCase.get(c.id) ?? [],
+    status: c.status as SupportCase['status'],
+    updatedAt: c.updatedAt?.toISOString(),
+    createdAt: c.createdAt.toISOString(),
+  }));
+}
+
+export async function addSupportCaseReplyForActor(
+  actorUserId: string,
+  input: {
+    caseId: string;
+    message: string;
+    attachments?: SupportAttachmentDTO[];
+  }
+): Promise<SupportCaseMessageDTO> {
+  const db = requireDb();
+  await ensureTablesReady(db);
+  const ctx = await loadDbAuthContext(actorUserId);
+  assertAccountAllowsOrderHistoryAndSupport(ctx);
+
+  const msg = (input.message || '').trim();
+  if (msg.length < 2 || msg.length > 4000) {
+    throw new AuthorizationError('Reply must be 2–4000 characters.', 400, 'INVALID_MESSAGE');
+  }
+
+  const [existing] = await db
+    .select()
+    .from(supportCases)
+    .where(eq(supportCases.id, input.caseId))
+    .limit(1);
+  if (!existing) {
+    throw new AuthorizationError('Support case not found.', 404, 'SUPPORT_CASE_NOT_FOUND');
+  }
+  if (existing.userId !== actorUserId && !ctx.adminRole) {
+    throw new AuthorizationError('You do not have access to reply to this case.', 403, 'FORBIDDEN');
+  }
+
+  const cleanAttachments = Array.isArray(input.attachments)
+    ? input.attachments.slice(0, MAX_SUPPORT_ATTACHMENTS).map((a) => ({
+        path: String(a.path || '').trim(),
+        name: String(a.name || 'attachment').slice(0, 120),
+        mimeType: String(a.mimeType || 'application/octet-stream').slice(0, 80),
+        sizeBytes: Math.max(0, Number(a.sizeBytes || 0)),
+      }))
+    : [];
+
+  const authorRole: SupportCaseMessageDTO['authorRole'] = ctx.adminRole ? 'SUPPORT' : 'USER';
+  const [created] = await db.transaction(async (tx) => {
+    const [inserted] = await tx
+      .insert(supportCaseMessages)
+      .values({
+        caseId: existing.id,
+        authorUserId: actorUserId,
+        authorRole,
+        message: msg,
+        attachments: cleanAttachments,
+      })
+      .returning();
+
+    await tx
+      .update(supportCases)
+      .set({ updatedAt: new Date() })
+      .where(eq(supportCases.id, existing.id));
+
+    return [inserted];
+  });
+
+  return {
+    id: created.id,
+    caseId: created.caseId,
+    authorUserId: created.authorUserId,
+    authorRole,
+    message: created.message,
+    attachments: Array.isArray(created.attachments) ? created.attachments : [],
+    createdAt: created.createdAt.toISOString(),
+  };
+}
+
+// NS-PRD10-022: 7 Module 10 Buyer & Scout Notification Preferences (essential alerts locked ON)
+export async function getNotificationPreferencesForActor(
+  actorUserId: string
+): Promise<NotificationPreferenceDTO[]> {
+  const db = requireDb();
+  await ensureTablesReady(db);
+  const ctx = await loadDbAuthContext(actorUserId);
+  assertAccountAllowsOrderHistoryAndSupport(ctx);
+
+  const saved = await db
+    .select()
+    .from(notificationPreferences)
+    .where(eq(notificationPreferences.userId, actorUserId));
+  const byCode = new Map(saved.map((r) => [r.categoryCode, r]));
+
+  return BUYER_NOTIFICATION_GROUPS.map((g) => {
+    const row = byCode.get(g.code);
+    return {
+      categoryCode: g.code,
+      label: g.label,
+      description: g.description,
+      isEssential: g.isEssential,
+      inAppEnabled: g.isEssential ? true : (row?.inAppEnabled ?? g.defaultInApp),
+      emailEnabled: g.isEssential ? true : (row?.emailEnabled ?? g.defaultEmail),
+    };
+  });
+}
+
+export async function updateNotificationPreferencesForActor(
+  actorUserId: string,
+  updates: Array<{
+    categoryCode: string;
+    inAppEnabled: boolean;
+    emailEnabled: boolean;
+  }>
+): Promise<NotificationPreferenceDTO[]> {
+  const db = requireDb();
+  await ensureTablesReady(db);
+  const ctx = await loadDbAuthContext(actorUserId);
+  assertAccountOperational(ctx);
+
+  const groupByCode = new Map(BUYER_NOTIFICATION_GROUPS.map((g) => [g.code, g]));
+  const now = new Date();
+
+  for (const item of updates) {
+    const spec = groupByCode.get(item.categoryCode);
+    if (!spec) continue;
+    const inAppEnabled = spec.isEssential ? true : Boolean(item.inAppEnabled);
+    const emailEnabled = spec.isEssential ? true : Boolean(item.emailEnabled);
+
+    await db
+      .insert(notificationPreferences)
+      .values({
+        userId: actorUserId,
+        categoryCode: spec.code,
+        inAppEnabled,
+        emailEnabled,
+        isEssential: spec.isEssential,
+        updatedAt: now,
+      })
+      .onConflictDoUpdate({
+        target: [notificationPreferences.userId, notificationPreferences.categoryCode],
+        set: {
+          inAppEnabled,
+          emailEnabled,
+          isEssential: spec.isEssential,
+          updatedAt: now,
+        },
+      });
+  }
+
+  return getNotificationPreferencesForActor(actorUserId);
+}

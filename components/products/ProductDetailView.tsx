@@ -20,6 +20,7 @@ import {
   RotateCcw,
   ShareArrow,
   ShieldCheck,
+  ShoppingCart,
   Star,
   Store,
   Truck,
@@ -45,7 +46,7 @@ import ProductImage from '@/components/ProductImage';
 import { UserAvatar } from '@/components/shared/UserAvatar';
 import { ThemeToggle } from '@/components/layout/ThemeToggle';
 import { SiteFooter } from '@/components/layout/SiteFooter';
-import CheckoutDrawer from '@/components/CheckoutDrawer';
+import CheckoutDrawer, { type CheckoutConfirmPayload } from '@/components/CheckoutDrawer';
 
 function trackPdpEvent(
   eventType: 'PDP_VISIT' | 'BUY_CLICK' | 'SHARE_CLICK',
@@ -103,6 +104,8 @@ export default function ProductDetailView({
     seller: false,
   });
   const [checkoutOpen, setCheckoutOpen] = useState(false);
+  const [addingToCart, setAddingToCart] = useState(false);
+  const [cartAddedNotice, setCartAddedNotice] = useState(false);
   const dismissedIds = useSyncExternalStore(
     subscribeDiscoveryPrefs,
     getDismissedRecommendationIds,
@@ -207,11 +210,52 @@ export default function ProductDetailView({
     return data;
   };
 
-  const handleConfirmOrder = async (payload: {
-    productListingId: string;
-    quantity: number;
-    referralEventId: string | null;
-  }): Promise<MarketplaceOrder | null> => {
+  const handleAddToCartFromPdp = async () => {
+    if (!snapshot.authenticated) {
+      const nextUrl =
+        typeof window !== 'undefined'
+          ? `${window.location.pathname}${window.location.search}`
+          : `/products/${encodeURIComponent(liveProduct.id)}`;
+      router.push(`/auth/login?next=${encodeURIComponent(nextUrl)}`);
+      return;
+    }
+
+    setAddingToCart(true);
+    setCartAddedNotice(false);
+    try {
+      const res = await fetch('/api/cart', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Requested-With': 'NairaScout',
+        },
+        body: JSON.stringify({
+          productListingId: liveProduct.id,
+          quantity: effectiveQuantity,
+          selectedVariantLabel: activeVariant?.label ?? null,
+          referralEventId:
+            hasActiveReferral && activeReferralEvent ? activeReferralEvent.id : null,
+          mode: 'add',
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        showFeedback('err', data.error || 'Could not add item to cart.');
+      } else {
+        if (data.snapshot) setSnapshot(data.snapshot);
+        setCartAddedNotice(true);
+        showFeedback('ok', `Added ${effectiveQuantity} × ${liveProduct.title} to your cart.`);
+      }
+    } catch {
+      showFeedback('err', 'Network error while saving to your cart.');
+    } finally {
+      setAddingToCart(false);
+    }
+  };
+
+  const handleConfirmOrder = async (
+    payload: CheckoutConfirmPayload
+  ): Promise<MarketplaceOrder | null> => {
     const data = await callApi({ action: 'checkout', ...payload });
     if (!data?.order) return null;
     showFeedback(
@@ -1015,6 +1059,35 @@ export default function ProductDetailView({
                 </div>
               </div>
 
+              {/* NS-PRD10-006: Lower PDP Add to Cart Control (keeps upper BUY/SHARE hero layout untouched) */}
+              <div className="flex flex-wrap items-center justify-between gap-3 py-1">
+                <button
+                  type="button"
+                  disabled={purchaseDisabled || addingToCart}
+                  onClick={handleAddToCartFromPdp}
+                  className="inline-flex items-center justify-center gap-2 h-10 px-4 rounded-xl border border-border bg-card hover:bg-muted text-foreground disabled:opacity-45 disabled:cursor-not-allowed font-sans text-xs font-bold uppercase tracking-wider transition-colors cursor-pointer"
+                >
+                  <ShoppingCart className="w-4 h-4 shrink-0" aria-hidden="true" />
+                  <span>
+                    {addingToCart
+                      ? 'Saving to Cart...'
+                      : snapshot.authenticated
+                        ? 'Add to Cart'
+                        : 'Sign In to Add to Cart'}
+                  </span>
+                </button>
+                {(cartAddedNotice || (snapshot.cartCount ?? 0) > 0) && (
+                  <Link
+                    href="/cart"
+                    className="text-xs font-bold text-[#2E5339] dark:text-[#6E9470] hover:underline"
+                  >
+                    {cartAddedNotice
+                      ? 'Added! View Shopping Cart →'
+                      : `View Shopping Cart (${snapshot.cartCount}) →`}
+                  </Link>
+                )}
+              </div>
+
               {/* NS-PDP-007: Expandable Accordion Rows (+ / - toggle) */}
               <div className="divide-y divide-border border-b border-border">
                 {/* 1. Product Specifications */}
@@ -1372,11 +1445,15 @@ export default function ProductDetailView({
               }
             : null
         }
+        buyerAddresses={snapshot.buyerAddresses}
+        states={snapshot.states}
+        lgas={snapshot.lgas}
         onClose={() => setCheckoutOpen(false)}
         onOtpAuthenticated={(nextSnapshot) => {
           setSnapshot(nextSnapshot);
           showFeedback('ok', 'Email verified. Complete your order below.');
         }}
+        onCartUpdated={(nextSnapshot) => setSnapshot(nextSnapshot)}
         onConfirmOrder={handleConfirmOrder}
       />
     </div>

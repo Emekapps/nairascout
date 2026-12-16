@@ -13,29 +13,30 @@ interface ProductPageProps {
   searchParams: Promise<{ ref?: string; refEvent?: string; refScout?: string }>;
 }
 
-// NS-UI-023: Dedicated Product Detail Page (/products/[id]) with referral link & cookie attribution
+// NS-UI-023 & NS-PRD10-005: Dedicated Product Detail Page (/products/[id]) with explicit referral context (no silent cookie fallback)
 export default async function ProductDetailPage({ params, searchParams }: ProductPageProps) {
   const { id } = await params;
   const query = await searchParams;
   const cookieStore = await cookies();
-  const refEvent =
-    query.ref || query.refEvent || cookieStore.get('ns_ref_event')?.value || null;
-  const refScout = query.refScout || cookieStore.get('ns_ref_scout')?.value || null;
+  const explicitRefEvent = query.ref || query.refEvent || null;
+  const onboardingRefEvent = explicitRefEvent || cookieStore.get('ns_ref_event')?.value || null;
+  const onboardingRefScout = query.refScout || cookieStore.get('ns_ref_scout')?.value || null;
 
   const identity = await extractSessionIdentityFromRequest();
 
   if (identity && isPostgresConfigured()) {
     try {
       await ensureUserProvisionedInDb(identity, {
-        referralEventId: refEvent,
-        referralScoutUsername: refScout,
+        referralEventId: onboardingRefEvent,
+        referralScoutUsername: onboardingRefScout,
       });
     } catch (err) {
       console.error('[ProductDetailPage] PostgreSQL provisioning failed:', formatPostgresError(err), err);
     }
   }
 
-  const snapshot = await getNairaScoutSnapshot(identity?.userId ?? null, refEvent);
+  const snapshot = await getNairaScoutSnapshot(identity?.userId ?? null, explicitRefEvent);
+  const refEvent = explicitRefEvent;
   const decodedId = decodeURIComponent(id);
   const product =
     snapshot.products.find((p) => p.id === decodedId || p.productId === decodedId) ??

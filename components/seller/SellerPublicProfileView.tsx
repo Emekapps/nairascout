@@ -29,7 +29,7 @@ import { createSupabaseBrowserClient } from '@/lib/supabase/client';
 import { AppShell } from '@/components/layout/AppShell';
 import { UserAvatar } from '@/components/shared/UserAvatar';
 import { ProductCard } from '@/components/marketplace/ProductCard';
-import CheckoutDrawer from '@/components/CheckoutDrawer';
+import CheckoutDrawer, { type CheckoutConfirmPayload } from '@/components/CheckoutDrawer';
 import ReferProductModal from '@/components/ReferProductModal';
 import CreateListingWizard from '@/components/seller/CreateListingWizard';
 import { LocationPickerSheet } from '@/components/location/LocationPickerSheet';
@@ -118,11 +118,9 @@ export default function SellerPublicProfileView({
     router.refresh();
   };
 
-  const handleConfirmOrder = async (payload: {
-    productListingId: string;
-    quantity: number;
-    referralEventId: string | null;
-  }): Promise<MarketplaceOrder | null> => {
+  const handleConfirmOrder = async (
+    payload: CheckoutConfirmPayload
+  ): Promise<MarketplaceOrder | null> => {
     const data = await callJsonApi('/api/nairascout', { action: 'checkout', ...payload });
     if (!data?.order) return null;
     queryClient.invalidateQueries({ queryKey: ['scout-category-sales'] });
@@ -207,6 +205,7 @@ export default function SellerPublicProfileView({
     <>
       <AppShell
         inboxCount={activeInboxCount}
+        cartCount={snapshot.cartCount ?? 0}
         totalEarningsKobo={
           (snapshot.wallet.availableKobo ?? 0) +
           (snapshot.wallet.pendingKobo ?? 0) +
@@ -409,11 +408,15 @@ export default function SellerPublicProfileView({
       <CheckoutDrawer
         authenticated={snapshot.authenticated}
         session={checkoutSession}
+        buyerAddresses={snapshot.buyerAddresses}
+        states={snapshot.states}
+        lgas={snapshot.lgas}
         onClose={() => setCheckoutSession(null)}
         onOtpAuthenticated={(nextSnapshot) => {
           setSnapshot(nextSnapshot);
           showFeedback('ok', 'Email verified. Complete your order below.');
         }}
+        onCartUpdated={setSnapshot}
         onConfirmOrder={handleConfirmOrder}
       />
 

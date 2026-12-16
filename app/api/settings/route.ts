@@ -14,6 +14,7 @@ import {
   SellerClassification,
   submitGovernanceAppealForActor,
   submitVerificationEvidence,
+  updateNotificationPreferencesForActor,
   updateProfileAndPrivacy,
   VerificationCategory,
   VerificationDocumentType,
@@ -84,6 +85,16 @@ export async function PATCH(req: NextRequest) {
           : [],
         bankSummary: body.bankSummary ? String(body.bankSummary) : undefined,
       });
+    } else if (section === 'notifications') {
+      const rawPrefs = Array.isArray(body.preferences) ? body.preferences : [];
+      await updateNotificationPreferencesForActor(
+        identity.userId,
+        rawPrefs.map((p: Record<string, unknown>) => ({
+          categoryCode: String(p?.categoryCode || ''),
+          inAppEnabled: Boolean(p?.inAppEnabled),
+          emailEnabled: Boolean(p?.emailEnabled),
+        }))
+      );
     } else {
       return NextResponse.json({ error: 'Unknown settings section.' }, { status: 400 });
     }

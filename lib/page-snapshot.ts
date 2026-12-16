@@ -13,8 +13,8 @@ export async function loadServerPageSnapshot(options?: {
   referralScoutUsername?: string | null;
 }): Promise<NairaScoutSnapshot> {
   const cookieStore = await cookies();
-  const refEvent =
-    options?.referralEventQuery || cookieStore.get('ns_ref_event')?.value || null;
+  const explicitRefEvent = options?.referralEventQuery || null;
+  const onboardingRefEvent = explicitRefEvent || cookieStore.get('ns_ref_event')?.value || null;
   const refScout =
     options?.referralScoutUsername || cookieStore.get('ns_ref_scout')?.value || null;
   const identity = await extractSessionIdentityFromRequest();
@@ -22,7 +22,7 @@ export async function loadServerPageSnapshot(options?: {
   if (identity && isPostgresConfigured()) {
     try {
       await ensureUserProvisionedInDb(identity, {
-        referralEventId: refEvent,
+        referralEventId: onboardingRefEvent,
         referralScoutUsername: refScout,
       });
     } catch (err) {
@@ -30,5 +30,5 @@ export async function loadServerPageSnapshot(options?: {
     }
   }
 
-  return getNairaScoutSnapshot(identity?.userId ?? null, refEvent);
+  return getNairaScoutSnapshot(identity?.userId ?? null, explicitRefEvent);
 }

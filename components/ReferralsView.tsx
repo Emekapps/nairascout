@@ -3,7 +3,7 @@
 // NS-UI-310 & NS-UI-318: Dedicated Inbox & Sent Referrals Views
 import { useMemo, useState } from 'react';
 import Link from 'next/link';
-import { Inbox, Search, Send, ShoppingBag, X } from '@/components/icons';
+import { AlertTriangle, Inbox, Search, Send, ShoppingBag, X } from '@/components/icons';
 import type {
   NairaScoutSnapshot,
   ProductListing,
@@ -210,6 +210,29 @@ export default function ReferralsView({
                 if (!product) return null;
                 const isConverted = refEvent.status === 'converted';
                 const isExpired = refEvent.status === 'expired';
+                const isStorePaused = Boolean(product.isStorePaused);
+                const isUnavailable =
+                  product.stock <= 0 ||
+                  product.availabilityStatus === 'OUT_OF_STOCK' ||
+                  product.availabilityStatus === 'TEMPORARILY_UNAVAILABLE' ||
+                  product.availabilityStatus === 'DISCONTINUED' ||
+                  product.status !== 'PUBLISHED';
+                const buyDisabled = isExpired || isConverted || isStorePaused || isUnavailable;
+                const disclosureText = isExpired
+                  ? 'Referral window expired. Visit listing to purchase via Direct Marketplace.'
+                  : isStorePaused
+                    ? product.storePauseReason
+                      ? `Store temporarily paused: ${product.storePauseReason}`
+                      : 'Seller store is temporarily paused — check back later.'
+                    : product.stock <= 0
+                      ? 'Currently out of stock.'
+                      : product.availabilityStatus === 'TEMPORARILY_UNAVAILABLE'
+                        ? 'Seller marked this item temporarily unavailable.'
+                        : product.availabilityStatus === 'DISCONTINUED'
+                          ? 'Seller discontinued this listing.'
+                          : product.stock <= 5
+                            ? `Low stock: only ${product.stock} left.`
+                            : null;
                 const productRefHref = `/products/${encodeURIComponent(product.id)}?ref=${encodeURIComponent(refEvent.id)}`;
 
                 return (
@@ -257,6 +280,13 @@ export default function ReferralsView({
                         <p className="mt-3 text-sm text-foreground/90 bg-muted/60 p-3 rounded-xl border border-border">
                           &ldquo;{refEvent.note}&rdquo;
                         </p>
+
+                        {disclosureText && (
+                          <div className="mt-2.5 flex items-start gap-2 rounded-xl border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-[11px] text-amber-900 dark:text-amber-200">
+                            <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-0.5" aria-hidden="true" />
+                            <span>{disclosureText}</span>
+                          </div>
+                        )}
                       </div>
 
                       <div className="pt-3 border-t border-border space-y-3">
@@ -272,7 +302,7 @@ export default function ReferralsView({
                         <div className="flex items-center gap-2.5">
                           <button
                             type="button"
-                            disabled={isExpired || product.stock <= 0}
+                            disabled={buyDisabled}
                             onClick={() => {
                               void fetch('/api/nairascout', {
                                 method: 'POST',
@@ -290,7 +320,11 @@ export default function ReferralsView({
                             className="flex-1 inline-flex items-center justify-center gap-1.5 px-3.5 py-2.5 text-xs font-bold uppercase tracking-wider bg-[#000000] text-[#FFFFFF] rounded-lg hover:bg-[#1A1A1A] dark:bg-[#FFFFFF] dark:text-[#000000] dark:hover:bg-[#E5E5E5] disabled:opacity-45 transition-colors whitespace-nowrap cursor-pointer"
                           >
                             <ShoppingBag className="w-3.5 h-3.5" aria-hidden="true" />
-                            Buy via Card
+                            {isStorePaused
+                              ? 'Store Paused'
+                              : isUnavailable
+                                ? 'Unavailable'
+                                : 'Buy via Card'}
                           </button>
                           <button
                             type="button"

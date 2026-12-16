@@ -36,7 +36,7 @@ import SellerHubView, {
   type SellerListingUpdatePatch,
 } from './SellerHubView';
 import PrivacySettingsView from './settings/PrivacySettingsView';
-import CheckoutDrawer from './CheckoutDrawer';
+import CheckoutDrawer, { type CheckoutConfirmPayload } from './CheckoutDrawer';
 import ReferProductModal from './ReferProductModal';
 import { ScoutSelectionPanel } from './referrals/ScoutSelectionPanel';
 import { LocationPickerSheet } from './location/LocationPickerSheet';
@@ -168,11 +168,9 @@ export default function DedicatedAppView({
     }
   };
 
-  const handleConfirmOrder = async (payload: {
-    productListingId: string;
-    quantity: number;
-    referralEventId: string | null;
-  }): Promise<MarketplaceOrder | null> => {
+  const handleConfirmOrder = async (
+    payload: CheckoutConfirmPayload
+  ): Promise<MarketplaceOrder | null> => {
     const data = await callApi({ action: 'checkout', ...payload });
     if (!data?.order) return null;
     invalidateScoutQueries();
@@ -527,6 +525,7 @@ export default function DedicatedAppView({
     <>
       <AppShell
         inboxCount={activeInboxCount}
+        cartCount={snapshot.cartCount ?? 0}
         totalEarningsKobo={
           (snapshot.wallet.availableKobo ?? 0) +
           (snapshot.wallet.pendingKobo ?? 0) +
@@ -683,11 +682,15 @@ export default function DedicatedAppView({
       <CheckoutDrawer
         authenticated={snapshot.authenticated}
         session={checkoutSession}
+        buyerAddresses={snapshot.buyerAddresses}
+        states={snapshot.states}
+        lgas={snapshot.lgas}
         onClose={() => setCheckoutSession(null)}
         onOtpAuthenticated={(nextSnapshot) => {
           setSnapshot(nextSnapshot);
           showFeedback('ok', 'Email verified. Complete your order below.');
         }}
+        onCartUpdated={setSnapshot}
         onConfirmOrder={handleConfirmOrder}
       />
 

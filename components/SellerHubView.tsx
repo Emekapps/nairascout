@@ -249,6 +249,11 @@ export default function SellerHubView({
   const [orderStatusFilter, setOrderStatusFilter] = useState<
     'ALL' | 'OPEN' | OrderFulfilmentStatus
   >('ALL');
+  const [addressResponseBusyId, setAddressResponseBusyId] = useState<string | null>(null);
+  const [orderFeedback, setOrderFeedback] = useState<{
+    type: 'ok' | 'err';
+    text: string;
+  } | null>(null);
 
   const activeCategoryNames =
     snapshot.categories && snapshot.categories.length > 0
@@ -520,6 +525,54 @@ export default function SellerHubView({
       setLogoFeedback({ type: 'err', message: 'Network error removing business photo.' });
     } finally {
       setLogoBusy(false);
+    }
+  };
+
+  const handleRespondAddressChange = async (
+    orderId: string,
+    requestId: string,
+    decision: 'APPROVED' | 'REJECTED'
+  ) => {
+    setAddressResponseBusyId(requestId);
+    setOrderFeedback(null);
+    try {
+      const res = await fetch(`/api/orders/${encodeURIComponent(orderId)}`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Requested-With': 'NairaScout',
+        },
+        body: JSON.stringify({
+          action: 'respond_address_change',
+          requestId,
+          decision,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setOrderFeedback({
+          type: 'err',
+          text: data.error || 'Could not respond to address change request.',
+        });
+        return;
+      }
+      if (data.snapshot && onSnapshotUpdated) {
+        onSnapshotUpdated(data.snapshot);
+      }
+      setOrderFeedback({
+        type: 'ok',
+        text:
+          decision === 'APPROVED'
+            ? `Delivery address change approved for order ${orderId}.`
+            : `Delivery address change rejected for order ${orderId}.`,
+      });
+    } catch {
+      setOrderFeedback({
+        type: 'err',
+        text: 'Network error while updating address change request.',
+      });
+    } finally {
+      setAddressResponseBusyId(null);
     }
   };
 
@@ -2280,7 +2333,11 @@ export default function SellerHubView({
 
   const filteredOrders = snapshot.orders.filter((order) => {
     if (orderStatusFilter === 'OPEN') {
-      if (order.fulfilmentStatus === 'Delivered' || order.fulfilmentStatus === 'Refunded') {
+      if (
+        order.fulfilmentStatus === 'Delivered' ||
+        order.fulfilmentStatus === 'Completed' ||
+        order.fulfilmentStatus === 'Refunded'
+      ) {
         return false;
       }
     } else if (orderStatusFilter !== 'ALL' && order.fulfilmentStatus !== orderStatusFilter) {
@@ -2320,9 +2377,23 @@ export default function SellerHubView({
             Order Fulfilment
           </h2>
           <p className="text-xs text-muted-foreground">
-            Confirming that an order has been delivered makes the commissions earned by Scouts
-            available for withdrawal. Seller fulfilment SLA is 10 calendar days from payment.
+            Marking an order as Delivered starts the Buyer&apos;s 72-hour confirmation window;
+            pending commissions release when the Buyer confirms receipt or after the 72-hour window.
+            Seller fulfilment SLA is 10 calendar days from payment.
           </p>
+        </div>
+      )}
+
+      {orderFeedback && (
+        <div
+          role="status"
+          className={`px-3.5 py-2.5 rounded-xl text-xs font-medium border ${
+            orderFeedback.type === 'ok'
+              ? 'bg-[#F2F6F2] dark:bg-[#1F2E24] border-[#5C7C5D]/40 text-foreground'
+              : 'bg-destructive/10 border-destructive/30 text-destructive'
+          }`}
+        >
+          {orderFeedback.text}
         </div>
       )}
 
@@ -2351,6 +2422,7 @@ export default function SellerHubView({
                 'Processing',
                 'Dispatched',
                 'Delivered',
+                'Completed',
                 'Disputed',
                 'Refunded',
               ] as const
@@ -2386,7 +2458,9 @@ export default function SellerHubView({
         ) : (
           filteredOrders.map((order) => {
             const isOpenOrder =
-              order.fulfilmentStatus !== 'Delivered' && order.fulfilmentStatus !== 'Refunded';
+              order.fulfilmentStatus !== 'Delivered' &&
+              order.fulfilmentStatus !== 'Completed' &&
+              order.fulfilmentStatus !== 'Refunded';
             const hasClientClock = nowMs > 0;
             const remainingMs = hasClientClock
               ? new Date(order.fulfilmentDeadline).getTime() - nowMs
@@ -2439,11 +2513,106 @@ export default function SellerHubView({
                             : `On Track (${remainingDays}d left)`}
                       </span>
                     )}
+                    {order.fulfilmentStatus === 'Delivered' && !order.buyerConfirmedAt && (
+                      <span className="text-[11px] font-medium px-2.5 py-1 rounded-lg border border-amber-500/30 bg-amber-500/10 text-amber-800 dark:text-amber-300">
+                        Awaiting Buyer Receipt Confirmation (72h auto-complete)
+                      </span>
+                    )}
                     <span className="font-sans text-xs font-semibold px-2.5 py-1 rounded-lg bg-muted text-foreground">
                       {order.fulfilmentStatus}
                     </span>
                   </div>
                 </div>
+
+                {/* Delivery / Pickup Destination */}
+                <div className="p-3 rounded-xl bg-[#F7F5F0] dark:bg-[#222925] border border-border text-xs space-y-1">
+                  {order.deliveryMethod === 'PICKUP' ? (
+                    <p className="text-foreground font-medium">
+                      Store Pickup: {order.pickupArea || 'Seller Storefront'}
+                    </p>
+                  ) : order.deliveryAddressSnapshot ? (
+                    <>
+                      <p className="font-semibold text-foreground">
+                        Deliver to: {order.deliveryAddressSnapshot.recipientName} ·{' '}
+                        {order.deliveryAddressSnapshot.phone}
+                      </p>
+                      <p className="text-muted-foreground">
+                        {order.deliveryAddressSnapshot.addressLine1}
+                        {order.deliveryAddressSnapshot.addressLine2
+                          ? `, ${order.deliveryAddressSnapshot.addressLine2}`
+                          : ''}{' '}
+                        — {order.deliveryAddressSnapshot.city}, {order.deliveryAddressSnapshot.lga}{' '}
+                        LGA, {order.deliveryAddressSnapshot.state}
+                      </p>
+                    </>
+                  ) : (
+                    <p className="text-muted-foreground">
+                      Delivery Method: Standard Delivery
+                    </p>
+                  )}
+                </div>
+
+                {/* Pending Buyer Address Change Request */}
+                {order.pendingAddressChangeRequest && (
+                  <div className="p-3.5 rounded-xl border border-amber-500/40 bg-amber-500/10 text-xs space-y-2">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="font-bold text-amber-900 dark:text-amber-200">
+                        Pending Buyer Address Change Request
+                      </span>
+                      <span className="text-[11px] text-muted-foreground">
+                        Requested {order.pendingAddressChangeRequest.createdAt.slice(0, 10)}
+                      </span>
+                    </div>
+                    <p className="text-foreground">
+                      New Address:{' '}
+                      <span className="font-semibold">
+                        {order.pendingAddressChangeRequest.requestedAddressSnapshot.recipientName} (
+                        {order.pendingAddressChangeRequest.requestedAddressSnapshot.phone}) —{' '}
+                        {order.pendingAddressChangeRequest.requestedAddressSnapshot.addressLine1},{' '}
+                        {order.pendingAddressChangeRequest.requestedAddressSnapshot.city},{' '}
+                        {order.pendingAddressChangeRequest.requestedAddressSnapshot.lga} LGA,{' '}
+                        {order.pendingAddressChangeRequest.requestedAddressSnapshot.state}
+                      </span>
+                    </p>
+                    <p className="text-muted-foreground">
+                      Reason: {order.pendingAddressChangeRequest.reason}
+                    </p>
+                    <div className="flex flex-wrap items-center gap-2 pt-1">
+                      <button
+                        type="button"
+                        disabled={
+                          addressResponseBusyId === order.pendingAddressChangeRequest.id
+                        }
+                        onClick={() =>
+                          handleRespondAddressChange(
+                            order.id,
+                            order.pendingAddressChangeRequest!.id,
+                            'APPROVED'
+                          )
+                        }
+                        className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-[#2E5339] text-white dark:bg-[#3A6B49] cursor-pointer disabled:opacity-60"
+                      >
+                        Approve Address
+                      </button>
+                      <button
+                        type="button"
+                        disabled={
+                          addressResponseBusyId === order.pendingAddressChangeRequest.id
+                        }
+                        onClick={() =>
+                          handleRespondAddressChange(
+                            order.id,
+                            order.pendingAddressChangeRequest!.id,
+                            'REJECTED'
+                          )
+                        }
+                        className="px-3 py-1.5 rounded-lg text-xs font-semibold border border-destructive/40 text-destructive hover:bg-destructive/10 cursor-pointer disabled:opacity-60"
+                      >
+                        Reject
+                      </button>
+                    </div>
+                  </div>
+                )}
 
                 {isOpenOrder && (
                   <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-border">
@@ -2471,7 +2640,7 @@ export default function SellerHubView({
                       onClick={() => onAdvanceOrder(order.id, 'Delivered')}
                       className="px-3 py-1.5 text-xs font-semibold bg-primary border border-primary-border hover:bg-primary/90 rounded-lg text-primary-foreground cursor-pointer"
                     >
-                      Confirm Delivery (Release Commission)
+                      Mark Delivered (Starts 72h Confirmation)
                     </button>
                     {order.fulfilmentStatus !== 'Disputed' && (
                       <button
@@ -2532,8 +2701,9 @@ export default function SellerHubView({
             Order Fulfilment
           </h1>
           <p className="text-xs text-muted-foreground leading-relaxed">
-            Confirming that an order has been delivered makes the commissions earned by Scouts
-            available for withdrawal. Seller fulfilment SLA is 10 calendar days from payment.
+            Marking an order as Delivered starts the Buyer&apos;s 72-hour confirmation window;
+            pending commissions release when the Buyer confirms receipt or after the 72-hour window.
+            Seller fulfilment SLA is 10 calendar days from payment.
           </p>
         </div>
       )}

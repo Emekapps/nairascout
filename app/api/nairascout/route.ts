@@ -24,10 +24,12 @@ import {
   SellerPlanId,
   submitGovernanceAppealForActor,
   submitSupportCaseForActor,
+  SupportAttachmentDTO,
   SupportCase,
   toggleSellerStorePause,
   upgradeSellerPlanForActor,
 } from '@/lib/nairascout-store';
+import type { DeliveryAddressInput, DeliveryMethod } from '@/lib/buyer-commerce';
 import {
   AncestorNode,
   calculateThirteenGenerationCommissions,
@@ -36,13 +38,14 @@ import {
 // NS-ACC-001 & NS-PRI-001: Session snapshot hydration & sanitized Scout directory feed
 export async function GET(req: NextRequest) {
   const identity = await extractSessionIdentityFromRequest(req);
-  const refEvent = req.nextUrl.searchParams.get('refEvent') || req.cookies.get('ns_ref_event')?.value || null;
+  const explicitRefEvent = req.nextUrl.searchParams.get('refEvent') || null;
+  const onboardingRefEvent = explicitRefEvent || req.cookies.get('ns_ref_event')?.value || null;
   const refScout = req.cookies.get('ns_ref_scout')?.value || null;
 
   if (identity && isPostgresConfigured()) {
     try {
       await ensureUserProvisionedInDb(identity, {
-        referralEventId: refEvent,
+        referralEventId: onboardingRefEvent,
         referralScoutUsername: refScout,
       });
     } catch (err) {
@@ -50,7 +53,7 @@ export async function GET(req: NextRequest) {
     }
   }
 
-  return NextResponse.json(await getNairaScoutSnapshot(identity?.userId ?? null, refEvent));
+  return NextResponse.json(await getNairaScoutSnapshot(identity?.userId ?? null, explicitRefEvent));
 }
 
 export async function POST(req: NextRequest) {
@@ -112,12 +115,27 @@ export async function POST(req: NextRequest) {
 
     const actorUserId = identity.userId;
 
-    // NS-ORD-001 & NS-COM-001: Authenticated checkout & integer kobo 13-generation commission ledger attribution
+    // NS-ORD-001, NS-COM-001 & NS-PRD10-003..010: Authenticated checkout with delivery/pickup snapshot, explicit fallback & 13-gen ledger
     if (action === 'checkout') {
+      const deliveryMethod: DeliveryMethod | undefined =
+        body.deliveryMethod === 'PICKUP'
+          ? 'PICKUP'
+          : body.deliveryMethod === 'DELIVERY'
+            ? 'DELIVERY'
+            : undefined;
       const order = await createOrderFromCheckout(actorUserId, {
         productListingId: String(body.productListingId || ''),
         quantity: Number(body.quantity || 1),
         referralEventId: body.referralEventId ? String(body.referralEventId) : null,
+        allowDirectFallback: Boolean(body.allowDirectFallback),
+        deliveryMethod,
+        addressId: body.addressId ? String(body.addressId) : null,
+        inlineAddress:
+          body.inlineAddress && typeof body.inlineAddress === 'object'
+            ? (body.inlineAddress as DeliveryAddressInput)
+            : null,
+        checkoutSessionId: body.checkoutSessionId ? String(body.checkoutSessionId) : null,
+        orderGroupId: body.orderGroupId ? String(body.orderGroupId) : null,
       });
       return NextResponse.json({ order, snapshot: await getNairaScoutSnapshot(actorUserId) });
     }
@@ -245,6 +263,12 @@ export async function POST(req: NextRequest) {
         topic: (body.topic || 'commission') as SupportCase['topic'],
         subject: String(body.subject || ''),
         details: String(body.details || ''),
+        orderId: body.orderId ? String(body.orderId) : null,
+        orderItemId: body.orderItemId ? String(body.orderItemId) : null,
+        productListingId: body.productListingId ? String(body.productListingId) : null,
+        attachments: Array.isArray(body.attachments)
+          ? (body.attachments as SupportAttachmentDTO[])
+          : [],
       });
       return NextResponse.json({ supportCase, snapshot: await getNairaScoutSnapshot(actorUserId) });
     }

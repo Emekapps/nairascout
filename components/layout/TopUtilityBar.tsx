@@ -14,6 +14,7 @@ import {
   Menu,
   Package,
   Search,
+  ShoppingCart,
   SlidersHorizontal,
   Store,
   Tag,
@@ -54,6 +55,7 @@ interface TopUtilityBarProps {
   onSelectSearchPerson?: (person: GlobalSearchPersonHit) => void;
   onSelectHome: () => void;
   notifications: PlatformNotification[];
+  cartCount?: number;
   authenticated: boolean;
   headerMode?: 'default' | 'seller-subpage';
   onOpenSellerMenu?: () => void;
@@ -80,6 +82,7 @@ export function TopUtilityBar({
   onSelectSearchPerson,
   onSelectHome,
   notifications,
+  cartCount = 0,
   authenticated,
   headerMode = 'default',
   onOpenSellerMenu,
@@ -720,6 +723,24 @@ export function TopUtilityBar({
                 <Search className="w-[40px] h-[40px] p-2" aria-hidden="true" />
               )}
             </button>
+          )}
+
+          {!isSellerSubPage && (
+            <Link
+              href="/cart"
+              aria-label={cartCount > 0 ? `Shopping Cart (${cartCount} items)` : 'Shopping Cart'}
+              className="relative inline-flex items-center justify-center h-[40px] w-[44px] md:w-10 md:h-10 rounded-xl md:rounded-lg md:border md:border-border md:bg-card text-foreground hover:bg-muted/70 transition-colors"
+            >
+              <ShoppingCart className="w-[40px] h-[40px] p-2 md:w-4 md:h-4 md:p-0" aria-hidden="true" />
+              {cartCount > 0 && (
+                <span
+                  aria-hidden="true"
+                  className="absolute top-0.5 right-0.5 md:-top-1 md:-right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-[#6B4214] dark:bg-[#8A5820] text-white font-numeric text-[10px] font-bold tabular-nums flex items-center justify-center shadow-xs"
+                >
+                  {cartCount > 99 ? '99+' : cartCount}
+                </span>
+              )}
+            </Link>
           )}
 
           <Link

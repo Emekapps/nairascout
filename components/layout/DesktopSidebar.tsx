@@ -18,6 +18,8 @@ import {
   Send,
   Settings,
   Shield,
+  ShoppingBag,
+  ShoppingCart,
   Store,
   Users,
   Wallet,
@@ -32,6 +34,7 @@ interface DesktopSidebarProps {
   onSelectTab?: (tab: NavTab) => void;
   onOpenGuide?: () => void;
   inboxCount: number;
+  cartCount?: number;
   unreadWalletCount?: number;
   authenticated: boolean;
   activeScout: ActiveScoutDTO | null;
@@ -41,6 +44,7 @@ export function DesktopSidebar({
   activeTab,
   onSelectTab,
   inboxCount,
+  cartCount = 0,
   unreadWalletCount = 0,
   authenticated,
   activeScout,
@@ -128,6 +132,29 @@ export function DesktopSidebar({
               </span>
             </Link>
           )}
+        </div>
+
+        <div className="space-y-1">
+          <p className="px-3 pb-1 text-[11px] font-sans font-semibold uppercase tracking-wider text-muted-foreground">
+            Purchases
+          </p>
+          <Link href="/cart" className={linkClass(isRouteActive('/cart'))}>
+            <span className="flex items-center gap-3 min-w-0">
+              <ShoppingCart className="w-4 h-4 shrink-0" aria-hidden="true" />
+              <span className="truncate">Shopping Cart</span>
+            </span>
+            {cartCount > 0 && (
+              <span className="font-numeric text-[11px] font-bold px-1.5 py-0.5 rounded-md bg-[#5C7C5D] dark:bg-[#6E9470] text-white tabular-nums">
+                {cartCount}
+              </span>
+            )}
+          </Link>
+          <Link href="/orders" className={linkClass(isRouteActive('/orders'))}>
+            <span className="flex items-center gap-3 min-w-0">
+              <ShoppingBag className="w-4 h-4 shrink-0" aria-hidden="true" />
+              <span className="truncate">My Orders</span>
+            </span>
+          </Link>
         </div>
 
         <div className="space-y-1">

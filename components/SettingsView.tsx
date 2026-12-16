@@ -27,11 +27,15 @@ import {
   type ProfileVisibility,
 } from '@/lib/auth/rbac';
 import { validatePasswordLocally } from '@/lib/auth/password-policy';
+import {
+  BUYER_NOTIFICATION_GROUPS,
+} from '@/lib/buyer-commerce';
 import type {
   InvitationPolicy,
   ListingCategoryDTO,
   NairaScoutSnapshot,
   NigerianStateDTO,
+  NotificationPreferenceDTO,
   VerificationCategory,
 } from '@/lib/nairascout-store';
 import {
@@ -52,6 +56,7 @@ import { ThemeToggle } from './layout/ThemeToggle';
 import { SiteFooter } from './layout/SiteFooter';
 import { PasswordStrengthInput } from './auth/PasswordStrengthInput';
 import { ReauthModal } from './auth/ReauthModal';
+import BuyerAddressBookSection from './orders/BuyerAddressBookSection';
 
 const SCOUT_BIO_MAX_LENGTH = 250;
 const RESERVED_IMPERSONATION_TERMS = [
@@ -76,11 +81,20 @@ interface SettingsViewProps {
   initialTab?: string;
 }
 
-type SettingsTab = 'profile' | 'privacy' | 'security' | 'verification' | 'lifecycle';
+type SettingsTab =
+  | 'profile'
+  | 'addresses'
+  | 'notifications'
+  | 'privacy'
+  | 'security'
+  | 'verification'
+  | 'lifecycle';
 
 function resolveInitialTab(raw?: string): SettingsTab {
   if (
     raw === 'profile' ||
+    raw === 'addresses' ||
+    raw === 'notifications' ||
     raw === 'privacy' ||
     raw === 'security' ||
     raw === 'verification' ||
@@ -178,6 +192,22 @@ export default function SettingsView({ initialSnapshot, initialTab }: SettingsVi
     scout?.invitePolicy || 'EVERYONE'
   );
   const [muteReferrals, setMuteReferrals] = useState<boolean>(scout?.muteReferrals || false);
+
+  // NS-PRD10-022: Buyer & Scout Notification Preferences (7 Module 10 groups)
+  const [notifPrefs, setNotifPrefs] = useState<NotificationPreferenceDTO[]>(() => {
+    const existing = initialSnapshot.buyerNotificationPreferences ?? [];
+    return BUYER_NOTIFICATION_GROUPS.map((group) => {
+      const match = existing.find((e) => e.categoryCode === group.code);
+      return {
+        categoryCode: group.code,
+        label: group.label,
+        description: group.description,
+        isEssential: group.isEssential,
+        inAppEnabled: group.isEssential ? true : (match?.inAppEnabled ?? group.defaultInApp),
+        emailEnabled: group.isEssential ? true : (match?.emailEnabled ?? group.defaultEmail),
+      };
+    });
+  });
 
   // Verification submission fields (NS-SEL-025..045)
   const [renderNowMs] = useState(() => Date.now());
@@ -643,7 +673,10 @@ export default function SettingsView({ initialSnapshot, initialTab }: SettingsVi
   };
 
   const openOrdersCount = snapshot.orders.filter(
-    (o) => o.fulfilmentStatus !== 'Delivered' && o.fulfilmentStatus !== 'Refunded'
+    (o) =>
+      o.fulfilmentStatus !== 'Delivered' &&
+      o.fulfilmentStatus !== 'Completed' &&
+      o.fulfilmentStatus !== 'Refunded'
   ).length;
 
   return (
@@ -709,6 +742,8 @@ export default function SettingsView({ initialSnapshot, initialTab }: SettingsVi
               {(
                 [
                   { id: 'profile', label: 'Profile' },
+                  { id: 'addresses', label: 'Delivery Addresses' },
+                  { id: 'notifications', label: 'Notifications' },
                   { id: 'privacy', label: 'Privacy Controls' },
                   { id: 'security', label: 'Security & 2FA' },
                   { id: 'verification', label: 'Verification' },
@@ -994,6 +1029,136 @@ export default function SettingsView({ initialSnapshot, initialTab }: SettingsVi
                 className="w-full sm:w-auto px-5 py-2.5 text-xs font-semibold text-primary-foreground bg-primary border border-primary-border rounded-xl hover:bg-primary/90 cursor-pointer disabled:opacity-50"
               >
                 {busy ? 'Saving...' : 'Save Profile Changes'}
+              </button>
+            </div>
+          </form>
+        )}
+
+        {tab === 'addresses' && (
+          <div className="max-w-3xl">
+            <BuyerAddressBookSection
+              initialAddresses={snapshot.buyerAddresses ?? []}
+              states={liveStates}
+              lgas={snapshot.lgas}
+              onAddressesChanged={(_nextAddresses, nextSnapshot) => {
+                if (nextSnapshot) setSnapshot(nextSnapshot);
+              }}
+            />
+          </div>
+        )}
+
+        {tab === 'notifications' && (
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              void patchSettings(
+                {
+                  section: 'notifications',
+                  preferences: notifPrefs.map((p) => ({
+                    categoryCode: p.categoryCode,
+                    inAppEnabled: p.isEssential ? true : p.inAppEnabled,
+                    emailEnabled: p.isEssential ? true : p.emailEnabled,
+                  })),
+                },
+                'Notification preferences updated.'
+              );
+            }}
+            className="bg-card border border-border rounded-2xl p-6 max-w-3xl space-y-5"
+          >
+            <div>
+              <h2 className="font-sans text-lg font-semibold text-foreground flex items-center gap-2">
+                <Bell className="w-4 h-4 text-[#2E5339] dark:text-[#6E9470]" aria-hidden="true" />
+                Buyer &amp; Order Notification Preferences
+              </h2>
+              <p className="text-xs text-muted-foreground mt-1">
+                Control how NairaScout notifies you about cart price/stock alerts, referral window
+                reminders, and network activity. Essential order, address, dispute, and payout
+                notices remain always on.
+              </p>
+            </div>
+
+            <div className="space-y-3">
+              {notifPrefs.map((pref) => (
+                <div
+                  key={pref.categoryCode}
+                  className="p-4 rounded-xl border border-border bg-[#F7F5F0] dark:bg-[#222925] flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs"
+                >
+                  <div className="space-y-1">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="font-bold text-foreground">{pref.label}</span>
+                      {pref.isEssential && (
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-[#F2F6F2] text-[#2E5339] border border-[#5C7C5D]/40 dark:bg-[#1F2E24] dark:text-[#6E9470]">
+                          <Lock className="w-3 h-3" aria-hidden="true" />
+                          Essential (Always On)
+                        </span>
+                      )}
+                    </div>
+                    <p className="text-muted-foreground leading-relaxed">{pref.description}</p>
+                  </div>
+
+                  <div className="flex items-center gap-4 shrink-0">
+                    <label
+                      className={`inline-flex items-center gap-1.5 font-medium ${
+                        pref.isEssential
+                          ? 'opacity-70 cursor-not-allowed text-muted-foreground'
+                          : 'cursor-pointer text-foreground'
+                      }`}
+                    >
+                      <input
+                        type="checkbox"
+                        disabled={pref.isEssential}
+                        checked={pref.isEssential ? true : pref.inAppEnabled}
+                        onChange={(e) => {
+                          const checked = e.target.checked;
+                          setNotifPrefs((prev) =>
+                            prev.map((item) =>
+                              item.categoryCode === pref.categoryCode
+                                ? { ...item, inAppEnabled: checked }
+                                : item
+                            )
+                          );
+                        }}
+                        className="rounded border-input accent-[#2E5339]"
+                      />
+                      In-App
+                    </label>
+                    <label
+                      className={`inline-flex items-center gap-1.5 font-medium ${
+                        pref.isEssential
+                          ? 'opacity-70 cursor-not-allowed text-muted-foreground'
+                          : 'cursor-pointer text-foreground'
+                      }`}
+                    >
+                      <input
+                        type="checkbox"
+                        disabled={pref.isEssential}
+                        checked={pref.isEssential ? true : pref.emailEnabled}
+                        onChange={(e) => {
+                          const checked = e.target.checked;
+                          setNotifPrefs((prev) =>
+                            prev.map((item) =>
+                              item.categoryCode === pref.categoryCode
+                                ? { ...item, emailEnabled: checked }
+                                : item
+                            )
+                          );
+                        }}
+                        className="rounded border-input accent-[#2E5339]"
+                      />
+                      Email
+                    </label>
+                  </div>
+                </div>
+              ))}
+            </div>
+
+            <div className="pt-1">
+              <button
+                type="submit"
+                disabled={busy}
+                className="w-full sm:w-auto px-5 py-2.5 text-xs font-semibold text-primary-foreground bg-primary border border-primary-border rounded-xl hover:bg-primary/90 cursor-pointer disabled:opacity-50"
+              >
+                {busy ? 'Saving...' : 'Save Notification Preferences'}
               </button>
             </div>
           </form>

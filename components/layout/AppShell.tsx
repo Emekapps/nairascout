@@ -24,6 +24,7 @@ interface AppShellProps {
   onSelectTab?: (tab: NavTab) => void;
   onOpenGuide?: () => void;
   inboxCount: number;
+  cartCount?: number;
   totalEarningsKobo?: number;
   notifications: PlatformNotification[];
   authenticated: boolean;
@@ -56,6 +57,7 @@ export function AppShell({
   onSelectTab,
   onOpenGuide,
   inboxCount,
+  cartCount = 0,
   totalEarningsKobo = 0,
   notifications,
   authenticated,
@@ -103,6 +105,7 @@ export function AppShell({
         onSelectTab={onSelectTab}
         onOpenGuide={onOpenGuide}
         inboxCount={inboxCount}
+        cartCount={cartCount}
         unreadWalletCount={unreadWalletCount}
         authenticated={authenticated}
         activeScout={activeScout}
@@ -130,6 +133,7 @@ export function AppShell({
             }
           }}
           notifications={notifications}
+          cartCount={cartCount}
           authenticated={authenticated}
           headerMode={headerMode}
           onOpenSellerMenu={onOpenSellerMenu}
@@ -150,6 +154,7 @@ export function AppShell({
         onSelectTab={onSelectTab}
         onOpenGuide={onOpenGuide}
         inboxCount={inboxCount}
+        cartCount={cartCount}
         unreadWalletCount={unreadWalletCount}
         totalEarningsKobo={totalEarningsKobo}
         authenticated={authenticated}
