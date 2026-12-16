@@ -164,7 +164,11 @@ export default function OrdersDashboardView({
     <AppShell
       inboxCount={snapshot.referralsInbox.filter((r) => r.status === 'active').length}
       cartCount={snapshot.cartCount ?? 0}
-      totalEarningsKobo={snapshot.wallet.totalEarnedKobo}
+      totalEarningsKobo={
+        (snapshot.wallet.availableKobo ?? 0) +
+        (snapshot.wallet.pendingKobo ?? 0) +
+        (snapshot.wallet.paidKobo ?? 0)
+      }
       notifications={snapshot.notifications}
       authenticated={snapshot.authenticated}
       activeScout={snapshot.activeScout}

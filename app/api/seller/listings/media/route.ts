@@ -197,7 +197,7 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    let uploadBytes = bytes;
+    let uploadBytes: Uint8Array<ArrayBuffer> = bytes;
     let width: number | undefined;
     let height: number | undefined;
 
@@ -206,7 +206,7 @@ export async function POST(req: NextRequest) {
       if (!processed.ok) {
         return NextResponse.json({ error: processed.error }, { status: 400 });
       }
-      uploadBytes = processed.cleanBytes;
+      uploadBytes = new Uint8Array(processed.cleanBytes);
       width = processed.width;
       height = processed.height;
     } else {

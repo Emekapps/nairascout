@@ -6,12 +6,12 @@ import {
 } from '@/lib/auth/rbac';
 import {
   extractSessionIdentityFromRequest,
+  loadDbAuthContext,
   verifyMutationOrigin,
 } from '@/lib/auth/session';
 import { MAX_SUPPORT_ATTACHMENT_BYTES } from '@/lib/buyer-commerce';
 import { getDb } from '@/lib/db';
 import { supportCases } from '@/lib/db/commerce-schema';
-import { loadDbAuthContext } from '@/lib/nairascout-store';
 import { createSupabaseAdminClient } from '@/lib/supabase/server';
 
 const SUPPORT_BUCKET = 'support-attachments';

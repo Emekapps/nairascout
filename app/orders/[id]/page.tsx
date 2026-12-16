@@ -24,8 +24,8 @@ export default async function OrderDetailPage({
   }
 
   const [detail, addresses] = await Promise.all([
-    getBuyerOrderDetailForActor(snapshot.activeScout.userId, orderId),
-    getBuyerAddressesForActor(snapshot.activeScout.userId),
+    getBuyerOrderDetailForActor(snapshot.activeScout.id, orderId),
+    getBuyerAddressesForActor(snapshot.activeScout.id),
   ]);
 
   if (!detail) {

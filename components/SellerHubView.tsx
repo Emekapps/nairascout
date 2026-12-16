@@ -1883,14 +1883,14 @@ export default function SellerHubView({
                                 >
                                   <div className="flex items-center justify-between gap-2">
                                     <span className="font-semibold text-foreground">
-                                      {inv.changeType} ({inv.quantityDelta >= 0 ? `+${inv.quantityDelta}` : inv.quantityDelta})
+                                      {inv.source} ({inv.delta >= 0 ? `+${inv.delta}` : inv.delta})
                                     </span>
                                     <span className="font-numeric text-[10px] text-muted-foreground tabular-nums">
                                       {inv.previousStock} → {inv.newStock}
                                     </span>
                                   </div>
                                   <p className="text-[11px] text-muted-foreground">
-                                    {inv.note || inv.referenceId || inv.createdAt.slice(0, 19).replace('T', ' ')}
+                                    {inv.reason || (inv.orderId ? `Order ${inv.orderId}` : null) || inv.createdAt.slice(0, 19).replace('T', ' ')}
                                   </p>
                                 </div>
                               ))}

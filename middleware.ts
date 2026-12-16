@@ -12,43 +12,47 @@ export async function middleware(req: NextRequest) {
   const isHttps = forwardedProto === 'https' || req.nextUrl.protocol === 'https:';
 
   if (process.env.NEXT_PUBLIC_SUPABASE_URL && process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY) {
-    const supabase = createServerClient(
-      process.env.NEXT_PUBLIC_SUPABASE_URL,
-      process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY,
-      {
-        cookieOptions: isHttps
-          ? {
-              sameSite: 'none',
-              secure: true,
-              path: '/',
-            }
-          : {
-              sameSite: 'lax',
-              path: '/',
-            },
-        cookies: {
-          getAll() {
-            return req.cookies.getAll();
-          },
-          setAll(cookiesToSet) {
-            cookiesToSet.forEach(({ name, value }) => req.cookies.set(name, value));
-            res = NextResponse.next({
-              request: {
-                headers: req.headers,
+    try {
+      const supabase = createServerClient(
+        process.env.NEXT_PUBLIC_SUPABASE_URL,
+        process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY,
+        {
+          cookieOptions: isHttps
+            ? {
+                sameSite: 'none',
+                secure: true,
+                path: '/',
+              }
+            : {
+                sameSite: 'lax',
+                path: '/',
               },
-            });
-            cookiesToSet.forEach(({ name, value, options }) =>
-              res.cookies.set(name, value, {
-                ...options,
-                ...(isHttps ? { sameSite: 'none', secure: true } : {}),
-              })
-            );
+          cookies: {
+            getAll() {
+              return req.cookies.getAll();
+            },
+            setAll(cookiesToSet) {
+              cookiesToSet.forEach(({ name, value }) => req.cookies.set(name, value));
+              res = NextResponse.next({
+                request: {
+                  headers: req.headers,
+                },
+              });
+              cookiesToSet.forEach(({ name, value, options }) =>
+                res.cookies.set(name, value, {
+                  ...options,
+                  ...(isHttps ? { sameSite: 'none', secure: true } : {}),
+                })
+              );
+            },
           },
-        },
-      }
-    );
+        }
+      );
 
-    await supabase.auth.getUser();
+      await supabase.auth.getUser();
+    } catch (err) {
+      console.error('[middleware] Supabase auth refresh failed:', err);
+    }
   }
 
   const refEvent =

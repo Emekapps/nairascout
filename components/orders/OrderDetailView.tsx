@@ -290,18 +290,24 @@ export default function OrderDetailView({
   };
 
   const terms = order.termsSnapshot;
-  const returnMeta = terms?.returnPolicyTemplate
-    ? RETURN_POLICY_TEMPLATES[terms.returnPolicyTemplate]
-    : null;
-  const warrantyMeta = terms?.warrantyTemplate
-    ? WARRANTY_TEMPLATES[terms.warrantyTemplate]
-    : null;
+  const returnMeta =
+    terms?.returnPolicyTemplate && terms.returnPolicyTemplate in RETURN_POLICY_TEMPLATES
+      ? RETURN_POLICY_TEMPLATES[terms.returnPolicyTemplate as keyof typeof RETURN_POLICY_TEMPLATES]
+      : null;
+  const warrantyMeta =
+    terms?.warrantyTemplate && terms.warrantyTemplate in WARRANTY_TEMPLATES
+      ? WARRANTY_TEMPLATES[terms.warrantyTemplate as keyof typeof WARRANTY_TEMPLATES]
+      : null;
 
   return (
     <AppShell
       inboxCount={snapshot.referralsInbox.filter((r) => r.status === 'active').length}
       cartCount={snapshot.cartCount ?? 0}
-      totalEarningsKobo={snapshot.wallet.totalEarnedKobo}
+      totalEarningsKobo={
+        (snapshot.wallet.availableKobo ?? 0) +
+        (snapshot.wallet.pendingKobo ?? 0) +
+        (snapshot.wallet.paidKobo ?? 0)
+      }
       notifications={snapshot.notifications}
       authenticated={snapshot.authenticated}
       activeScout={snapshot.activeScout}
@@ -382,6 +388,7 @@ export default function OrderDetailView({
                   <ProductImage
                     src={detail.listingImageUrl}
                     alt={order.productTitle}
+                    category={detail.listingCategory || 'Marketplace'}
                     className="w-full h-full object-cover"
                   />
                 </div>
@@ -751,7 +758,7 @@ export default function OrderDetailView({
               <div className="p-3 rounded-xl bg-[#F7F5F0] dark:bg-[#222925] border border-border">
                 <p className="text-[11px] text-muted-foreground">Captured Unit Price</p>
                 <p className="font-numeric font-bold text-foreground mt-0.5 tabular-nums">
-                  {formatKoboToNaira(terms.unitPriceKobo)}
+                  {formatKoboToNaira(terms.priceKobo)}
                 </p>
               </div>
               <div className="p-3 rounded-xl bg-[#F7F5F0] dark:bg-[#222925] border border-border">
@@ -765,9 +772,9 @@ export default function OrderDetailView({
                 <p className="font-semibold text-foreground mt-0.5">
                   {returnMeta?.label || terms.returnPolicyTemplate}
                 </p>
-                {terms.returnPolicyCustomNote && (
+                {terms.returnPolicy && (
                   <p className="text-[11px] text-muted-foreground mt-0.5">
-                    {terms.returnPolicyCustomNote}
+                    {terms.returnPolicy}
                   </p>
                 )}
               </div>

@@ -1,9 +1,5 @@
-import { cookies } from 'next/headers';
-import { extractSessionIdentityFromRequest } from '@/lib/auth/session';
-import { formatPostgresError, isPostgresConfigured } from '@/lib/db';
+import { loadServerPageSnapshot } from '@/lib/page-snapshot';
 import {
-  ensureUserProvisionedInDb,
-  getNairaScoutSnapshot,
   getSupportCasesWithMessagesForActor,
   type SupportCase,
 } from '@/lib/nairascout-store';
@@ -18,25 +14,11 @@ export default async function SupportPage({
   searchParams: Promise<{ orderId?: string }>;
 }) {
   const sp = await searchParams;
-  const cookieStore = await cookies();
-  const identity = await extractSessionIdentityFromRequest();
-
-  if (identity && isPostgresConfigured()) {
-    try {
-      await ensureUserProvisionedInDb(identity, {
-        referralEventId: cookieStore.get('ns_ref_event')?.value || null,
-        referralScoutUsername: cookieStore.get('ns_ref_scout')?.value || null,
-      });
-    } catch (err) {
-      console.error('[SupportPage] PostgreSQL provisioning failed:', formatPostgresError(err), err);
-    }
-  }
-
-  const snapshot = await getNairaScoutSnapshot(identity?.userId ?? null);
+  const snapshot = await loadServerPageSnapshot();
   let initialCases: SupportCase[] = snapshot.supportCases;
-  if (identity) {
+  if (snapshot.authenticated && snapshot.activeScout?.id) {
     try {
-      initialCases = await getSupportCasesWithMessagesForActor(identity.userId);
+      initialCases = await getSupportCasesWithMessagesForActor(snapshot.activeScout.id);
     } catch {
       initialCases = snapshot.supportCases;
     }

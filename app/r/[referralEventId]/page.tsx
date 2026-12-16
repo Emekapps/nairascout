@@ -11,7 +11,7 @@ interface ReferralRedirectPageProps {
 export default async function ReferralRedirectPage({ params }: ReferralRedirectPageProps) {
   const { referralEventId } = await params;
   const decodedId = decodeURIComponent(referralEventId);
-  const destination = await getReferralEventDestinationById(decodedId);
+  const destination = await getReferralEventDestinationById(decodedId).catch(() => null);
 
   if (destination?.productListingId) {
     const query = new URLSearchParams({ ref: decodedId });

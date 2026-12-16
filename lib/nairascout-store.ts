@@ -1306,6 +1306,84 @@ async function ensureTablesReady(db: NairaScoutDb) {
   }
 }
 
+function safeIsoString(value: unknown, fallback: string = new Date(0).toISOString()): string {
+  if (value instanceof Date) {
+    return Number.isNaN(value.getTime()) ? fallback : value.toISOString();
+  }
+  if (typeof value === 'string' && value.trim()) {
+    const parsed = new Date(value);
+    return Number.isNaN(parsed.getTime()) ? value : parsed.toISOString();
+  }
+  return fallback;
+}
+
+function safeNullableIsoString(value: unknown): string | null {
+  if (value === null || value === undefined) return null;
+  if (value instanceof Date) {
+    return Number.isNaN(value.getTime()) ? null : value.toISOString();
+  }
+  if (typeof value === 'string' && value.trim()) {
+    const parsed = new Date(value);
+    return Number.isNaN(parsed.getTime()) ? value : parsed.toISOString();
+  }
+  return null;
+}
+
+function safeTimeMs(value: unknown): number {
+  if (value instanceof Date) {
+    const t = value.getTime();
+    return Number.isNaN(t) ? 0 : t;
+  }
+  if (typeof value === 'string' && value.trim()) {
+    const t = new Date(value).getTime();
+    return Number.isNaN(t) ? 0 : t;
+  }
+  if (typeof value === 'number' && Number.isFinite(value)) {
+    return value;
+  }
+  return 0;
+}
+
+function normalizeCommissionBreakdown(
+  raw: CommissionBreakdown | null | undefined,
+  eligibleMerchandiseKobo = 0
+): CommissionBreakdown {
+  const safeMerch = Math.max(0, Math.round(Number(eligibleMerchandiseKobo || 0)));
+  if (!raw || typeof raw !== 'object') {
+    const mkt = Math.round(safeMerch * 0.1);
+    return {
+      ruleVersion: COMMISSION_RULE_VERSION,
+      eligibleMerchandiseKobo: safeMerch,
+      marketplaceCommissionRateBps: 1000,
+      marketplaceCommissionKobo: mkt,
+      sellerProceedsKobo: safeMerch - mkt,
+      referralPoolRateBps: 2000,
+      referralPoolKobo: 0,
+      actualAncestryDepth: 0,
+      scheduleName: 'Direct Marketplace (0% Referral)',
+      allocations: [],
+      totalAllocatedKobo: 0,
+      undistributedRetainedKobo: 0,
+      nairaScoutNetRetainedKobo: mkt,
+    };
+  }
+  return {
+    ruleVersion: raw.ruleVersion || COMMISSION_RULE_VERSION,
+    eligibleMerchandiseKobo: Number(raw.eligibleMerchandiseKobo ?? safeMerch),
+    marketplaceCommissionRateBps: Number(raw.marketplaceCommissionRateBps ?? 1000),
+    marketplaceCommissionKobo: Number(raw.marketplaceCommissionKobo ?? 0),
+    sellerProceedsKobo: Number(raw.sellerProceedsKobo ?? 0),
+    referralPoolRateBps: Number(raw.referralPoolRateBps ?? 2000),
+    referralPoolKobo: Number(raw.referralPoolKobo ?? 0),
+    actualAncestryDepth: Number(raw.actualAncestryDepth ?? 0),
+    scheduleName: raw.scheduleName || 'Commission Schedule',
+    allocations: Array.isArray(raw.allocations) ? raw.allocations : [],
+    totalAllocatedKobo: Number(raw.totalAllocatedKobo ?? 0),
+    undistributedRetainedKobo: Number(raw.undistributedRetainedKobo ?? 0),
+    nairaScoutNetRetainedKobo: Number(raw.nairaScoutNetRetainedKobo ?? 0),
+  };
+}
+
 function emptyWallet(): WalletSummary {
   return {
     pendingKobo: 0,
@@ -2029,13 +2107,13 @@ function mapListingRowToDto(
     status: p.status as ProductListing['status'],
     moderationStatus: (p.moderationStatus || 'APPROVED') as ListingModerationStatus,
     moderationNotes: p.moderationNotes ?? null,
-    moderatedAt: p.moderatedAt ? p.moderatedAt.toISOString() : null,
+    moderatedAt: safeNullableIsoString(p.moderatedAt),
     imageSeed: p.imageSeed,
     imageUrl: resolvedImages[0] || p.imageUrl || '',
     imageUrls: resolvedImages,
     videoLinks: cleanedVideos,
     daysRemaining: liveDaysRemaining,
-    expiresAt: effectiveExpiresAt ? effectiveExpiresAt.toISOString() : null,
+    expiresAt: safeNullableIsoString(effectiveExpiresAt),
     specifications: Array.isArray(p.specifications) ? p.specifications : [],
     deliveryCoverage: sanitizeDeliveryCoverage(p.deliveryCoverage, p.sellerCity),
     returnPolicyTemplate: p.returnPolicyTemplate || 'STANDARD_7_DAY',
@@ -2046,8 +2124,8 @@ function mapListingRowToDto(
     impressions: p.impressions,
     referralShares: p.referralShares,
     unitsSold: options?.unitsSold ?? 0,
-    createdAt: p.createdAt.toISOString(),
-    publishedAt: p.publishedAt ? p.publishedAt.toISOString() : null,
+    createdAt: safeIsoString(p.createdAt),
+    publishedAt: safeNullableIsoString(p.publishedAt),
     variants: options?.variants,
   };
 }
@@ -2158,7 +2236,7 @@ export async function getListingCategories(options?: {
     specSchema: (r.specSchema as CategorySpecSchema) ?? { fields: [], requiredDisclosures: [] },
     isActive: r.isActive,
     sortOrder: r.sortOrder,
-    createdAt: r.createdAt.toISOString(),
+    createdAt: safeIsoString(r.createdAt),
   }));
 }
 
@@ -2194,6 +2272,73 @@ export async function checkUsernameAvailability(rawUsername: string): Promise<{
   return { available: true, normalized: trimmed };
 }
 
+export function buildOfflineGuestSnapshot(): NairaScoutSnapshot {
+  const dbConfigured = isPostgresConfigured();
+  const supabaseConfigured = isSupabaseConfigured();
+  return {
+    authenticated: false,
+    dbConfigured,
+    supabaseConfigured,
+    activeScout: null,
+    products: [],
+    sellerListings: [],
+    scoutsList: [],
+    invitations: [],
+    blockedUsers: [],
+    referralsInbox: [],
+    sentReferrals: [],
+    orders: [],
+    ledgerEntries: [],
+    wallet: emptyWallet(),
+    upstreamAncestry: [],
+    downstreamGenerations: emptyDownstreamStats(),
+    sellerStats: {
+      activeListingsCount: 0,
+      draftListingsCount: 0,
+      monthlyPublicationsUsed: 0,
+      directOrdersCount: 0,
+      referralOrdersCount: 0,
+      eligibleMerchandiseKobo: 0,
+      marketplaceCommissionKobo: 0,
+      referralPoolGeneratedKobo: 0,
+      netSellerProceedsKobo: 0,
+    },
+    notifications: [],
+    supportCases: [],
+    allScoutsDirectory: [],
+    states: NIGERIAN_STATES_SEED.map((s) => ({ ...s })),
+    lgas: NIGERIAN_LGAS_SEED.map((l, idx) => ({
+      id: `seed-lga-${idx + 1}`,
+      stateCode: l.stateCode,
+      stateName: l.stateName,
+      lgaName: l.lgaName,
+    })),
+    categories: DEFAULT_LISTING_CATEGORIES_SEED.map((c, idx) => ({
+      id: `default-${idx + 1}`,
+      parentId: null,
+      name: c.name,
+      slug: c.slug,
+      description: c.description ?? null,
+      specSchema: { fields: [], requiredDisclosures: [] },
+      isActive: true,
+      sortOrder: c.sortOrder,
+      createdAt: new Date(0).toISOString(),
+    })),
+    platformPolicies: DEFAULT_PLATFORM_POLICIES_SEED.map((p, idx) => ({
+      id: `seed-policy-${idx + 1}`,
+      slug: p.slug,
+      title: p.title,
+      summary: p.summary,
+      contentMarkdown: p.contentMarkdown,
+      version: p.version,
+      effectiveDate: p.effectiveDate,
+      isPublished: p.isPublished,
+      updatedBy: null,
+      updatedAt: p.effectiveDate,
+    })),
+  };
+}
+
 export async function getNairaScoutSnapshot(
   viewerUserId: string | null,
   referralEventQuery?: string | null
@@ -2203,68 +2348,7 @@ export async function getNairaScoutSnapshot(
 
   const db = getDb();
   if (!db) {
-    return {
-      authenticated: false,
-      dbConfigured,
-      supabaseConfigured,
-      activeScout: null,
-      products: [],
-      sellerListings: [],
-      scoutsList: [],
-      invitations: [],
-      blockedUsers: [],
-      referralsInbox: [],
-      sentReferrals: [],
-      orders: [],
-      ledgerEntries: [],
-      wallet: emptyWallet(),
-      upstreamAncestry: [],
-      downstreamGenerations: emptyDownstreamStats(),
-      sellerStats: {
-        activeListingsCount: 0,
-        draftListingsCount: 0,
-        monthlyPublicationsUsed: 0,
-        directOrdersCount: 0,
-        referralOrdersCount: 0,
-        eligibleMerchandiseKobo: 0,
-        marketplaceCommissionKobo: 0,
-        referralPoolGeneratedKobo: 0,
-        netSellerProceedsKobo: 0,
-      },
-      notifications: [],
-      supportCases: [],
-      allScoutsDirectory: [],
-      states: NIGERIAN_STATES_SEED.map((s) => ({ ...s })),
-      lgas: NIGERIAN_LGAS_SEED.map((l, idx) => ({
-        id: `seed-lga-${idx + 1}`,
-        stateCode: l.stateCode,
-        stateName: l.stateName,
-        lgaName: l.lgaName,
-      })),
-      categories: DEFAULT_LISTING_CATEGORIES_SEED.map((c, idx) => ({
-        id: `default-${idx + 1}`,
-        parentId: null,
-        name: c.name,
-        slug: c.slug,
-        description: c.description ?? null,
-        specSchema: { fields: [], requiredDisclosures: [] },
-        isActive: true,
-        sortOrder: c.sortOrder,
-        createdAt: new Date(0).toISOString(),
-      })),
-      platformPolicies: DEFAULT_PLATFORM_POLICIES_SEED.map((p, idx) => ({
-        id: `seed-policy-${idx + 1}`,
-        slug: p.slug,
-        title: p.title,
-        summary: p.summary,
-        contentMarkdown: p.contentMarkdown,
-        version: p.version,
-        effectiveDate: p.effectiveDate,
-        isPublished: p.isPublished,
-        updatedBy: null,
-        updatedAt: p.effectiveDate,
-      })),
-    };
+    return buildOfflineGuestSnapshot();
   }
 
   await ensureTablesReady(db);
@@ -2281,24 +2365,44 @@ export async function getNairaScoutSnapshot(
   const nowCheck = new Date();
   let didReconcile = false;
   for (const s of rawSellers) {
+    const expMs = safeTimeMs(s.subscriptionExpiresAt);
+    const graceMs = safeTimeMs(s.gracePeriodEndsAt);
     const expPassed =
-      s.subscriptionExpiresAt &&
-      s.subscriptionExpiresAt.getTime() <= nowCheck.getTime() &&
+      Boolean(s.subscriptionExpiresAt) &&
+      expMs > 0 &&
+      expMs <= nowCheck.getTime() &&
       (s.subscriptionStatus === 'ACTIVE' || s.subscriptionStatus === 'CANCELLATION_SCHEDULED');
     const gracePassed =
       s.subscriptionStatus === 'GRACE_PERIOD' &&
-      s.gracePeriodEndsAt &&
-      s.gracePeriodEndsAt.getTime() <= nowCheck.getTime();
+      Boolean(s.gracePeriodEndsAt) &&
+      graceMs > 0 &&
+      graceMs <= nowCheck.getTime();
     if (expPassed || gracePassed) {
-      await db.transaction(async (tx) => {
-        await reconcileSellerSubscriptionLifecycleTx(tx, s);
-      });
-      didReconcile = true;
+      try {
+        await db.transaction(async (tx) => {
+          await reconcileSellerSubscriptionLifecycleTx(tx, s);
+        });
+        didReconcile = true;
+      } catch (err) {
+        console.error(
+          '[getNairaScoutSnapshot] reconcileSellerSubscriptionLifecycleTx failed:',
+          formatPostgresError(err),
+          err
+        );
+      }
     }
   }
   const allSellers = didReconcile ? await db.select().from(sellerProfiles) : rawSellers;
-  await reconcileExpiredListings(db);
-  await autoCompleteExpiredDeliveredOrders(db);
+  try {
+    await reconcileExpiredListings(db);
+  } catch (err) {
+    console.error('[getNairaScoutSnapshot] reconcileExpiredListings failed:', formatPostgresError(err), err);
+  }
+  try {
+    await autoCompleteExpiredDeliveredOrders(db);
+  } catch (err) {
+    console.error('[getNairaScoutSnapshot] autoCompleteExpiredDeliveredOrders failed:', formatPostgresError(err), err);
+  }
   const sellerById = new Map(allSellers.map((s) => [s.id, s]));
   const allVerifs = await db.select().from(verificationRecords);
 
@@ -2313,7 +2417,7 @@ export async function getNairaScoutSnapshot(
       isSellerVerified: normalizeVerificationStatus(sellerVerif?.status) === 'VERIFIED',
       isStorePaused: Boolean(sp?.isStorePaused),
       storePauseReason: sp?.storePauseReason ?? null,
-      storeReopenAt: sp?.storeReopenAt?.toISOString() ?? null,
+      storeReopenAt: safeNullableIsoString(sp?.storeReopenAt),
     };
   };
 
@@ -2374,7 +2478,8 @@ export async function getNairaScoutSnapshot(
     .filter((p) => {
       const flags = getSellerFlags(p.sellerProfileId);
       const moderationOk = !p.moderationStatus || p.moderationStatus === 'APPROVED';
-      const notExpired = !p.expiresAt || p.expiresAt.getTime() > Date.now();
+      const expMs = safeTimeMs(p.expiresAt);
+      const notExpired = !p.expiresAt || expMs === 0 || expMs > Date.now();
       return flags.hasActiveSellerBadge && flags.isSellerVerified && moderationOk && notExpired;
     })
     .map((p) => {
@@ -2410,10 +2515,10 @@ export async function getNairaScoutSnapshot(
     const sender = scoutByUserId.get(r.senderScoutId);
     const recipient = scoutByUserId.get(r.recipientScoutId);
     const effectiveExpiryMs = Math.max(
-      r.expiresAt.getTime(),
-      r.protectionExpiresAt ? r.protectionExpiresAt.getTime() : 0
+      safeTimeMs(r.expiresAt),
+      r.protectionExpiresAt ? safeTimeMs(r.protectionExpiresAt) : 0
     );
-    const isExpired = r.status === 'active' && effectiveExpiryMs < Date.now();
+    const isExpired = r.status === 'active' && effectiveExpiryMs > 0 && effectiveExpiryMs < Date.now();
     return {
       id: r.id,
       productListingId: r.productListingId,
@@ -2425,9 +2530,9 @@ export async function getNairaScoutSnapshot(
       recipientDisplayName: recipient?.displayName || 'Scout',
       note: r.note,
       ancestryPathSignature: r.ancestryPathSignature,
-      createdAt: r.createdAt.toISOString(),
-      expiresAt: r.expiresAt.toISOString(),
-      protectionExpiresAt: r.protectionExpiresAt?.toISOString() ?? null,
+      createdAt: safeIsoString(r.createdAt),
+      expiresAt: safeIsoString(r.expiresAt),
+      protectionExpiresAt: safeNullableIsoString(r.protectionExpiresAt),
       status: (isExpired ? 'expired' : r.status) as ProductReferralEvent['status'],
     };
   };
@@ -2508,12 +2613,12 @@ export async function getNairaScoutSnapshot(
       evidencePaths: v.evidencePaths,
       resubmissionCount: Number(v.resubmissionCount ?? 0),
       rejectionCategory: v.rejectionCategory ?? null,
-      escalatedAt: v.escalatedAt?.toISOString() ?? null,
-      slaDueAt: v.slaDueAt?.toISOString() ?? null,
+      escalatedAt: safeNullableIsoString(v.escalatedAt),
+      slaDueAt: safeNullableIsoString(v.slaDueAt),
       reviewerNotes: v.reviewerNotes,
       reviewedBy: v.reviewedBy,
-      submittedAt: v.submittedAt?.toISOString() ?? null,
-      reviewedAt: v.reviewedAt?.toISOString() ?? null,
+      submittedAt: safeNullableIsoString(v.submittedAt),
+      reviewedAt: safeNullableIsoString(v.reviewedAt),
     }));
 
   const sellerProfileRow = authCtx.seller ? sellerById.get(authCtx.seller.sellerProfileId) ?? null : null;
@@ -2540,23 +2645,23 @@ export async function getNairaScoutSnapshot(
         businessContactEmail: sellerProfileRow.businessContactEmail,
         businessContactPhone: sellerProfileRow.businessContactPhone,
         isStorePaused: Boolean(sellerProfileRow.isStorePaused),
-        storePausedAt: sellerProfileRow.storePausedAt?.toISOString() ?? null,
+        storePausedAt: safeNullableIsoString(sellerProfileRow.storePausedAt),
         storePauseReason: sellerProfileRow.storePauseReason ?? null,
-        storeReopenAt: sellerProfileRow.storeReopenAt?.toISOString() ?? null,
+        storeReopenAt: safeNullableIsoString(sellerProfileRow.storeReopenAt),
         sellerStatus: normalizeSellerStatus(sellerProfileRow.sellerStatus),
         sellerLga: sellerProfileRow.sellerLga ?? viewerScout.locationLga ?? null,
         subscriptionPlan: sellerProfileRow.subscriptionPlan as SubscriptionPlan,
         subscriptionStatus: normalizeSubscriptionStatus(sellerProfileRow.subscriptionStatus),
-        subscriptionStartedAt: sellerProfileRow.subscriptionStartedAt?.toISOString() ?? null,
-        subscriptionExpiresAt: sellerProfileRow.subscriptionExpiresAt?.toISOString() ?? null,
-        gracePeriodEndsAt: sellerProfileRow.gracePeriodEndsAt?.toISOString() ?? null,
+        subscriptionStartedAt: safeNullableIsoString(sellerProfileRow.subscriptionStartedAt),
+        subscriptionExpiresAt: safeNullableIsoString(sellerProfileRow.subscriptionExpiresAt),
+        gracePeriodEndsAt: safeNullableIsoString(sellerProfileRow.gracePeriodEndsAt),
         cancelAtPeriodEnd: Boolean(sellerProfileRow.cancelAtPeriodEnd),
         scheduledDowngradePlan: (sellerProfileRow.scheduledDowngradePlan as SubscriptionPlan | null) ?? null,
         scheduledDowngradeRetainedIds: Array.isArray(sellerProfileRow.scheduledDowngradeRetainedIds)
           ? sellerProfileRow.scheduledDowngradeRetainedIds
           : [],
-        termsAcceptedAt: sellerProfileRow.termsAcceptedAt.toISOString(),
-        createdAt: sellerProfileRow.createdAt.toISOString(),
+        termsAcceptedAt: safeIsoString(sellerProfileRow.termsAcceptedAt),
+        createdAt: safeIsoString(sellerProfileRow.createdAt),
       }
     : null;
 
@@ -2603,8 +2708,8 @@ export async function getNairaScoutSnapshot(
       permissions: m.permissions,
       status: m.status,
       invitedBy: m.invitedBy,
-      createdAt: m.createdAt.toISOString(),
-      revokedAt: m.revokedAt?.toISOString() ?? null,
+      createdAt: safeIsoString(m.createdAt),
+      revokedAt: safeNullableIsoString(m.revokedAt),
       username: scoutByUserId.get(m.userId)?.username || 'member',
       displayName: scoutByUserId.get(m.userId)?.displayName || 'Team Member',
       email: userById.get(m.userId)?.email || '',
@@ -2627,18 +2732,19 @@ export async function getNairaScoutSnapshot(
     role: normalizeTeamRole(m.role),
     permissions: m.permissions,
     invitedByHandle: m.invitedBy ? scoutByUserId.get(m.invitedBy)?.username || null : null,
-    createdAt: m.createdAt.toISOString(),
+    createdAt: safeIsoString(m.createdAt),
   }));
 
-  const subscriptionTransactions: SellerSubscriptionTransactionDTO[] = sellerProfile
-    ? (
-        await db
-          .select()
-          .from(sellerSubscriptionTransactions)
-          .where(eq(sellerSubscriptionTransactions.sellerProfileId, sellerProfile.id))
-          .orderBy(desc(sellerSubscriptionTransactions.createdAt))
-          .limit(25)
-      ).map((t) => ({
+  let subscriptionTransactions: SellerSubscriptionTransactionDTO[] = [];
+  if (sellerProfile) {
+    try {
+      const subTxRows = await db
+        .select()
+        .from(sellerSubscriptionTransactions)
+        .where(eq(sellerSubscriptionTransactions.sellerProfileId, sellerProfile.id))
+        .orderBy(desc(sellerSubscriptionTransactions.createdAt))
+        .limit(25);
+      subscriptionTransactions = subTxRows.map((t) => ({
         id: t.id,
         sellerProfileId: t.sellerProfileId,
         operation: t.operation,
@@ -2650,11 +2756,15 @@ export async function getNairaScoutSnapshot(
         paymentReference: t.paymentReference ?? null,
         status: t.status,
         notes: t.notes ?? null,
-        billingPeriodStart: t.billingPeriodStart?.toISOString() ?? null,
-        billingPeriodEnd: t.billingPeriodEnd?.toISOString() ?? null,
-        createdAt: t.createdAt.toISOString(),
-      }))
-    : [];
+        billingPeriodStart: safeNullableIsoString(t.billingPeriodStart),
+        billingPeriodEnd: safeNullableIsoString(t.billingPeriodEnd),
+        createdAt: safeIsoString(t.createdAt),
+      }));
+    } catch (err) {
+      console.error('[getNairaScoutSnapshot] sellerSubscriptionTransactions failed:', formatPostgresError(err), err);
+      subscriptionTransactions = [];
+    }
+  }
 
   const kycVerified = myVerifs.some((v) => v.category === 'IDENTITY' && v.status === 'VERIFIED');
   const bankVerified = myVerifs.some((v) => v.category === 'PAYOUT_BANK' && v.status === 'VERIFIED');
@@ -2685,8 +2795,8 @@ export async function getNairaScoutSnapshot(
         ? scoutByUserId.get(a.appealsOfficerId)?.username || 'appeals_officer'
         : null,
       decisionNotes: a.decisionNotes,
-      createdAt: a.createdAt.toISOString(),
-      resolvedAt: a.resolvedAt?.toISOString() ?? null,
+      createdAt: safeIsoString(a.createdAt),
+      resolvedAt: safeNullableIsoString(a.resolvedAt),
     }));
   } catch {
     myAppeals = [];
@@ -2742,18 +2852,20 @@ export async function getNairaScoutSnapshot(
     bio: viewerScout.bio,
     city: viewerScout.locationState || 'Lagos',
     locationLga: viewerScout.locationLga ?? null,
-    accountCreatedAt: viewerUser.createdAt.toISOString(),
-    preferredCategories: viewerScout.preferredCategories,
+    accountCreatedAt: safeIsoString(viewerUser.createdAt),
+    preferredCategories: Array.isArray(viewerScout.preferredCategories)
+      ? viewerScout.preferredCategories
+      : [],
     accountStatus: normalizeAccountStatus(viewerUser.accountStatus),
     restrictionReason: viewerUser.restrictionReason,
-    termsAcceptedAt: viewerUser.termsAcceptedAt?.toISOString() ?? null,
-    privacyAcknowledgedAt: viewerUser.privacyAcknowledgedAt?.toISOString() ?? null,
-    emailVerifiedAt: viewerUser.emailVerifiedAt?.toISOString() ?? null,
-    lastReauthenticatedAt: viewerUser.lastReauthenticatedAt?.toISOString() ?? null,
-    withdrawalCooldownUntil: viewerUser.withdrawalCooldownUntil?.toISOString() ?? null,
+    termsAcceptedAt: safeNullableIsoString(viewerUser.termsAcceptedAt),
+    privacyAcknowledgedAt: safeNullableIsoString(viewerUser.privacyAcknowledgedAt),
+    emailVerifiedAt: safeNullableIsoString(viewerUser.emailVerifiedAt),
+    lastReauthenticatedAt: safeNullableIsoString(viewerUser.lastReauthenticatedAt),
+    withdrawalCooldownUntil: safeNullableIsoString(viewerUser.withdrawalCooldownUntil),
     mfaEnabled: Boolean(viewerUser.mfaEnabled),
-    invitePolicy: viewerScout.invitationPolicy as InvitationPolicy,
-    muteReferrals: viewerScout.muteReferrals,
+    invitePolicy: (viewerScout.invitationPolicy as InvitationPolicy) || 'EVERYONE',
+    muteReferrals: Boolean(viewerScout.muteReferrals),
     profileVisibility:
       viewerScout.profileVisibility === 'PUBLIC'
         ? 'PUBLIC'
@@ -2805,7 +2917,7 @@ export async function getNairaScoutSnapshot(
         userId: b.blockedId,
         username: bs?.username || 'user',
         displayName: bs?.displayName || 'Blocked User',
-        createdAt: b.createdAt.toISOString(),
+        createdAt: safeIsoString(b.createdAt),
       });
     } else {
       blockedSet.add(b.blockerId);
@@ -2838,7 +2950,7 @@ export async function getNairaScoutSnapshot(
       preferredCategories,
       interestCategories,
       muteReferrals: Boolean(cs?.muteReferrals),
-      addedAt: c.createdAt.toISOString().slice(0, 10),
+      addedAt: safeIsoString(c.createdAt).slice(0, 10),
       blocked: blockedSet.has(c.contactUserId),
       ...flags,
     };
@@ -2860,7 +2972,8 @@ export async function getNairaScoutSnapshot(
     const isIncoming = i.recipientId === viewerUserId;
     const otherId = isIncoming ? i.senderId : i.recipientId;
     const os = scoutByUserId.get(otherId);
-    const expired = i.status === 'PENDING' && i.expiresAt.getTime() < Date.now();
+    const expMs = safeTimeMs(i.expiresAt);
+    const expired = i.status === 'PENDING' && expMs > 0 && expMs < Date.now();
     return {
       id: i.id,
       senderId: i.senderId,
@@ -2873,8 +2986,8 @@ export async function getNairaScoutSnapshot(
       otherCity: os?.locationState || 'Nigeria',
       interestCategories: Array.isArray(i.interestCategories) ? i.interestCategories : [],
       status: (expired ? 'expired' : i.status.toLowerCase()) as ScoutsListInvitation['status'],
-      createdAt: i.createdAt.toISOString(),
-      expiresAt: i.expiresAt.toISOString().slice(0, 10),
+      createdAt: safeIsoString(i.createdAt),
+      expiresAt: safeIsoString(i.expiresAt).slice(0, 10),
     };
   });
 
@@ -2912,38 +3025,47 @@ export async function getNairaScoutSnapshot(
         Boolean(authCtx.seller.permissions.canViewFinancials))
   );
 
-  const addrChangeRows = await db
-    .select()
-    .from(orderAddressChangeRequests)
-    .orderBy(desc(orderAddressChangeRequests.createdAt));
   const addrChangesByOrderId = new Map<string, OrderAddressChangeRequestDTO[]>();
-  for (const r of addrChangeRows) {
-    const dto: OrderAddressChangeRequestDTO = {
-      id: r.id,
-      orderId: r.orderId,
-      buyerUserId: r.buyerUserId,
-      sellerUserId: r.sellerUserId,
-      previousAddressSnapshot: r.previousAddressSnapshot ?? null,
-      requestedAddressSnapshot: r.requestedAddressSnapshot,
-      reason: r.reason,
-      status: r.status as OrderAddressChangeRequestDTO['status'],
-      reviewedBy: r.reviewedBy ?? null,
-      reviewerNote: r.reviewerNote ?? null,
-      reviewedAt: r.reviewedAt?.toISOString() ?? null,
-      createdAt: r.createdAt.toISOString(),
-    };
-    const arr = addrChangesByOrderId.get(r.orderId) ?? [];
-    arr.push(dto);
-    addrChangesByOrderId.set(r.orderId, arr);
+  try {
+    const addrChangeRows = await db
+      .select()
+      .from(orderAddressChangeRequests)
+      .orderBy(desc(orderAddressChangeRequests.createdAt));
+    for (const r of addrChangeRows) {
+      const dto: OrderAddressChangeRequestDTO = {
+        id: r.id,
+        orderId: r.orderId,
+        buyerUserId: r.buyerUserId,
+        sellerUserId: r.sellerUserId,
+        previousAddressSnapshot: r.previousAddressSnapshot ?? null,
+        requestedAddressSnapshot: r.requestedAddressSnapshot,
+        reason: r.reason,
+        status: r.status as OrderAddressChangeRequestDTO['status'],
+        reviewedBy: r.reviewedBy ?? null,
+        reviewerNote: r.reviewerNote ?? null,
+        reviewedAt: safeNullableIsoString(r.reviewedAt),
+        createdAt: safeIsoString(r.createdAt),
+      };
+      const arr = addrChangesByOrderId.get(r.orderId) ?? [];
+      arr.push(dto);
+      addrChangesByOrderId.set(r.orderId, arr);
+    }
+  } catch (err) {
+    console.error('[getNairaScoutSnapshot] orderAddressChangeRequests failed:', formatPostgresError(err), err);
   }
 
   const visibleOrders: MarketplaceOrder[] = allOrders
-    .filter(
-      (o) =>
+    .filter((o) => {
+      const normalized = normalizeCommissionBreakdown(
+        o.commissionSnapshot,
+        Number(o.eligibleMerchandiseKobo)
+      );
+      return (
         o.buyerScoutId === viewerUserId ||
         (canSeeDetailedSellerOrders && sellerOwnerUserId && o.sellerScoutId === sellerOwnerUserId) ||
-        o.commissionSnapshot.allocations.some((a) => a.scoutId === viewerUserId)
-    )
+        normalized.allocations.some((a) => a.scoutId === viewerUserId)
+      );
+    })
     .map((o) => {
       const reqs = addrChangesByOrderId.get(o.id) ?? [];
       const pendingReq = reqs.find((r) => r.status === 'PENDING') ?? null;
@@ -2951,12 +3073,16 @@ export async function getNairaScoutSnapshot(
         o.buyerScoutId === viewerUserId &&
         !(canSeeDetailedSellerOrders && sellerOwnerUserId && o.sellerScoutId === sellerOwnerUserId) &&
         !authCtx.adminRole;
+      const normalizedSnapshot = normalizeCommissionBreakdown(
+        o.commissionSnapshot,
+        Number(o.eligibleMerchandiseKobo)
+      );
       const sanitizedSnapshot: CommissionBreakdown = isBuyerOnly
         ? {
-            ...o.commissionSnapshot,
+            ...normalizedSnapshot,
             allocations: [],
           }
-        : o.commissionSnapshot;
+        : normalizedSnapshot;
       return {
         id: o.id,
         orderGroupId: o.orderGroupId ?? null,
@@ -2978,12 +3104,12 @@ export async function getNairaScoutSnapshot(
         attributionType: o.attributionType as 'direct' | 'referral_card',
         referralEventId: o.referralEventId,
         fulfilmentStatus: o.fulfilmentStatus as OrderFulfilmentStatus,
-        fulfilmentDeadline: o.fulfilmentDeadline.toISOString().slice(0, 10),
-        deliveredAt: o.deliveredAt?.toISOString() ?? null,
-        buyerConfirmedAt: o.buyerConfirmedAt?.toISOString() ?? null,
-        buyerConfirmationDueAt: o.buyerConfirmationDueAt?.toISOString() ?? null,
-        completedAt: o.completedAt?.toISOString() ?? null,
-        createdAt: o.createdAt.toISOString().slice(0, 10),
+        fulfilmentDeadline: safeIsoString(o.fulfilmentDeadline).slice(0, 10),
+        deliveredAt: safeNullableIsoString(o.deliveredAt),
+        buyerConfirmedAt: safeNullableIsoString(o.buyerConfirmedAt),
+        buyerConfirmationDueAt: safeNullableIsoString(o.buyerConfirmationDueAt),
+        completedAt: safeNullableIsoString(o.completedAt),
+        createdAt: safeIsoString(o.createdAt).slice(0, 10),
         commissionSnapshot: sanitizedSnapshot,
         termsSnapshot: o.termsSnapshot ?? null,
         pendingAddressChangeRequest: pendingReq,
@@ -3009,7 +3135,7 @@ export async function getNairaScoutSnapshot(
     status: l.status as LedgerEntryStatus,
     ruleVersion: l.ruleVersion,
     description: l.description,
-    createdAt: l.createdAt.toISOString().slice(0, 10),
+    createdAt: safeIsoString(l.createdAt).slice(0, 10),
     linkedToReference: l.linkedToReference ?? undefined,
   }));
 
@@ -3023,11 +3149,17 @@ export async function getNairaScoutSnapshot(
     0
   );
   const marketplaceCommissionKobo = sellerOrders.reduce(
-    (sum, o) => sum + o.commissionSnapshot.marketplaceCommissionKobo,
+    (sum, o) =>
+      sum +
+      normalizeCommissionBreakdown(o.commissionSnapshot, Number(o.eligibleMerchandiseKobo))
+        .marketplaceCommissionKobo,
     0
   );
   const referralPoolGeneratedKobo = sellerOrders.reduce(
-    (sum, o) => sum + o.commissionSnapshot.referralPoolKobo,
+    (sum, o) =>
+      sum +
+      normalizeCommissionBreakdown(o.commissionSnapshot, Number(o.eligibleMerchandiseKobo))
+        .referralPoolKobo,
     0
   );
 
@@ -3092,54 +3224,79 @@ export async function getNairaScoutSnapshot(
   let publicationCycleEnd: string | undefined;
   let publicationCycleLabel: string | undefined;
   if (sellerProfile) {
-    const cycleWindow = getSellerPublicationCycleWindow({
-      subscriptionPlan: sellerProfile.subscriptionPlan,
-      subscriptionStartedAt: sellerProfile.subscriptionStartedAt,
-      subscriptionExpiresAt: sellerProfile.subscriptionExpiresAt,
-      createdAt: sellerProfile.createdAt,
-    });
-    publicationCycleStart = cycleWindow.cycleStart.toISOString();
-    publicationCycleEnd = cycleWindow.cycleEnd.toISOString();
-    publicationCycleLabel = cycleWindow.label;
-    const pubEventRows = await db
-      .select({
-        id: listingPublicationEvents.id,
-        createdAt: listingPublicationEvents.createdAt,
-      })
-      .from(listingPublicationEvents)
-      .where(
-        and(
-          eq(listingPublicationEvents.sellerProfileId, sellerProfile.id),
-          gte(listingPublicationEvents.createdAt, cycleWindow.cycleStart),
-          lt(listingPublicationEvents.createdAt, cycleWindow.cycleEnd)
-        )
-      );
-    const legacyCount = sellerListingRows.filter(
-      (l) =>
-        l.publishedAt &&
-        l.publishedAt >= cycleWindow.cycleStart &&
-        l.publishedAt < cycleWindow.cycleEnd
-    ).length;
-    monthlyPublicationsUsed = Math.max(pubEventRows.length, legacyCount);
+    try {
+      const cycleWindow = getSellerPublicationCycleWindow({
+        subscriptionPlan: sellerProfile.subscriptionPlan,
+        subscriptionStartedAt: sellerProfile.subscriptionStartedAt,
+        subscriptionExpiresAt: sellerProfile.subscriptionExpiresAt,
+        createdAt: sellerProfile.createdAt,
+      });
+      publicationCycleStart = cycleWindow.cycleStart.toISOString();
+      publicationCycleEnd = cycleWindow.cycleEnd.toISOString();
+      publicationCycleLabel = cycleWindow.label;
+      const pubEventRows = await db
+        .select({
+          id: listingPublicationEvents.id,
+          createdAt: listingPublicationEvents.createdAt,
+        })
+        .from(listingPublicationEvents)
+        .where(
+          and(
+            eq(listingPublicationEvents.sellerProfileId, sellerProfile.id),
+            gte(listingPublicationEvents.createdAt, cycleWindow.cycleStart),
+            lt(listingPublicationEvents.createdAt, cycleWindow.cycleEnd)
+          )
+        );
+      const legacyCount = sellerListingRows.filter(
+        (l) =>
+          l.publishedAt &&
+          safeTimeMs(l.publishedAt) >= cycleWindow.cycleStart.getTime() &&
+          safeTimeMs(l.publishedAt) < cycleWindow.cycleEnd.getTime()
+      ).length;
+      monthlyPublicationsUsed = Math.max(pubEventRows.length, legacyCount);
+    } catch (err) {
+      console.error('[getNairaScoutSnapshot] publication cycle computation failed:', formatPostgresError(err), err);
+    }
   }
 
-  const [cartRowsViewer, viewerAddrRows, viewerNotifPrefRows] = await Promise.all([
+  let cartRowsViewer: Array<{ id: string; expiresAt: Date | string | null }> = [];
+  let viewerAddrRows: Array<typeof buyerAddresses.$inferSelect> = [];
+  let viewerNotifPrefRows: Array<typeof notificationPreferences.$inferSelect> = [];
+  await Promise.all([
     db
       .select({ id: cartItems.id, expiresAt: cartItems.expiresAt })
       .from(cartItems)
-      .where(eq(cartItems.userId, viewerUserId)),
+      .where(eq(cartItems.userId, viewerUserId))
+      .then((r) => {
+        cartRowsViewer = r;
+      })
+      .catch((err) => {
+        console.error('[getNairaScoutSnapshot] cartItems failed:', formatPostgresError(err), err);
+      }),
     db
       .select()
       .from(buyerAddresses)
       .where(eq(buyerAddresses.userId, viewerUserId))
-      .orderBy(desc(buyerAddresses.isDefault), desc(buyerAddresses.createdAt)),
+      .orderBy(desc(buyerAddresses.isDefault), desc(buyerAddresses.createdAt))
+      .then((r) => {
+        viewerAddrRows = r;
+      })
+      .catch((err) => {
+        console.error('[getNairaScoutSnapshot] buyerAddresses failed:', formatPostgresError(err), err);
+      }),
     db
       .select()
       .from(notificationPreferences)
-      .where(eq(notificationPreferences.userId, viewerUserId)),
+      .where(eq(notificationPreferences.userId, viewerUserId))
+      .then((r) => {
+        viewerNotifPrefRows = r;
+      })
+      .catch((err) => {
+        console.error('[getNairaScoutSnapshot] notificationPreferences failed:', formatPostgresError(err), err);
+      }),
   ]);
   const activeCartCount = cartRowsViewer.filter(
-    (c) => c.expiresAt.getTime() > Date.now()
+    (c) => safeTimeMs(c.expiresAt) > Date.now()
   ).length;
   const prefByCode = new Map(viewerNotifPrefRows.map((p) => [p.categoryCode, p]));
   const buyerNotificationPreferences: NotificationPreferenceDTO[] = BUYER_NOTIFICATION_GROUPS.map(
@@ -3156,14 +3313,19 @@ export async function getNairaScoutSnapshot(
     }
   );
   const supportCaseIds = supportRows.map((c) => c.id);
-  const supportMsgRows =
-    supportCaseIds.length > 0
-      ? await db
-          .select()
-          .from(supportCaseMessages)
-          .where(inArray(supportCaseMessages.caseId, supportCaseIds))
-          .orderBy(asc(supportCaseMessages.createdAt))
-      : [];
+  let supportMsgRows: Array<typeof supportCaseMessages.$inferSelect> = [];
+  if (supportCaseIds.length > 0) {
+    try {
+      supportMsgRows = await db
+        .select()
+        .from(supportCaseMessages)
+        .where(inArray(supportCaseMessages.caseId, supportCaseIds))
+        .orderBy(asc(supportCaseMessages.createdAt));
+    } catch (err) {
+      console.error('[getNairaScoutSnapshot] supportCaseMessages failed:', formatPostgresError(err), err);
+      supportMsgRows = [];
+    }
+  }
   const msgsByCaseId = new Map<string, SupportCaseMessageDTO[]>();
   for (const m of supportMsgRows) {
     const arr = msgsByCaseId.get(m.caseId) ?? [];
@@ -3174,9 +3336,20 @@ export async function getNairaScoutSnapshot(
       authorRole: (m.authorRole as SupportCaseMessageDTO['authorRole']) || 'USER',
       message: m.message,
       attachments: Array.isArray(m.attachments) ? m.attachments : [],
-      createdAt: m.createdAt.toISOString(),
+      createdAt: safeIsoString(m.createdAt),
     });
     msgsByCaseId.set(m.caseId, arr);
+  }
+
+  let upstreamAncestry: AncestorNode[] = [];
+  let downstreamGenerations: DownstreamGenerationStat[] = emptyDownstreamStats();
+  try {
+    [upstreamAncestry, downstreamGenerations] = await Promise.all([
+      buildAncestryChainFromDb(db, viewerUserId),
+      computeDownstreamFromDb(db, viewerUserId),
+    ]);
+  } catch (err) {
+    console.error('[getNairaScoutSnapshot] ancestry/downstream failed:', formatPostgresError(err), err);
   }
 
   return {
@@ -3194,8 +3367,8 @@ export async function getNairaScoutSnapshot(
     orders: visibleOrders,
     ledgerEntries,
     wallet: viewerWallet,
-    upstreamAncestry: await buildAncestryChainFromDb(db, viewerUserId),
-    downstreamGenerations: await computeDownstreamFromDb(db, viewerUserId),
+    upstreamAncestry,
+    downstreamGenerations,
     sellerStats: {
       activeListingsCount: sellerListings.filter((l) => l.status === 'PUBLISHED').length,
       draftListingsCount: sellerListings.filter((l) => l.status === 'DRAFT').length,
@@ -3217,10 +3390,10 @@ export async function getNairaScoutSnapshot(
       title: n.title,
       body: n.body,
       actionUrl: n.actionUrl ?? null,
-      createdAt: n.createdAt.toISOString(),
+      createdAt: safeIsoString(n.createdAt),
       isRead: n.isRead,
       read: n.isRead,
-      readAt: n.readAt?.toISOString() ?? null,
+      readAt: safeNullableIsoString(n.readAt),
     })),
     supportCases: supportRows.map((c) => ({
       id: c.id,
@@ -3235,8 +3408,8 @@ export async function getNairaScoutSnapshot(
       attachments: Array.isArray(c.attachments) ? c.attachments : [],
       messages: msgsByCaseId.get(c.id) ?? [],
       status: c.status as SupportCase['status'],
-      updatedAt: c.updatedAt?.toISOString(),
-      createdAt: c.createdAt.toISOString(),
+      updatedAt: safeNullableIsoString(c.updatedAt) ?? undefined,
+      createdAt: safeIsoString(c.createdAt),
     })),
     cartCount: activeCartCount,
     buyerAddresses: viewerAddrRows.map((a) => ({
@@ -3252,8 +3425,8 @@ export async function getNairaScoutSnapshot(
       lga: a.lga,
       landmark: a.landmark ?? null,
       isDefault: a.isDefault,
-      createdAt: a.createdAt.toISOString(),
-      updatedAt: a.updatedAt.toISOString(),
+      createdAt: safeIsoString(a.createdAt),
+      updatedAt: safeIsoString(a.updatedAt),
     })),
     buyerNotificationPreferences,
     allScoutsDirectory,
@@ -4347,7 +4520,7 @@ export async function getScoutCategorySalesSchedule(
     }
 
     const [blockRow] = await db
-      .select({ id: userBlocks.id })
+      .select({ blockerId: userBlocks.blockerId })
       .from(userBlocks)
       .where(
         or(

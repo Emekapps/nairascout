@@ -16,7 +16,7 @@ export default async function CartPage() {
     redirect('/auth/login?next=/cart');
   }
 
-  const userId = snapshot.activeScout.userId;
+  const userId = snapshot.activeScout.id;
   const [cart, addresses, activeSession] = await Promise.all([
     getCartForActor(userId),
     getBuyerAddressesForActor(userId),

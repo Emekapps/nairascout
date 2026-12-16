@@ -1,9 +1,6 @@
 import Link from 'next/link';
-import { cookies } from 'next/headers';
 import { ArrowLeft, Package } from '@/components/icons';
-import { extractSessionIdentityFromRequest } from '@/lib/auth/session';
-import { formatPostgresError, isPostgresConfigured } from '@/lib/db';
-import { ensureUserProvisionedInDb, getNairaScoutSnapshot } from '@/lib/nairascout-store';
+import { loadServerPageSnapshot } from '@/lib/page-snapshot';
 import ProductDetailView from '@/components/products/ProductDetailView';
 
 export const dynamic = 'force-dynamic';
@@ -17,25 +14,11 @@ interface ProductPageProps {
 export default async function ProductDetailPage({ params, searchParams }: ProductPageProps) {
   const { id } = await params;
   const query = await searchParams;
-  const cookieStore = await cookies();
   const explicitRefEvent = query.ref || query.refEvent || null;
-  const onboardingRefEvent = explicitRefEvent || cookieStore.get('ns_ref_event')?.value || null;
-  const onboardingRefScout = query.refScout || cookieStore.get('ns_ref_scout')?.value || null;
-
-  const identity = await extractSessionIdentityFromRequest();
-
-  if (identity && isPostgresConfigured()) {
-    try {
-      await ensureUserProvisionedInDb(identity, {
-        referralEventId: onboardingRefEvent,
-        referralScoutUsername: onboardingRefScout,
-      });
-    } catch (err) {
-      console.error('[ProductDetailPage] PostgreSQL provisioning failed:', formatPostgresError(err), err);
-    }
-  }
-
-  const snapshot = await getNairaScoutSnapshot(identity?.userId ?? null, explicitRefEvent);
+  const snapshot = await loadServerPageSnapshot({
+    referralEventQuery: explicitRefEvent,
+    referralScoutUsername: query.refScout || null,
+  });
   const refEvent = explicitRefEvent;
   const decodedId = decodeURIComponent(id);
   const product =

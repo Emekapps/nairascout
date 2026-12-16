@@ -1,8 +1,6 @@
 import Link from 'next/link';
 import { ArrowLeft, Package } from '@/components/icons';
-import { extractSessionIdentityFromRequest } from '@/lib/auth/session';
-import { formatPostgresError, isPostgresConfigured } from '@/lib/db';
-import { ensureUserProvisionedInDb, getNairaScoutSnapshot } from '@/lib/nairascout-store';
+import { loadServerPageSnapshot } from '@/lib/page-snapshot';
 import ReferToPageView from '@/components/referrals/ReferToPageView';
 
 export const dynamic = 'force-dynamic';
@@ -15,17 +13,7 @@ interface ReferToPageProps {
 export default async function ReferToPage({ params }: ReferToPageProps) {
   const { id } = await params;
   const decodedId = decodeURIComponent(id);
-  const identity = await extractSessionIdentityFromRequest();
-
-  if (identity && isPostgresConfigured()) {
-    try {
-      await ensureUserProvisionedInDb(identity);
-    } catch (err) {
-      console.error('[ReferToPage] PostgreSQL provisioning failed:', formatPostgresError(err), err);
-    }
-  }
-
-  const snapshot = await getNairaScoutSnapshot(identity?.userId ?? null);
+  const snapshot = await loadServerPageSnapshot();
   const product =
     snapshot.products.find((p) => p.id === decodedId || p.productId === decodedId) ??
     snapshot.sellerListings.find((p) => p.id === decodedId || p.productId === decodedId) ??

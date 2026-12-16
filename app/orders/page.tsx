@@ -12,7 +12,7 @@ export default async function OrdersPage() {
     redirect('/auth/login?next=/orders');
   }
 
-  const ordersResult = await listBuyerOrdersForActor(snapshot.activeScout.userId, {
+  const ordersResult = await listBuyerOrdersForActor(snapshot.activeScout.id, {
     limit: 20,
   });
 

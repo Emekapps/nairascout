@@ -85,7 +85,11 @@ export async function loadDbAuthContext(userId: string): Promise<UserAuthContext
       );
     const now = Date.now();
     activeRestrictions = restrictionRows
-      .filter((r) => !r.expiresAt || r.expiresAt.getTime() > now)
+      .filter((r) => {
+        if (!r.expiresAt) return true;
+        const expMs = r.expiresAt instanceof Date ? r.expiresAt.getTime() : new Date(r.expiresAt).getTime();
+        return Number.isNaN(expMs) || expMs > now;
+      })
       .map((r) => ({
         id: r.id,
         scope: r.scope as RestrictionScope,
@@ -94,8 +98,18 @@ export async function loadDbAuthContext(userId: string): Promise<UserAuthContext
         reason: r.reason,
         status: 'ACTIVE',
         imposedBy: r.imposedBy,
-        expiresAt: r.expiresAt?.toISOString() ?? null,
-        createdAt: r.createdAt.toISOString(),
+        expiresAt:
+          r.expiresAt instanceof Date
+            ? r.expiresAt.toISOString()
+            : typeof r.expiresAt === 'string'
+              ? r.expiresAt
+              : null,
+        createdAt:
+          r.createdAt instanceof Date
+            ? r.createdAt.toISOString()
+            : typeof r.createdAt === 'string'
+              ? r.createdAt
+              : new Date().toISOString(),
       }));
   } catch {
     activeRestrictions = [];
@@ -192,35 +206,40 @@ export async function loadDbAuthContext(userId: string): Promise<UserAuthContext
 export async function extractSessionIdentityFromRequest(
   req?: NextRequest
 ): Promise<SupabaseSessionIdentity | null> {
-  const supabase = await createSupabaseServerClient();
-  if (!supabase) {
-    return null;
-  }
-
-  let bearerJwt: string | undefined;
-  if (req) {
-    const auth = req.headers.get('authorization');
-    if (auth?.startsWith('Bearer ')) {
-      bearerJwt = auth.slice(7).trim();
+  try {
+    const supabase = await createSupabaseServerClient();
+    if (!supabase) {
+      return null;
     }
-  }
 
-  const { data, error } = bearerJwt
-    ? await supabase.auth.getUser(bearerJwt)
-    : await supabase.auth.getUser();
+    let bearerJwt: string | undefined;
+    if (req) {
+      const auth = req.headers.get('authorization');
+      if (auth?.startsWith('Bearer ')) {
+        bearerJwt = auth.slice(7).trim();
+      }
+    }
 
-  if (error || !data.user || !data.user.email) {
+    const { data, error } = bearerJwt
+      ? await supabase.auth.getUser(bearerJwt)
+      : await supabase.auth.getUser();
+
+    if (error || !data?.user || !data.user.email) {
+      return null;
+    }
+
+    return {
+      userId: data.user.id,
+      email: data.user.email,
+      emailConfirmedAt: data.user.email_confirmed_at ?? null,
+      phone: data.user.phone?.trim() ? data.user.phone.trim() : null,
+      userMetadata: (data.user.user_metadata as Record<string, unknown>) || {},
+      bearerJwt,
+    };
+  } catch (err) {
+    console.error('[extractSessionIdentityFromRequest] Failed:', err);
     return null;
   }
-
-  return {
-    userId: data.user.id,
-    email: data.user.email,
-    emailConfirmedAt: data.user.email_confirmed_at ?? null,
-    phone: data.user.phone?.trim() ? data.user.phone.trim() : null,
-    userMetadata: (data.user.user_metadata as Record<string, unknown>) || {},
-    bearerJwt,
-  };
 }
 
 // NS-AUT-006: Mandatory Admin TOTP MFA (aal2) assurance check
@@ -229,32 +248,37 @@ export async function getAdminMfaAssurance(req?: NextRequest): Promise<{
   nextLevel: 'aal1' | 'aal2' | null;
   hasVerifiedTotp: boolean;
 }> {
-  const supabase = await createSupabaseServerClient();
-  if (!supabase) {
+  try {
+    const supabase = await createSupabaseServerClient();
+    if (!supabase) {
+      return { currentLevel: null, nextLevel: null, hasVerifiedTotp: false };
+    }
+
+    let bearerJwt: string | undefined;
+    if (req) {
+      const auth = req.headers.get('authorization');
+      if (auth?.startsWith('Bearer ')) {
+        bearerJwt = auth.slice(7).trim();
+      }
+    }
+
+    const [{ data: aalData }, { data: factorsData }] = await Promise.all([
+      supabase.auth.mfa.getAuthenticatorAssuranceLevel(bearerJwt),
+      supabase.auth.mfa.listFactors(),
+    ]);
+
+    const totpFactors = factorsData?.totp ?? [];
+    const hasVerifiedTotp = totpFactors.some((f) => f.status === 'verified');
+
+    return {
+      currentLevel: (aalData?.currentLevel as 'aal1' | 'aal2' | null) ?? null,
+      nextLevel: (aalData?.nextLevel as 'aal1' | 'aal2' | null) ?? null,
+      hasVerifiedTotp,
+    };
+  } catch (err) {
+    console.error('[getAdminMfaAssurance] Failed:', err);
     return { currentLevel: null, nextLevel: null, hasVerifiedTotp: false };
   }
-
-  let bearerJwt: string | undefined;
-  if (req) {
-    const auth = req.headers.get('authorization');
-    if (auth?.startsWith('Bearer ')) {
-      bearerJwt = auth.slice(7).trim();
-    }
-  }
-
-  const [{ data: aalData }, { data: factorsData }] = await Promise.all([
-    supabase.auth.mfa.getAuthenticatorAssuranceLevel(bearerJwt),
-    supabase.auth.mfa.listFactors(),
-  ]);
-
-  const totpFactors = factorsData?.totp ?? [];
-  const hasVerifiedTotp = totpFactors.some((f) => f.status === 'verified');
-
-  return {
-    currentLevel: (aalData?.currentLevel as 'aal1' | 'aal2' | null) ?? null,
-    nextLevel: (aalData?.nextLevel as 'aal1' | 'aal2' | null) ?? null,
-    hasVerifiedTotp,
-  };
 }
 
 export async function assertAdminAal2Session(req?: NextRequest): Promise<void> {
