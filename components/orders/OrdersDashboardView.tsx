@@ -350,7 +350,7 @@ export default function OrdersDashboardView({
                 type="date"
                 value={fromDate}
                 onChange={(e) => setFromDate(e.target.value)}
-                className="flex-1 px-3 py-1.5 bg-background border border-input rounded-xl text-foreground"
+                className="orders-date-input flex-1 min-h-[34px] py-1.5 bg-background border border-input rounded-xl text-foreground"
               />
             </label>
             <label className="flex items-center gap-2 text-[11px] text-muted-foreground">
@@ -359,7 +359,7 @@ export default function OrdersDashboardView({
                 type="date"
                 value={toDate}
                 onChange={(e) => setToDate(e.target.value)}
-                className="flex-1 px-3 py-1.5 bg-background border border-input rounded-xl text-foreground"
+                className="orders-date-input flex-1 min-h-[34px] py-1.5 bg-background border border-input rounded-xl text-foreground"
               />
             </label>
           </div>

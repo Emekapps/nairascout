@@ -584,7 +584,7 @@ export default function MarketplaceView({
           (discoveryShelves.newlyAdded.length > 0 ||
             discoveryShelves.popularProducts.length > 0 ||
             discoveryShelves.recentlyViewed.length > 0) && (
-            <div className="rounded-2xl border border-border bg-card/70 p-3.5 sm:p-4 space-y-3">
+            <div className="space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <button
                   type="button"
@@ -597,7 +597,7 @@ export default function MarketplaceView({
                   ) : (
                     <ChevronRight className="w-4 h-4 text-[#2E5339] dark:text-[#6E9470]" aria-hidden="true" />
                   )}
-                  <span>Discovery Shelves</span>
+                  <span>Discover</span>
                 </button>
 
                 <div className="flex flex-wrap items-center gap-3 text-[11px]">

@@ -225,3 +225,37 @@
   mask-position: center;
 }
 
+.orders-date-input {
+  position: relative;
+  appearance: none;
+  -webkit-appearance: none;
+  -moz-appearance: none;
+  padding-left: 0.875rem;
+  padding-right: 2.5rem;
+  background-repeat: no-repeat;
+  background-position: right 0.875rem center;
+  background-size: 1rem 1rem;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 1024 1024' fill='%23596059'%3E%3Cpath d='M512 661.333333a42.666667 42.666667 0 0 1-30.293333-12.373333l-170.666667-170.666667a42.666667 42.666667 0 1 1 60.586667-60.586666L512 558.933333l140.8-135.68a42.666667 42.666667 0 1 1 58.88 61.44l-170.666667 164.693334a42.666667 42.666667 0 0 1-29.013333 11.946666z'/%3E%3C/svg%3E");
+}
+
+.dark .orders-date-input {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 1024 1024' fill='%23B2B8B2'%3E%3Cpath d='M512 661.333333a42.666667 42.666667 0 0 1-30.293333-12.373333l-170.666667-170.666667a42.666667 42.666667 0 1 1 60.586667-60.586666L512 558.933333l140.8-135.68a42.666667 42.666667 0 1 1 58.88 61.44l-170.666667 164.693334a42.666667 42.666667 0 0 1-29.013333 11.946666z'/%3E%3C/svg%3E");
+}
+
+.orders-date-input::-webkit-date-and-time-value {
+  text-align: left;
+}
+
+.orders-date-input::-webkit-calendar-picker-indicator {
+  position: absolute;
+  right: 0;
+  top: 0;
+  bottom: 0;
+  width: 2.5rem;
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+

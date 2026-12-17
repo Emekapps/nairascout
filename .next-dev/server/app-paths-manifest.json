@@ -1,8 +1,1 @@
-{
-  "/orders/page": "app/orders/page.js",
-  "/guide/page": "app/guide/page.js",
-  "/help/page": "app/help/page.js",
-  "/settings/page": "app/settings/page.js",
-  "/support/page": "app/support/page.js",
-  "/auth/login/page": "app/auth/login/page.js"
-}
+{}
