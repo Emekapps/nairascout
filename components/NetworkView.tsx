@@ -6,18 +6,36 @@ import Link from 'next/link';
 import {
   AlertTriangle,
   Ban,
+  BellOff,
+  BellRing,
   Check,
   CheckCircle2,
+  ChevronDown,
+  Copy,
   Flag,
   GitBranch,
+  History,
+  Link2,
+  Loader2,
   Lock,
+  Paperclip,
   Search,
   Send,
   Store,
+  Upload,
   UserPlus,
   X,
 } from '@/components/icons';
-import type { NairaScoutSnapshot, ProductListing } from '@/lib/nairascout-store';
+import type {
+  NairaScoutSnapshot,
+  ProductListing,
+  ScoutSearchResultItem,
+} from '@/lib/nairascout-store';
+import {
+  ABUSE_REPORT_CATEGORIES,
+  MAX_ABUSE_REPORT_ATTACHMENTS,
+  SCOUTS_INVITATION_MESSAGE_MAX_LENGTH,
+} from '@/lib/scouts-list-governance';
 import { CommissionBreakdown, formatKoboToNaira } from '@/lib/commission-engine';
 import { DEFAULT_LISTING_CATEGORIES_SEED } from '@/lib/constants/nigeria-and-categories';
 import {
@@ -37,19 +55,33 @@ interface NetworkViewProps {
   onExternalSubTabChange?: (tab: NetworkSubTab) => void;
   externalScoutSearch?: string;
   onExternalScoutSearchChange?: (q: string) => void;
-  onInviteScout: (targetScoutId: string, interestCategories?: string[]) => Promise<void>;
+  onInviteScout: (
+    targetScoutId: string,
+    interestCategories?: string[],
+    personalMessage?: string
+  ) => Promise<void>;
   onRespondInvite: (invitationId: string, decision: 'accept' | 'reject' | 'withdraw') => Promise<void>;
   onManageContact: (payload: {
     contactId?: string;
     targetUserId?: string;
     operation: 'remove' | 'block' | 'unblock';
   }) => Promise<void>;
+  onMuteScout?: (targetUserId: string, muted: boolean) => Promise<boolean>;
   onReportAbuse: (payload: {
     reportedUserId: string;
+    invitationId?: string | null;
+    category?: string;
     reason: string;
     description: string;
+    evidencePaths?: string[];
   }) => Promise<boolean>;
   onOpenReferForProduct: (product: ProductListing) => void;
+  onSendReferralToContact?: (payload: {
+    productListingId: string;
+    recipientScoutIds: string[];
+    note: string;
+  }) => Promise<unknown>;
+  onSnapshotUpdated?: (next: NairaScoutSnapshot) => void;
 }
 
 export default function NetworkView({
@@ -62,8 +94,11 @@ export default function NetworkView({
   onInviteScout,
   onRespondInvite,
   onManageContact,
+  onMuteScout,
   onReportAbuse,
   onOpenReferForProduct,
+  onSendReferralToContact,
+  onSnapshotUpdated,
 }: NetworkViewProps) {
   const [localSubTab, setLocalSubTab] = useState<NetworkSubTab>('explorer');
   const [inviteSubTab, setInviteSubTab] = useState<'received' | 'sent'>('received');
@@ -87,9 +122,58 @@ export default function NetworkView({
   const searchDropdownRef = useRef<HTMLDivElement | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [inviteInterests, setInviteInterests] = useState<string[]>([]);
-  const [abuseTarget, setAbuseTarget] = useState<{ userId: string; handle: string } | null>(null);
-  const [abuseReason, setAbuseReason] = useState('Unsolicited spam or harassment');
+  const [personalMessage, setPersonalMessage] = useState('');
+
+  // A3/A4: Remove & Block confirmation modal
+  const [confirmRelAction, setConfirmRelAction] = useState<{
+    operation: 'remove' | 'block';
+    contactId?: string;
+    targetUserId: string;
+    handle: string;
+    displayName: string;
+  } | null>(null);
+
+  // A7: Pre-targeted product picker modal from contact row Share button
+  const [shareTargetContact, setShareTargetContact] = useState<{
+    scoutId: string;
+    handle: string;
+    displayName: string;
+  } | null>(null);
+  const [shareProductQuery, setShareProductQuery] = useState('');
+  const [shareSelectedProductId, setShareSelectedProductId] = useState('');
+  const [shareNote, setShareNote] = useState('');
+  const [shareBusy, setShareBusy] = useState(false);
+
+  // A5: Server-backed cursor-paginated directory search
+  const [serverSearchItems, setServerSearchItems] = useState<ScoutSearchResultItem[] | null>(null);
+  const [serverSearchCursor, setServerSearchCursor] = useState<string | null>(null);
+  const [serverSearchHasMore, setServerSearchHasMore] = useState(false);
+  const [serverSearchLoading, setServerSearchLoading] = useState(false);
+  const [serverSearchError, setServerSearchError] = useState<string | null>(null);
+
+  // B4: Suggested Scouts local dismissal tracking
+  const [dismissedSuggestedIds, setDismissedSuggestedIds] = useState<string[]>([]);
+
+  // B2: External invite link generator
+  const [externalLinkLoading, setExternalLinkLoading] = useState(false);
+  const [generatedExternalUrl, setGeneratedExternalUrl] = useState<string | null>(null);
+  const [externalLinkCopied, setExternalLinkCopied] = useState(false);
+  const [externalLinkError, setExternalLinkError] = useState<string | null>(null);
+
+  // B7: Expanded 8-category abuse report + up to 5 evidence attachments
+  const [abuseTarget, setAbuseTarget] = useState<{
+    userId: string;
+    handle: string;
+    invitationId?: string | null;
+  } | null>(null);
+  const [abuseCategory, setAbuseCategory] = useState<string>(ABUSE_REPORT_CATEGORIES[0]);
   const [abuseDesc, setAbuseDesc] = useState('');
+  const [abuseAttachments, setAbuseAttachments] = useState<Array<{ path: string; name: string }>>([]);
+  const [abuseUploading, setAbuseUploading] = useState(false);
+  const [abuseUploadError, setAbuseUploadError] = useState<string | null>(null);
+
+  // 11.16.4: Relationship History toggle
+  const [showRelationshipHistory, setShowRelationshipHistory] = useState(false);
 
   const platformCategories = useMemo(
     () =>
@@ -168,7 +252,145 @@ export default function NetworkView({
     );
   };
 
+  // A5: Debounced server-backed cursor-paginated Scout search
+  useEffect(() => {
+    if (!snapshot.authenticated || subTab !== 'scouts_list') return;
+    let active = true;
+    const timer = setTimeout(async () => {
+      setServerSearchLoading(true);
+      setServerSearchError(null);
+      try {
+        const params = new URLSearchParams({
+          q: scoutSearch.trim(),
+          limit: '20',
+        });
+        const res = await fetch(`/api/scouts/search?${params.toString()}`);
+        const data = await res.json();
+        if (!active) return;
+        if (!res.ok) {
+          setServerSearchError(data.error || 'Could not search Scouts directory.');
+          return;
+        }
+        setServerSearchItems(Array.isArray(data.items) ? data.items : []);
+        setServerSearchCursor(data.nextCursor ?? null);
+        setServerSearchHasMore(Boolean(data.hasMore));
+      } catch {
+        if (active) setServerSearchError('Network error while searching Scouts.');
+      } finally {
+        if (active) setServerSearchLoading(false);
+      }
+    }, 220);
+    return () => {
+      active = false;
+      clearTimeout(timer);
+    };
+  }, [snapshot.authenticated, subTab, scoutSearch]);
+
+  const handleLoadMoreSearch = async () => {
+    if (!serverSearchCursor || serverSearchLoading) return;
+    setServerSearchLoading(true);
+    try {
+      const params = new URLSearchParams({
+        q: scoutSearch.trim(),
+        cursor: serverSearchCursor,
+        limit: '20',
+      });
+      const res = await fetch(`/api/scouts/search?${params.toString()}`);
+      const data = await res.json();
+      if (res.ok && Array.isArray(data.items)) {
+        setServerSearchItems((prev) => {
+          const existing = new Set((prev ?? []).map((i) => i.userId));
+          const merged = [...(prev ?? [])];
+          for (const item of data.items as ScoutSearchResultItem[]) {
+            if (!existing.has(item.userId)) merged.push(item);
+          }
+          return merged;
+        });
+        setServerSearchCursor(data.nextCursor ?? null);
+        setServerSearchHasMore(Boolean(data.hasMore));
+      }
+    } finally {
+      setServerSearchLoading(false);
+    }
+  };
+
+  const handleDismissSuggested = async (suggestedUserId: string) => {
+    setDismissedSuggestedIds((prev) => [...prev, suggestedUserId]);
+    try {
+      await fetch('/api/scouts/search', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'NairaScout' },
+        body: JSON.stringify({ suggestedUserId }),
+      });
+    } catch {
+      // Optimistic hide preserved
+    }
+  };
+
+  const handleCreateExternalInviteLink = async () => {
+    setExternalLinkLoading(true);
+    setExternalLinkError(null);
+    setExternalLinkCopied(false);
+    try {
+      const res = await fetch('/api/scouts/invite-links', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'NairaScout' },
+        body: JSON.stringify({
+          interestCategories: inviteInterests,
+          personalMessage: personalMessage.trim() || null,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setExternalLinkError(data.error || 'Could not generate invite link.');
+        return;
+      }
+      const origin = typeof window !== 'undefined' ? window.location.origin : '';
+      const fullUrl = `${origin}${data.inviteUrlPath || ''}`;
+      setGeneratedExternalUrl(fullUrl);
+      if (data.snapshot && onSnapshotUpdated) {
+        onSnapshotUpdated(data.snapshot);
+      }
+    } catch {
+      setExternalLinkError('Network error while creating invite link.');
+    } finally {
+      setExternalLinkLoading(false);
+    }
+  };
+
+  const handleUploadAbuseEvidence = async (file: File) => {
+    if (abuseAttachments.length >= MAX_ABUSE_REPORT_ATTACHMENTS) {
+      setAbuseUploadError(`Maximum ${MAX_ABUSE_REPORT_ATTACHMENTS} evidence files allowed.`);
+      return;
+    }
+    setAbuseUploading(true);
+    setAbuseUploadError(null);
+    try {
+      const fd = new FormData();
+      fd.append('file', file);
+      const res = await fetch('/api/scouts/reports/attachments', {
+        method: 'POST',
+        headers: { 'X-Requested-With': 'NairaScout' },
+        body: fd,
+      });
+      const data = await res.json();
+      if (!res.ok || !data?.attachment?.path) {
+        setAbuseUploadError(data.error || 'Could not upload evidence file.');
+        return;
+      }
+      setAbuseAttachments((prev) => [
+        ...prev,
+        { path: String(data.attachment.path), name: String(data.attachment.name || file.name) },
+      ]);
+    } catch {
+      setAbuseUploadError('Network error while uploading evidence file.');
+    } finally {
+      setAbuseUploading(false);
+    }
+  };
+
   const filteredDirectory = useMemo(() => {
+    if (serverSearchItems) return serverSearchItems;
     const q = scoutSearch.trim().toLowerCase();
     return snapshot.allScoutsDirectory.filter(
       (s) =>
@@ -178,7 +400,29 @@ export default function NetworkView({
         (s.locationState || '').toLowerCase().includes(q) ||
         (s.locationLga || '').toLowerCase().includes(q)
     );
-  }, [snapshot.allScoutsDirectory, scoutSearch]);
+  }, [serverSearchItems, snapshot.allScoutsDirectory, scoutSearch]);
+
+  const visibleSuggestedScouts = useMemo(
+    () =>
+      (snapshot.suggestedScouts ?? []).filter(
+        (s) => !dismissedSuggestedIds.includes(s.userId)
+      ),
+    [snapshot.suggestedScouts, dismissedSuggestedIds]
+  );
+
+  const shareableProducts = useMemo(() => {
+    const q = shareProductQuery.trim().toLowerCase();
+    return snapshot.products.filter(
+      (p) =>
+        p.status === 'PUBLISHED' &&
+        !p.isStorePaused &&
+        p.stock > 0 &&
+        (!q ||
+          p.title.toLowerCase().includes(q) ||
+          p.category.toLowerCase().includes(q) ||
+          p.sellerName.toLowerCase().includes(q))
+    );
+  }, [snapshot.products, shareProductQuery]);
 
   const receivedInvites = snapshot.invitations.filter(
     (i) => i.direction === 'incoming' && i.status === 'pending'
@@ -190,12 +434,17 @@ export default function NetworkView({
     if (!abuseTarget || !abuseDesc.trim()) return;
     const ok = await onReportAbuse({
       reportedUserId: abuseTarget.userId,
-      reason: abuseReason,
+      invitationId: abuseTarget.invitationId ?? null,
+      category: abuseCategory,
+      reason: abuseCategory,
       description: abuseDesc,
+      evidencePaths: abuseAttachments.map((a) => a.path),
     });
     if (ok) {
       setAbuseTarget(null);
       setAbuseDesc('');
+      setAbuseAttachments([]);
+      setAbuseUploadError(null);
     }
   };
 
@@ -511,79 +760,197 @@ export default function NetworkView({
                       invitation.
                     </div>
                   ) : (
-                    snapshot.scoutsList.map((contact) => (
-                      <div
-                        key={contact.contactId}
-                        className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
-                      >
-                        <UserIdentityRow
-                          avatarUrl={contact.avatarUrl}
-                          displayName={contact.displayName}
-                          username={contact.handle}
-                          badge={
-                            contact.hasActiveSellerBadge ? (
-                              <span className="inline-flex items-center gap-1 text-[11px] font-medium text-success shrink-0">
-                                <Store className="w-3 h-3" aria-hidden="true" />
-                                Seller
-                              </span>
-                            ) : undefined
-                          }
-                          subtitle={`${contact.city} · Added ${contact.addedAt}`}
-                        />
+                    snapshot.scoutsList.map((contact) => {
+                      const isMuted = Boolean(contact.isMutedByViewer);
+                      return (
+                        <div
+                          key={contact.contactId}
+                          className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                        >
+                          <UserIdentityRow
+                            avatarUrl={contact.avatarUrl}
+                            displayName={contact.displayName}
+                            username={contact.handle}
+                            badge={
+                              <>
+                                {contact.hasActiveSellerBadge && (
+                                  <span className="inline-flex items-center gap-1 text-[11px] font-medium text-success shrink-0">
+                                    <Store className="w-3 h-3" aria-hidden="true" />
+                                    Seller
+                                  </span>
+                                )}
+                                {isMuted && (
+                                  <span className="inline-flex items-center gap-1 text-[10px] font-medium text-muted-foreground bg-muted px-1.5 py-0.5 rounded shrink-0">
+                                    <BellOff className="w-2.5 h-2.5" aria-hidden="true" />
+                                    Muted
+                                  </span>
+                                )}
+                              </>
+                            }
+                            subtitle={`${contact.city} · Added ${contact.addedAt}`}
+                          />
 
-                        <div className="flex flex-wrap items-center gap-2 shrink-0">
-                          {snapshot.products[0] && (
+                          <div className="flex flex-wrap items-center gap-2 shrink-0">
+                            {snapshot.products.length > 0 && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  const firstAvail =
+                                    snapshot.products.find(
+                                      (p) => p.status === 'PUBLISHED' && !p.isStorePaused && p.stock > 0
+                                    ) ?? snapshot.products[0];
+                                  setShareTargetContact({
+                                    scoutId: contact.scoutId,
+                                    handle: contact.handle,
+                                    displayName: contact.displayName,
+                                  });
+                                  setShareSelectedProductId(firstAvail?.id || '');
+                                  setShareProductQuery('');
+                                  setShareNote('');
+                                }}
+                                className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold text-primary-foreground bg-primary border border-primary-border rounded-lg hover:bg-primary/90 cursor-pointer"
+                              >
+                                <Send className="w-3 h-3" aria-hidden="true" />
+                                Share
+                              </button>
+                            )}
+                            {onMuteScout && (
+                              <button
+                                type="button"
+                                disabled={busyId === `mute-${contact.scoutId}`}
+                                title={
+                                  isMuted
+                                    ? 'Unmute referral & invitation notifications from this Scout'
+                                    : 'Mute notifications from this Scout (keeps them on your Scouts List)'
+                                }
+                                onClick={async () => {
+                                  setBusyId(`mute-${contact.scoutId}`);
+                                  await onMuteScout(contact.scoutId, !isMuted);
+                                  setBusyId(null);
+                                }}
+                                className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium border border-border rounded-lg text-muted-foreground hover:bg-muted hover:text-foreground cursor-pointer"
+                              >
+                                {isMuted ? (
+                                  <>
+                                    <BellRing className="w-3 h-3" aria-hidden="true" />
+                                    Unmute
+                                  </>
+                                ) : (
+                                  <>
+                                    <BellOff className="w-3 h-3" aria-hidden="true" />
+                                    Mute
+                                  </>
+                                )}
+                              </button>
+                            )}
                             <button
                               type="button"
-                              onClick={() => onOpenReferForProduct(snapshot.products[0])}
-                              className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold text-primary-foreground bg-primary border border-primary-border rounded-lg hover:bg-primary/90 cursor-pointer"
+                              onClick={() =>
+                                setConfirmRelAction({
+                                  operation: 'remove',
+                                  contactId: contact.contactId,
+                                  targetUserId: contact.scoutId,
+                                  handle: contact.handle,
+                                  displayName: contact.displayName,
+                                })
+                              }
+                              className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium border border-border rounded-lg text-muted-foreground hover:bg-muted hover:text-foreground cursor-pointer"
                             >
-                              <Send className="w-3 h-3" aria-hidden="true" />
-                              Share
+                              <X className="w-3 h-3" aria-hidden="true" />
+                              Remove
                             </button>
-                          )}
-                          <button
-                            type="button"
-                            onClick={() =>
-                              onManageContact({
-                                contactId: contact.contactId,
-                                operation: 'remove',
-                              })
-                            }
-                            className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium border border-border rounded-lg text-muted-foreground hover:bg-muted hover:text-foreground cursor-pointer"
-                          >
-                            <X className="w-3 h-3" aria-hidden="true" />
-                            Remove
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() =>
-                              onManageContact({
-                                targetUserId: contact.scoutId,
-                                operation: 'block',
-                              })
-                            }
-                            className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium border border-destructive/30 rounded-lg text-destructive hover:bg-destructive/10 cursor-pointer"
-                          >
-                            <Ban className="w-3 h-3" aria-hidden="true" />
-                            Block
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() =>
-                              setAbuseTarget({ userId: contact.scoutId, handle: contact.handle })
-                            }
-                            className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium border border-border rounded-lg text-muted-foreground hover:text-foreground cursor-pointer"
-                          >
-                            <Flag className="w-3 h-3" aria-hidden="true" />
-                            Report
-                          </button>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setConfirmRelAction({
+                                  operation: 'block',
+                                  targetUserId: contact.scoutId,
+                                  handle: contact.handle,
+                                  displayName: contact.displayName,
+                                })
+                              }
+                              className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium border border-destructive/30 rounded-lg text-destructive hover:bg-destructive/10 cursor-pointer"
+                            >
+                              <Ban className="w-3 h-3" aria-hidden="true" />
+                              Block
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setAbuseTarget({ userId: contact.scoutId, handle: contact.handle })
+                              }
+                              className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium border border-border rounded-lg text-muted-foreground hover:text-foreground cursor-pointer"
+                            >
+                              <Flag className="w-3 h-3" aria-hidden="true" />
+                              Report
+                            </button>
+                          </div>
                         </div>
-                      </div>
-                    ))
+                      );
+                    })
                   )}
                 </div>
               </section>
+
+              {/* NS-PRD11-002 (B4): Dismissible Suggested Scouts (strictly PUBLIC operational accounts) */}
+              {visibleSuggestedScouts.length > 0 && (
+                <section className="space-y-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <h2 className="font-sans text-base font-bold text-foreground">
+                      Suggested Scouts
+                    </h2>
+                    <span className="text-[11px] text-muted-foreground">
+                      Public profiles matched by interests
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    {visibleSuggestedScouts.map((s) => (
+                      <div
+                        key={`suggested-${s.userId}`}
+                        className="bg-card border border-border rounded-2xl p-3.5 flex items-start justify-between gap-3"
+                      >
+                        <div className="min-w-0 space-y-1.5">
+                          <UserIdentityRow
+                            avatarUrl={s.avatarUrl}
+                            displayName={s.displayName}
+                            username={s.username}
+                            size="sm"
+                            subtitle={`${s.locationState || 'Nigeria'} · ${s.workingWithCount} Scouts`}
+                          />
+                          {s.preferredCategories && s.preferredCategories.length > 0 && (
+                            <p className="text-[11px] text-muted-foreground truncate">
+                              {s.preferredCategories.slice(0, 3).join(' · ')}
+                            </p>
+                          )}
+                        </div>
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          <button
+                            type="button"
+                            disabled={busyId === s.userId}
+                            onClick={async () => {
+                              setBusyId(s.userId);
+                              await onInviteScout(s.userId, inviteInterests, personalMessage);
+                              setBusyId(null);
+                            }}
+                            className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-semibold text-primary-foreground bg-primary border border-primary-border rounded-lg hover:bg-primary/90 cursor-pointer"
+                          >
+                            <UserPlus className="w-3 h-3" aria-hidden="true" />
+                            Invite
+                          </button>
+                          <button
+                            type="button"
+                            aria-label={`Dismiss @${s.username}`}
+                            onClick={() => void handleDismissSuggested(s.userId)}
+                            className="p-1 text-muted-foreground hover:text-foreground rounded-md cursor-pointer"
+                          >
+                            <X className="w-3.5 h-3.5" aria-hidden="true" />
+                          </button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </section>
+              )}
 
               {/* Sanitized Scout Search */}
               <section className="space-y-4">
@@ -687,7 +1054,11 @@ export default function NetworkView({
                                       disabled={busyId === scout.userId}
                                       onClick={async () => {
                                         setBusyId(scout.userId);
-                                        await onInviteScout(scout.userId, inviteInterests);
+                                        await onInviteScout(
+                                          scout.userId,
+                                          inviteInterests,
+                                          personalMessage
+                                        );
                                         setBusyId(null);
                                         setSearchFocused(false);
                                       }}
@@ -707,100 +1078,227 @@ export default function NetworkView({
                   </div>
                 </div>
 
-                {/* NS-UI-336: Optional Product Interest Category Tags for Invitations */}
-                <div className="rounded-xl border border-border bg-card/70 p-3 space-y-2">
-                  <p className="text-[11px] font-semibold text-foreground">
-                    Tag product categories for invited Scouts (optional)
-                  </p>
-                  <div className="flex flex-wrap gap-1.5">
-                    {platformCategories.map((cat) => {
-                      const active = inviteInterests.includes(cat);
-                      return (
+                {/* NS-UI-336 & NS-PRD11-005: Category Tags, Optional 250-char Personal Message & External Shareable Invite Link */}
+                <div className="rounded-2xl border border-border bg-card/70 p-4 space-y-3">
+                  <div className="space-y-2">
+                    <p className="text-[11px] font-semibold text-foreground">
+                      Tag product categories for invited Scouts (optional)
+                    </p>
+                    <div className="flex flex-wrap gap-1.5">
+                      {platformCategories.map((cat) => {
+                        const active = inviteInterests.includes(cat);
+                        return (
+                          <button
+                            key={`inv-cat-${cat}`}
+                            type="button"
+                            onClick={() => toggleInviteInterest(cat)}
+                            className={`px-2.5 py-1 rounded-lg text-[11px] border transition-colors cursor-pointer ${
+                              active
+                                ? 'bg-[#2E5339] text-white border-[#2E5339] dark:bg-[#3A6B49] dark:border-[#3A6B49] font-semibold'
+                                : 'bg-background text-foreground border-border hover:bg-muted'
+                            }`}
+                          >
+                            {cat}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  <div className="space-y-1.5 pt-2 border-t border-border">
+                    <div className="flex items-center justify-between text-[11px]">
+                      <label htmlFor="invite-personal-msg" className="font-semibold text-foreground">
+                        Optional personal note (plain text, max {SCOUTS_INVITATION_MESSAGE_MAX_LENGTH} chars)
+                      </label>
+                      <span className="font-numeric text-muted-foreground tabular-nums">
+                        {personalMessage.length}/{SCOUTS_INVITATION_MESSAGE_MAX_LENGTH}
+                      </span>
+                    </div>
+                    <input
+                      id="invite-personal-msg"
+                      type="text"
+                      maxLength={SCOUTS_INVITATION_MESSAGE_MAX_LENGTH}
+                      value={personalMessage}
+                      onChange={(e) => setPersonalMessage(e.target.value)}
+                      placeholder="Introduce yourself or share what categories you promote..."
+                      className="w-full px-3 py-2 text-xs bg-background text-foreground border border-input rounded-xl focus:outline-none focus:border-ring"
+                    />
+                  </div>
+
+                  <div className="pt-2 border-t border-border space-y-2">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <p className="text-[11px] font-semibold text-foreground">
+                          Shareable External Invite Link (30-day expiry)
+                        </p>
+                        <p className="text-[11px] text-muted-foreground">
+                          Invite a trusted person outside the directory via WhatsApp or link copy.
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        disabled={externalLinkLoading}
+                        onClick={() => void handleCreateExternalInviteLink()}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-primary-foreground bg-primary border border-primary-border rounded-lg hover:bg-primary/90 cursor-pointer disabled:opacity-50"
+                      >
+                        {externalLinkLoading ? (
+                          <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
+                        ) : (
+                          <Link2 className="w-3.5 h-3.5" aria-hidden="true" />
+                        )}
+                        Generate Invite Link
+                      </button>
+                    </div>
+                    {externalLinkError && (
+                      <p className="text-[11px] text-destructive">{externalLinkError}</p>
+                    )}
+                    {generatedExternalUrl && (
+                      <div className="flex flex-wrap items-center gap-2 p-2.5 rounded-xl bg-background border border-border text-xs">
+                        <span className="flex-1 min-w-[160px] truncate font-mono text-[11px] text-foreground">
+                          {generatedExternalUrl}
+                        </span>
                         <button
-                          key={`inv-cat-${cat}`}
                           type="button"
-                          onClick={() => toggleInviteInterest(cat)}
-                          className={`px-2.5 py-1 rounded-lg text-[11px] border transition-colors cursor-pointer ${
-                            active
-                              ? 'bg-[#2E5339] text-white border-[#2E5339] dark:bg-[#3A6B49] dark:border-[#3A6B49] font-semibold'
-                              : 'bg-background text-foreground border-border hover:bg-muted'
-                          }`}
+                          onClick={async () => {
+                            await navigator.clipboard?.writeText(generatedExternalUrl);
+                            setExternalLinkCopied(true);
+                          }}
+                          className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-semibold border border-border rounded-lg hover:bg-muted cursor-pointer"
                         >
-                          {cat}
+                          <Copy className="w-3 h-3" aria-hidden="true" />
+                          {externalLinkCopied ? 'Copied' : 'Copy'}
                         </button>
-                      );
-                    })}
+                        <a
+                          href={`https://wa.me/?text=${encodeURIComponent(
+                            `Join my Scouts List on NairaScout: ${generatedExternalUrl}`
+                          )}`}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-semibold text-white bg-[#2E5339] rounded-lg hover:opacity-90"
+                        >
+                          WhatsApp
+                        </a>
+                      </div>
+                    )}
                   </div>
                 </div>
 
-                <div className="bg-card border border-border rounded-2xl divide-y divide-border max-h-[380px] overflow-y-auto">
-                  {filteredDirectory.map((scout) => {
-                    const alreadyContact = snapshot.scoutsList.some(
-                      (c) => c.scoutId === scout.userId
-                    );
-                    const pendingInv = snapshot.invitations.some(
-                      (i) => i.otherScoutId === scout.userId && i.status === 'pending'
-                    );
-                    return (
-                      <div
-                        key={scout.userId}
-                        className="p-4 flex items-center justify-between gap-4"
-                      >
-                        <UserIdentityRow
-                          avatarUrl={scout.avatarUrl}
-                          displayName={scout.displayName}
-                          username={scout.username}
-                          badge={
-                            <>
-                              {scout.hasActiveSellerBadge && (
-                                <span className="text-[11px] font-medium text-foreground shrink-0">
-                                  Seller
-                                </span>
-                              )}
-                              {scout.isSellerVerified && (
-                                <span className="text-[11px] font-semibold text-success shrink-0">
-                                  · KYC Verified
-                                </span>
-                              )}
-                            </>
-                          }
-                          subtitle={`${
-                            scout.locationState
-                              ? [scout.locationLga, scout.locationState].filter(Boolean).join(', ')
-                              : 'Private location'
-                          } · Working with ${scout.workingWithCount} Scouts · ${scout.totalSoldUnits} units sold${
-                            scout.preferredCategories && scout.preferredCategories.length > 0
-                              ? ` · ${scout.preferredCategories.slice(0, 2).join(', ')}`
-                              : ''
-                          }`}
-                        />
+                {serverSearchError && (
+                  <p className="text-xs text-destructive px-1">{serverSearchError}</p>
+                )}
 
-                        <div className="shrink-0">
-                          {alreadyContact ? (
-                            <span className="text-xs font-semibold text-success">In Contacts</span>
-                          ) : pendingInv ? (
-                            <span className="text-xs text-amber-600 dark:text-amber-400">
-                              Pending
-                            </span>
-                          ) : (
+                <div className="bg-card border border-border rounded-2xl divide-y divide-border max-h-[420px] overflow-y-auto">
+                  {serverSearchLoading && filteredDirectory.length === 0 ? (
+                    <div className="p-6 text-center text-xs text-muted-foreground flex items-center justify-center gap-2">
+                      <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
+                      Searching Scouts directory...
+                    </div>
+                  ) : filteredDirectory.length === 0 ? (
+                    <div className="p-6 text-center text-xs text-muted-foreground">
+                      No Scouts found matching your search.
+                    </div>
+                  ) : (
+                    filteredDirectory.map((scout) => {
+                      const serverRel =
+                        'relationshipStatus' in scout
+                          ? (scout as ScoutSearchResultItem).relationshipStatus
+                          : undefined;
+                      const alreadyContact =
+                        serverRel === 'CONTACT' ||
+                        snapshot.scoutsList.some((c) => c.scoutId === scout.userId);
+                      const pendingInv =
+                        serverRel === 'PENDING_OUTGOING' ||
+                        serverRel === 'PENDING_INCOMING' ||
+                        snapshot.invitations.some(
+                          (i) => i.otherScoutId === scout.userId && i.status === 'pending'
+                        );
+                      return (
+                        <div
+                          key={scout.userId}
+                          className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                        >
+                          <UserIdentityRow
+                            avatarUrl={scout.avatarUrl}
+                            displayName={scout.displayName}
+                            username={scout.username}
+                            badge={
+                              <>
+                                {scout.hasActiveSellerBadge && (
+                                  <span className="text-[11px] font-medium text-foreground shrink-0">
+                                    Seller
+                                  </span>
+                                )}
+                                {scout.isSellerVerified && (
+                                  <span className="text-[11px] font-semibold text-success shrink-0">
+                                    · KYC Verified
+                                  </span>
+                                )}
+                              </>
+                            }
+                            subtitle={`${
+                              scout.locationState
+                                ? [scout.locationLga, scout.locationState].filter(Boolean).join(', ')
+                                : 'Private location'
+                            } · Working with ${scout.workingWithCount} Scouts · ${scout.totalSoldUnits} units sold${
+                              scout.preferredCategories && scout.preferredCategories.length > 0
+                                ? ` · ${scout.preferredCategories.slice(0, 2).join(', ')}`
+                                : ''
+                            }`}
+                          />
+
+                          <div className="flex items-center gap-2 shrink-0">
+                            {alreadyContact ? (
+                              <span className="text-xs font-semibold text-success">In Contacts</span>
+                            ) : pendingInv ? (
+                              <span className="text-xs text-amber-600 dark:text-amber-400">
+                                Pending
+                              </span>
+                            ) : (
+                              <button
+                                type="button"
+                                disabled={busyId === scout.userId}
+                                onClick={async () => {
+                                  setBusyId(scout.userId);
+                                  await onInviteScout(
+                                    scout.userId,
+                                    inviteInterests,
+                                    personalMessage
+                                  );
+                                  setBusyId(null);
+                                }}
+                                className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-semibold text-primary-foreground bg-primary border border-primary-border rounded-lg hover:bg-primary/90 cursor-pointer"
+                              >
+                                <UserPlus className="w-3.5 h-3.5" aria-hidden="true" />
+                                Invite
+                              </button>
+                            )}
                             <button
                               type="button"
-                              disabled={busyId === scout.userId}
-                              onClick={async () => {
-                                setBusyId(scout.userId);
-                                await onInviteScout(scout.userId, inviteInterests);
-                                setBusyId(null);
-                              }}
-                              className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-semibold text-primary-foreground bg-primary border border-primary-border rounded-lg hover:bg-primary/90 cursor-pointer"
+                              title={`Report @${scout.username}`}
+                              onClick={() =>
+                                setAbuseTarget({ userId: scout.userId, handle: scout.username })
+                              }
+                              className="inline-flex items-center gap-1 px-2 py-1.5 text-xs font-medium border border-border rounded-lg text-muted-foreground hover:text-foreground cursor-pointer"
                             >
-                              <UserPlus className="w-3.5 h-3.5" aria-hidden="true" />
-                              Invite
+                              <Flag className="w-3.5 h-3.5" aria-hidden="true" />
                             </button>
-                          )}
+                          </div>
                         </div>
-                      </div>
-                    );
-                  })}
+                      );
+                    })
+                  )}
+                  {serverSearchHasMore && (
+                    <div className="p-3 text-center">
+                      <button
+                        type="button"
+                        disabled={serverSearchLoading}
+                        onClick={() => void handleLoadMoreSearch()}
+                        className="px-4 py-1.5 text-xs font-semibold border border-border rounded-lg hover:bg-muted cursor-pointer disabled:opacity-50"
+                      >
+                        {serverSearchLoading ? 'Loading...' : 'Load More Scouts'}
+                      </button>
+                    </div>
+                  )}
                 </div>
               </section>
             </div>
@@ -855,7 +1353,31 @@ export default function NetworkView({
                               size="sm"
                               subtitle={`${inv.otherCity} · Expires ${inv.expiresAt}`}
                             />
+                            <button
+                              type="button"
+                              title={`Report invitation from @${inv.otherHandle}`}
+                              onClick={() =>
+                                setAbuseTarget({
+                                  userId: inv.senderId,
+                                  handle: inv.otherHandle,
+                                  invitationId: inv.id,
+                                })
+                              }
+                              className="p-1.5 text-muted-foreground hover:text-destructive rounded-lg cursor-pointer shrink-0"
+                            >
+                              <Flag className="w-3.5 h-3.5" aria-hidden="true" />
+                            </button>
                           </div>
+                          {inv.personalMessage && (
+                            <p className="text-xs italic text-muted-foreground bg-muted/40 px-3 py-2 rounded-xl border border-border">
+                              &ldquo;{inv.personalMessage}&rdquo;
+                            </p>
+                          )}
+                          {inv.interestCategories && inv.interestCategories.length > 0 && (
+                            <p className="text-[11px] text-muted-foreground">
+                              Interests: {inv.interestCategories.join(', ')}
+                            </p>
+                          )}
                           <div className="flex gap-2">
                             <button
                               type="button"
@@ -891,19 +1413,51 @@ export default function NetworkView({
                             size="sm"
                             subtitle={`${inv.otherCity} · Expires ${inv.expiresAt}`}
                           />
-                          <span className="text-xs capitalize text-muted-foreground shrink-0">
-                            {inv.status}
-                          </span>
+                          <div className="flex items-center gap-1.5 shrink-0">
+                            {inv.invitationChannel === 'EXTERNAL_LINK' && (
+                              <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-muted text-muted-foreground">
+                                External Link
+                              </span>
+                            )}
+                            <span className="text-xs capitalize text-muted-foreground">
+                              {inv.status}
+                            </span>
+                          </div>
                         </div>
-                        {inv.status === 'pending' && (
-                          <button
-                            type="button"
-                            onClick={() => onRespondInvite(inv.id, 'withdraw')}
-                            className="px-3 py-1.5 text-xs font-medium border border-border rounded-lg text-muted-foreground hover:text-foreground cursor-pointer"
-                          >
-                            Withdraw
-                          </button>
+                        {inv.personalMessage && (
+                          <p className="text-xs italic text-muted-foreground bg-muted/40 px-3 py-2 rounded-xl border border-border">
+                            &ldquo;{inv.personalMessage}&rdquo;
+                          </p>
                         )}
+                        <div className="flex flex-wrap items-center gap-2">
+                          {inv.status === 'pending' && (
+                            <button
+                              type="button"
+                              onClick={() => onRespondInvite(inv.id, 'withdraw')}
+                              className="px-3 py-1.5 text-xs font-medium border border-border rounded-lg text-muted-foreground hover:text-foreground cursor-pointer"
+                            >
+                              Withdraw
+                            </button>
+                          )}
+                          {inv.status === 'pending' &&
+                            inv.invitationChannel === 'EXTERNAL_LINK' &&
+                            inv.invitationToken && (
+                              <button
+                                type="button"
+                                onClick={async () => {
+                                  const origin =
+                                    typeof window !== 'undefined' ? window.location.origin : '';
+                                  await navigator.clipboard?.writeText(
+                                    `${origin}/invite/${inv.invitationToken}`
+                                  );
+                                }}
+                                className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium border border-border rounded-lg hover:bg-muted cursor-pointer"
+                              >
+                                <Copy className="w-3 h-3" aria-hidden="true" />
+                                Copy Link
+                              </button>
+                            )}
+                        </div>
                       </div>
                     ))}
                   </div>
@@ -932,8 +1486,52 @@ export default function NetworkView({
                   href="/settings/privacy"
                   className="inline-block text-xs font-semibold text-foreground hover:underline"
                 >
-                  Configure privacy &amp; unblock users →
+                  Configure privacy, muted Scouts &amp; unblock users →
                 </Link>
+              </div>
+
+              {/* NS-PRD11-016 (11.16.4): Relationship History Audit Log */}
+              <div className="bg-card border border-border rounded-2xl p-5 space-y-3">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <History className="w-4 h-4 text-muted-foreground" aria-hidden="true" />
+                    <h3 className="font-sans text-sm font-semibold text-foreground">
+                      Relationship History ({snapshot.relationshipHistory?.length ?? 0})
+                    </h3>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setShowRelationshipHistory((v) => !v)}
+                    className="text-xs font-semibold text-[#2E5339] dark:text-[#6E9470] hover:underline cursor-pointer"
+                  >
+                    {showRelationshipHistory ? 'Hide' : 'View'}
+                  </button>
+                </div>
+                {showRelationshipHistory && (
+                  !snapshot.relationshipHistory || snapshot.relationshipHistory.length === 0 ? (
+                    <p className="text-xs text-muted-foreground">
+                      No relationship or invitation events recorded yet.
+                    </p>
+                  ) : (
+                    <div className="divide-y divide-border max-h-64 overflow-y-auto">
+                      {snapshot.relationshipHistory.map((h) => (
+                        <div key={h.id} className="py-2 text-xs space-y-0.5">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="font-semibold text-foreground">
+                              {h.eventType.replace(/_/g, ' ')} · @{h.otherHandle}
+                            </span>
+                            <span className="text-[10px] font-numeric text-muted-foreground">
+                              {h.createdAt.slice(0, 10)}
+                            </span>
+                          </div>
+                          {h.reason && (
+                            <p className="text-[11px] text-muted-foreground">{h.reason}</p>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  )
+                )}
               </div>
             </div>
           </div>
@@ -1170,7 +1768,212 @@ export default function NetworkView({
         </div>
       )}
 
-      {/* Report Abuse Modal */}
+      {/* NS-PRD11-012 & 016 (A3 & A4): Confirmation Modal before Remove or Block */}
+      {confirmRelAction && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Confirm relationship update"
+          className="fixed inset-0 z-50 bg-black/55 backdrop-blur-xs flex items-center justify-center p-4"
+        >
+          <div className="bg-card text-card-foreground border border-border rounded-2xl max-w-md w-full p-6 space-y-4">
+            <div className="flex items-center justify-between gap-2">
+              <h3 className="font-sans text-lg font-bold text-foreground">
+                {confirmRelAction.operation === 'block'
+                  ? `Block @${confirmRelAction.handle}?`
+                  : `Remove @${confirmRelAction.handle} from Scouts List?`}
+              </h3>
+              <button
+                type="button"
+                onClick={() => setConfirmRelAction(null)}
+                className="p-1 text-muted-foreground hover:text-foreground cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            <p className="text-xs text-muted-foreground leading-relaxed">
+              {confirmRelAction.operation === 'block'
+                ? 'Blocking will reciprocally remove your Scouts List connection, cancel any pending invitations between you, and prevent future invitations or product shares between both accounts. Historical commission records and ancestry remain preserved.'
+                : 'Removing a contact reciprocally closes the active Scouts List connection for both Scouts. Your permanent referral ancestry and historical ledger entries remain untouched.'}
+            </p>
+            <div className="flex justify-end gap-2 pt-2">
+              <button
+                type="button"
+                onClick={() => setConfirmRelAction(null)}
+                className="px-4 py-2 text-xs font-medium border border-border rounded-xl hover:bg-muted cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={busyId === 'confirm-rel'}
+                onClick={async () => {
+                  setBusyId('confirm-rel');
+                  await onManageContact({
+                    contactId: confirmRelAction.contactId,
+                    targetUserId: confirmRelAction.targetUserId,
+                    operation: confirmRelAction.operation,
+                  });
+                  setBusyId(null);
+                  setConfirmRelAction(null);
+                }}
+                className={`px-4 py-2 text-xs font-semibold rounded-xl cursor-pointer ${
+                  confirmRelAction.operation === 'block'
+                    ? 'bg-destructive text-destructive-foreground'
+                    : 'bg-primary text-primary-foreground border border-primary-border'
+                }`}
+              >
+                {confirmRelAction.operation === 'block' ? 'Confirm Block' : 'Confirm Remove'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* A7: Pre-Targeted Contact Product-Picker Modal */}
+      {shareTargetContact && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label={`Share product to @${shareTargetContact.handle}`}
+          className="fixed inset-0 z-50 bg-black/55 backdrop-blur-xs flex items-center justify-center p-4"
+        >
+          <div className="bg-card text-card-foreground border border-border rounded-2xl max-w-lg w-full p-6 space-y-4 max-h-[88vh] flex flex-col">
+            <div className="flex items-center justify-between gap-2">
+              <div>
+                <h3 className="font-sans text-lg font-bold text-foreground">
+                  Share Product with @{shareTargetContact.handle}
+                </h3>
+                <p className="text-xs text-muted-foreground">
+                  Pick a listing from the marketplace to share directly with{' '}
+                  {shareTargetContact.displayName}.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShareTargetContact(null)}
+                className="p-1 text-muted-foreground hover:text-foreground cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="relative">
+              <Search
+                className="w-3.5 h-3.5 text-muted-foreground absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
+                aria-hidden="true"
+              />
+              <input
+                type="text"
+                value={shareProductQuery}
+                onChange={(e) => setShareProductQuery(e.target.value)}
+                placeholder="Filter available products by title or seller..."
+                className="w-full pl-8 pr-3 py-2 text-xs bg-background text-foreground border border-input rounded-xl"
+              />
+            </div>
+
+            <div className="flex-1 overflow-y-auto divide-y divide-border border border-border rounded-xl max-h-60">
+              {shareableProducts.length === 0 ? (
+                <p className="p-4 text-xs text-muted-foreground text-center">
+                  No matching published in-stock products found.
+                </p>
+              ) : (
+                shareableProducts.map((p) => {
+                  const selected = shareSelectedProductId === p.id;
+                  return (
+                    <button
+                      key={p.id}
+                      type="button"
+                      onClick={() => setShareSelectedProductId(p.id)}
+                      className={`w-full text-left p-3 flex items-center justify-between gap-3 cursor-pointer transition-colors ${
+                        selected
+                          ? 'bg-[#F2F6F2] dark:bg-[#1F2E24]'
+                          : 'hover:bg-muted/40'
+                      }`}
+                    >
+                      <div className="min-w-0">
+                        <p className="text-xs font-semibold text-foreground truncate">{p.title}</p>
+                        <p className="text-[11px] text-muted-foreground truncate">
+                          {p.sellerName} · {p.category}
+                        </p>
+                      </div>
+                      <div className="text-right shrink-0">
+                        <p className="font-numeric text-xs font-bold text-foreground tabular-nums">
+                          {formatKoboToNaira(p.priceKobo)}
+                        </p>
+                        {selected && (
+                          <span className="text-[10px] font-semibold text-[#5C7C5D] dark:text-[#6E9470]">
+                            Selected
+                          </span>
+                        )}
+                      </div>
+                    </button>
+                  );
+                })
+              )}
+            </div>
+
+            <div>
+              <label className="block text-xs font-medium text-muted-foreground mb-1">
+                Optional Note
+              </label>
+              <input
+                type="text"
+                maxLength={200}
+                value={shareNote}
+                onChange={(e) => setShareNote(e.target.value)}
+                placeholder={`Recommended for @${shareTargetContact.handle}`}
+                className="w-full px-3 py-2 text-xs bg-background text-foreground border border-input rounded-xl"
+              />
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => {
+                  const picked =
+                    snapshot.products.find((p) => p.id === shareSelectedProductId) ||
+                    snapshot.products[0];
+                  setShareTargetContact(null);
+                  if (picked) onOpenReferForProduct(picked);
+                }}
+                className="text-xs font-medium text-muted-foreground hover:text-foreground underline cursor-pointer"
+              >
+                Open multi-Scout share panel instead
+              </button>
+              <button
+                type="button"
+                disabled={!shareSelectedProductId || shareBusy}
+                onClick={async () => {
+                  const picked = snapshot.products.find((p) => p.id === shareSelectedProductId);
+                  if (!picked) return;
+                  if (onSendReferralToContact) {
+                    setShareBusy(true);
+                    await onSendReferralToContact({
+                      productListingId: picked.id,
+                      recipientScoutIds: [shareTargetContact.scoutId],
+                      note:
+                        shareNote.trim() ||
+                        `Recommended ${picked.title} on NairaScout.`,
+                    });
+                    setShareBusy(false);
+                    setShareTargetContact(null);
+                  } else {
+                    setShareTargetContact(null);
+                    onOpenReferForProduct(picked);
+                  }
+                }}
+                className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-primary-foreground bg-primary border border-primary-border rounded-xl hover:bg-primary/90 cursor-pointer disabled:opacity-50"
+              >
+                <Send className="w-3.5 h-3.5" aria-hidden="true" />
+                {shareBusy ? 'Sending...' : `Send Share to @${shareTargetContact.handle}`}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* NS-PRD11-013 (B7): Expanded 8-Category Report Abuse Modal with Evidence Attachments */}
       {abuseTarget && (
         <div
           role="dialog"
@@ -1178,7 +1981,7 @@ export default function NetworkView({
           aria-label="Report Abuse"
           className="fixed inset-0 z-50 bg-black/55 backdrop-blur-xs flex items-center justify-center p-4"
         >
-          <div className="bg-card text-card-foreground border border-border rounded-2xl max-w-md w-full p-6 space-y-4">
+          <div className="bg-card text-card-foreground border border-border rounded-2xl max-w-md w-full p-6 space-y-4 max-h-[90vh] overflow-y-auto">
             <div className="flex items-center justify-between">
               <h3 className="font-sans text-lg font-bold text-foreground">
                 Report Abuse (@{abuseTarget.handle})
@@ -1194,19 +1997,25 @@ export default function NetworkView({
             <form onSubmit={handleSubmitAbuse} className="space-y-3">
               <div>
                 <label className="block text-xs font-medium text-muted-foreground mb-1">
-                  Reason
+                  Category
                 </label>
-                <select
-                  value={abuseReason}
-                  onChange={(e) => setAbuseReason(e.target.value)}
-                  className="w-full appearance-none pl-3.5 pr-10 py-2 text-sm border border-input rounded-xl bg-background text-foreground"
-                >
-                  <option value="Unsolicited spam or harassment">
-                    Unsolicited spam or harassment
-                  </option>
-                  <option value="Misleading product claims">Misleading product claims</option>
-                  <option value="Suspected collusion or fraud">Suspected collusion or fraud</option>
-                </select>
+                <div className="relative">
+                  <select
+                    value={abuseCategory}
+                    onChange={(e) => setAbuseCategory(e.target.value)}
+                    className="w-full appearance-none pl-3.5 pr-10 py-2 text-sm border border-input rounded-xl bg-background text-foreground"
+                  >
+                    {ABUSE_REPORT_CATEGORIES.map((cat) => (
+                      <option key={cat} value={cat}>
+                        {cat}
+                      </option>
+                    ))}
+                  </select>
+                  <ChevronDown
+                    className="w-4 h-4 text-muted-foreground absolute right-3.5 top-1/2 -translate-y-1/2 pointer-events-none"
+                    aria-hidden="true"
+                  />
+                </div>
               </div>
               <div>
                 <label className="block text-xs font-medium text-muted-foreground mb-1">
@@ -1221,9 +2030,68 @@ export default function NetworkView({
                   className="w-full px-3 py-2 text-sm bg-background text-foreground border border-input rounded-xl"
                 />
               </div>
+              <div className="space-y-2">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-medium text-muted-foreground">
+                    Evidence attachments ({abuseAttachments.length}/{MAX_ABUSE_REPORT_ATTACHMENTS}, optional)
+                  </span>
+                  <label className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-semibold border border-border rounded-lg hover:bg-muted cursor-pointer">
+                    {abuseUploading ? (
+                      <Loader2 className="w-3 h-3 animate-spin" aria-hidden="true" />
+                    ) : (
+                      <Upload className="w-3 h-3" aria-hidden="true" />
+                    )}
+                    Add File
+                    <input
+                      type="file"
+                      accept="image/jpeg,image/png,image/webp,application/pdf"
+                      className="sr-only"
+                      disabled={
+                        abuseUploading ||
+                        abuseAttachments.length >= MAX_ABUSE_REPORT_ATTACHMENTS
+                      }
+                      onChange={(e) => {
+                        const f = e.target.files?.[0];
+                        e.target.value = '';
+                        if (f) void handleUploadAbuseEvidence(f);
+                      }}
+                    />
+                  </label>
+                </div>
+                {abuseUploadError && (
+                  <p className="text-[11px] text-destructive">{abuseUploadError}</p>
+                )}
+                {abuseAttachments.length > 0 && (
+                  <div className="space-y-1">
+                    {abuseAttachments.map((att) => (
+                      <div
+                        key={att.path}
+                        className="flex items-center justify-between gap-2 px-2.5 py-1 rounded-lg bg-muted/40 border border-border text-[11px]"
+                      >
+                        <span className="inline-flex items-center gap-1 truncate">
+                          <Paperclip className="w-3 h-3 shrink-0" aria-hidden="true" />
+                          {att.name}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setAbuseAttachments((prev) =>
+                              prev.filter((p) => p.path !== att.path)
+                            )
+                          }
+                          className="text-muted-foreground hover:text-destructive cursor-pointer"
+                        >
+                          <X className="w-3 h-3" />
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
               <button
                 type="submit"
-                className="w-full py-2.5 text-xs font-semibold text-destructive-foreground bg-destructive rounded-xl cursor-pointer"
+                disabled={abuseUploading}
+                className="w-full py-2.5 text-xs font-semibold text-destructive-foreground bg-destructive rounded-xl cursor-pointer disabled:opacity-50"
               >
                 Submit Report to Trust &amp; Safety
               </button>

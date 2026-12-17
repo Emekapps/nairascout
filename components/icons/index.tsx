@@ -10,6 +10,8 @@ export {
   Banknote,
   BarChart3,
   Bell,
+  BellOff,
+  BellRing,
   BookOpen,
   Building2,
   Calculator,

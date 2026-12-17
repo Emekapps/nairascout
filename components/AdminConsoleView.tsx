@@ -7,6 +7,7 @@ import {
   ArrowLeft,
   CheckCircle2,
   ChevronDown,
+  Download,
   ExternalLink,
   FileCheck,
   FileText,
@@ -55,6 +56,7 @@ import type {
   PlatformPolicyDTO,
   VerificationRecord,
 } from '@/lib/nairascout-store';
+import type { AbuseReportRiskLevel } from '@/lib/scouts-list-governance';
 import { AdminContentManager } from './admin/AdminContentManager';
 import { AdminMfaGate } from './admin/AdminMfaGate';
 import { UserIdentityRow } from './shared/UserIdentityRow';
@@ -214,8 +216,16 @@ export default function AdminConsoleView({
   const [mcAmountNaira, setMcAmountNaira] = useState('2500');
   const [mcAdminRole, setMcAdminRole] = useState<AdminRole>('FINANCE_OFFICER');
   const [mcDirectReferrerId, setMcDirectReferrerId] = useState('');
+  const [mcSecondUserId, setMcSecondUserId] = useState<string>(
+    initialAdminData?.users[1]?.userId || ''
+  );
+  const [mcIncidentRef, setMcIncidentRef] = useState('');
   const [mcReason, setMcReason] = useState('');
   const [checkerNotesById, setCheckerNotesById] = useState<Record<string, string>>({});
+
+  // Abuse report triage notes & risk overrides (Module 11.13 / B7)
+  const [abuseNotesById, setAbuseNotesById] = useState<Record<string, string>>({});
+  const [abuseRiskById, setAbuseRiskById] = useState<Record<string, AbuseReportRiskLevel>>({});
 
   // Appeals state
   const [appealNotesById, setAppealNotesById] = useState<Record<string, string>>({});
@@ -337,7 +347,9 @@ export default function AdminConsoleView({
     sellerStatus?: SellerStatus;
     subscriptionStatus?: SubscriptionStatus;
     abuseReportId?: string;
-    abuseResolution?: 'RESOLVED' | 'DISMISSED';
+    abuseResolution?: 'UNDER_REVIEW' | 'RESOLVED' | 'DISMISSED';
+    abuseRiskLevel?: AbuseReportRiskLevel;
+    adminNotes?: string;
     reasonOverride?: string;
   }) => {
     const reason = (payload.reasonOverride ?? govReason).trim();
@@ -364,6 +376,8 @@ export default function AdminConsoleView({
           reasonCategory,
           abuseReportId: payload.abuseReportId,
           abuseResolution: payload.abuseResolution,
+          abuseRiskLevel: payload.abuseRiskLevel,
+          adminNotes: payload.adminNotes,
           reason,
         }),
       });
@@ -494,12 +508,27 @@ export default function AdminConsoleView({
     setBusy(true);
     setFeedback(null);
     try {
+      if (mcActionType === 'RESTORE_SCOUT_RELATIONSHIP') {
+        if (!mcSecondUserId || mcSecondUserId === mcTargetUserId) {
+          setFeedback({
+            type: 'err',
+            message: 'Select a distinct second Scout account to restore a relationship.',
+          });
+          setBusy(false);
+          return;
+        }
+      }
       const payload: Record<string, unknown> =
         mcActionType === 'ROLE_ASSIGNMENT'
           ? { adminRole: mcAdminRole }
           : mcActionType === 'ANCESTRY_OVERRIDE'
             ? { directReferrerId: mcDirectReferrerId.trim() || null }
-            : { amountNaira: Number(mcAmountNaira || 0) };
+            : mcActionType === 'RESTORE_SCOUT_RELATIONSHIP'
+              ? {
+                  secondUserId: mcSecondUserId,
+                  incidentRef: mcIncidentRef.trim() || null,
+                }
+              : { amountNaira: Number(mcAmountNaira || 0) };
 
       const res = await fetch('/api/admin', {
         method: 'POST',
@@ -519,6 +548,7 @@ export default function AdminConsoleView({
       }
       if (data.admin) setAdminData(data.admin);
       setMcReason('');
+      setMcIncidentRef('');
       setFeedback({
         type: 'ok',
         message:
@@ -1895,53 +1925,170 @@ export default function AdminConsoleView({
                     <p className="text-xs text-muted-foreground">No abuse reports filed.</p>
                   ) : (
                     <div className="divide-y divide-border">
-                      {adminData.abuseReports.map((rep) => (
-                        <div key={rep.id} className="py-3 first:pt-0 space-y-1.5 text-xs">
-                          <div className="flex justify-between font-sans">
-                            <span className="font-semibold text-foreground">{rep.id}</span>
-                            <span className="text-amber-600 dark:text-amber-400">{rep.status}</span>
-                          </div>
-                          <p>
-                            @{rep.reporterHandle} reported <strong>@{rep.reportedHandle}</strong>:{' '}
-                            {rep.reason}
-                          </p>
-                          <p className="text-muted-foreground">{rep.description}</p>
-                          {rep.status === 'OPEN' && !isAnalystViewer && (
-                            <div className="flex gap-2 pt-1">
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  handleUserGovernance({
-                                    targetUserId: rep.reportedUserId,
-                                    actionType: 'RESOLVE_ABUSE_REPORT',
-                                    abuseReportId: rep.id,
-                                    abuseResolution: 'RESOLVED',
-                                    reasonOverride: 'Trust & Safety investigation resolved report',
-                                  })
-                                }
-                                className="px-2.5 py-1 text-xs font-semibold text-primary-foreground bg-primary border border-primary-border rounded-lg hover:bg-primary/90 cursor-pointer"
-                              >
-                                Resolve
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  handleUserGovernance({
-                                    targetUserId: rep.reportedUserId,
-                                    actionType: 'RESOLVE_ABUSE_REPORT',
-                                    abuseReportId: rep.id,
-                                    abuseResolution: 'DISMISSED',
-                                    reasonOverride: 'Dismissed after review',
-                                  })
-                                }
-                                className="px-2.5 py-1 text-xs font-medium border border-border rounded-lg cursor-pointer"
-                              >
-                                Dismiss
-                              </button>
+                      {adminData.abuseReports.map((rep) => {
+                        const selectedRisk =
+                          abuseRiskById[rep.id] ?? (rep.riskLevel || 'LOW');
+                        const currentNotes =
+                          abuseNotesById[rep.id] ?? (rep.adminNotes || '');
+                        const isClosed = rep.status === 'RESOLVED' || rep.status === 'DISMISSED';
+                        return (
+                          <div key={rep.id} className="py-3.5 first:pt-0 space-y-2 text-xs">
+                            <div className="flex flex-wrap items-center justify-between gap-2 font-sans">
+                              <div className="flex flex-wrap items-center gap-1.5">
+                                <span className="font-semibold text-foreground">
+                                  {rep.category || rep.reason}
+                                </span>
+                                <span
+                                  className={`px-1.5 py-0.5 rounded text-[10px] font-bold ${
+                                    selectedRisk === 'CRITICAL' || selectedRisk === 'HIGH'
+                                      ? 'bg-destructive/15 text-destructive'
+                                      : selectedRisk === 'MEDIUM'
+                                        ? 'bg-amber-500/15 text-amber-700 dark:text-amber-300'
+                                        : 'bg-muted text-muted-foreground'
+                                  }`}
+                                >
+                                  {selectedRisk}
+                                </span>
+                              </div>
+                              <span className="font-semibold text-amber-600 dark:text-amber-400">
+                                {rep.status}
+                              </span>
                             </div>
-                          )}
-                        </div>
-                      ))}
+
+                            <p>
+                              @{rep.reporterHandle} reported <strong>@{rep.reportedHandle}</strong>
+                              {rep.invitationId ? ' · Invitation linked' : ''}
+                              {rep.referralEventId ? ' · Referral linked' : ''}
+                            </p>
+                            <p className="text-muted-foreground">{rep.description}</p>
+
+                            {rep.evidencePaths && rep.evidencePaths.length > 0 && !isAnalystViewer && (
+                              <div className="flex flex-wrap items-center gap-2 pt-0.5">
+                                <span className="text-[11px] font-medium text-muted-foreground">
+                                  Evidence ({rep.evidencePaths.length}):
+                                </span>
+                                {rep.evidencePaths.map((evPath, idx) => (
+                                  <a
+                                    key={evPath}
+                                    href={`/api/scouts/reports/attachments?path=${encodeURIComponent(evPath)}`}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded border border-border bg-muted/40 text-[11px] font-medium text-foreground hover:bg-muted"
+                                  >
+                                    <Download className="w-3 h-3" aria-hidden="true" />
+                                    File {idx + 1}
+                                  </a>
+                                ))}
+                              </div>
+                            )}
+
+                            {!isClosed && !isAnalystViewer && (
+                              <div className="space-y-2 pt-1">
+                                <div className="flex flex-col sm:flex-row gap-2">
+                                  <div className="relative sm:w-36 shrink-0">
+                                    <select
+                                      aria-label={`Risk level for report ${rep.id}`}
+                                      value={selectedRisk}
+                                      onChange={(e) =>
+                                        setAbuseRiskById((p) => ({
+                                          ...p,
+                                          [rep.id]: e.target.value as AbuseReportRiskLevel,
+                                        }))
+                                      }
+                                      className="w-full appearance-none pl-3 pr-8 py-1.5 text-[11px] border border-input rounded-lg bg-background text-foreground"
+                                    >
+                                      <option value="LOW">LOW</option>
+                                      <option value="MEDIUM">MEDIUM</option>
+                                      <option value="HIGH">HIGH</option>
+                                      <option value="CRITICAL">CRITICAL</option>
+                                    </select>
+                                    <ChevronDown
+                                      className="w-3 h-3 text-muted-foreground absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none"
+                                      aria-hidden="true"
+                                    />
+                                  </div>
+                                  <input
+                                    type="text"
+                                    value={currentNotes}
+                                    onChange={(e) =>
+                                      setAbuseNotesById((p) => ({
+                                        ...p,
+                                        [rep.id]: e.target.value,
+                                      }))
+                                    }
+                                    placeholder="Trust & Safety investigation notes..."
+                                    className="flex-1 px-2.5 py-1.5 text-[11px] border border-input rounded-lg bg-background text-foreground"
+                                  />
+                                </div>
+                                <div className="flex flex-wrap gap-2">
+                                  {rep.status === 'OPEN' && (
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        handleUserGovernance({
+                                          targetUserId: rep.reportedUserId,
+                                          actionType: 'RESOLVE_ABUSE_REPORT',
+                                          abuseReportId: rep.id,
+                                          abuseResolution: 'UNDER_REVIEW',
+                                          abuseRiskLevel: selectedRisk,
+                                          adminNotes: currentNotes,
+                                          reasonOverride:
+                                            currentNotes.trim() || 'Placed under Trust & Safety review',
+                                        })
+                                      }
+                                      className="px-2.5 py-1 text-xs font-medium border border-border rounded-lg hover:bg-muted cursor-pointer"
+                                    >
+                                      Mark Under Review
+                                    </button>
+                                  )}
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      handleUserGovernance({
+                                        targetUserId: rep.reportedUserId,
+                                        actionType: 'RESOLVE_ABUSE_REPORT',
+                                        abuseReportId: rep.id,
+                                        abuseResolution: 'RESOLVED',
+                                        abuseRiskLevel: selectedRisk,
+                                        adminNotes: currentNotes,
+                                        reasonOverride:
+                                          currentNotes.trim() ||
+                                          'Trust & Safety investigation resolved report',
+                                      })
+                                    }
+                                    className="px-2.5 py-1 text-xs font-semibold text-primary-foreground bg-primary border border-primary-border rounded-lg hover:bg-primary/90 cursor-pointer"
+                                  >
+                                    Resolve
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      handleUserGovernance({
+                                        targetUserId: rep.reportedUserId,
+                                        actionType: 'RESOLVE_ABUSE_REPORT',
+                                        abuseReportId: rep.id,
+                                        abuseResolution: 'DISMISSED',
+                                        abuseRiskLevel: selectedRisk,
+                                        adminNotes: currentNotes,
+                                        reasonOverride:
+                                          currentNotes.trim() || 'Dismissed after review',
+                                      })
+                                    }
+                                    className="px-2.5 py-1 text-xs font-medium border border-border rounded-lg cursor-pointer"
+                                  >
+                                    Dismiss
+                                  </button>
+                                </div>
+                              </div>
+                            )}
+                            {isClosed && rep.adminNotes && (
+                              <p className="text-[11px] text-muted-foreground italic">
+                                Notes: {rep.adminNotes}
+                              </p>
+                            )}
+                          </div>
+                        );
+                      })}
                     </div>
                   )}
                 </div>
@@ -1991,6 +2138,9 @@ export default function AdminConsoleView({
                         <option value="REFUND_EXCEPTION">REFUND_EXCEPTION</option>
                         <option value="ROLE_ASSIGNMENT">ROLE_ASSIGNMENT</option>
                         <option value="ANCESTRY_OVERRIDE">ANCESTRY_OVERRIDE</option>
+                        <option value="RESTORE_SCOUT_RELATIONSHIP">
+                          RESTORE_SCOUT_RELATIONSHIP
+                        </option>
                       </select>
                       <ChevronDown
                         className="w-3.5 h-3.5 text-muted-foreground absolute right-3.5 top-1/2 -translate-y-1/2 pointer-events-none"
@@ -2057,6 +2207,45 @@ export default function AdminConsoleView({
                         placeholder="UUID..."
                         className="w-full px-3 py-2 text-xs font-sans bg-background text-foreground border border-input rounded-xl"
                       />
+                    </div>
+                  ) : mcActionType === 'RESTORE_SCOUT_RELATIONSHIP' ? (
+                    <div className="space-y-3">
+                      <div>
+                        <label className="block text-xs font-medium text-muted-foreground mb-1">
+                          Second Scout Account (to reconnect)
+                        </label>
+                        <div className="relative">
+                          <select
+                            value={mcSecondUserId}
+                            onChange={(e) => setMcSecondUserId(e.target.value)}
+                            className="w-full appearance-none pl-3.5 pr-10 py-2 text-xs border border-input rounded-xl bg-background text-foreground"
+                          >
+                            {adminData.users
+                              .filter((u) => u.userId !== mcTargetUserId)
+                              .map((u) => (
+                                <option key={u.userId} value={u.userId}>
+                                  @{u.username} ({u.email})
+                                </option>
+                              ))}
+                          </select>
+                          <ChevronDown
+                            className="w-3.5 h-3.5 text-muted-foreground absolute right-3.5 top-1/2 -translate-y-1/2 pointer-events-none"
+                            aria-hidden="true"
+                          />
+                        </div>
+                      </div>
+                      <div>
+                        <label className="block text-xs font-medium text-muted-foreground mb-1">
+                          Incident / Support Reference (Optional)
+                        </label>
+                        <input
+                          type="text"
+                          value={mcIncidentRef}
+                          onChange={(e) => setMcIncidentRef(e.target.value)}
+                          placeholder="e.g. SUP-2026-0412"
+                          className="w-full px-3 py-2 text-xs bg-background text-foreground border border-input rounded-xl"
+                        />
+                      </div>
                     </div>
                   ) : (
                     <div>

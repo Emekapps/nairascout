@@ -96,6 +96,7 @@ export const invitationStatusEnum = pgEnum('invitation_status', [
   'REJECTED',
   'WITHDRAWN',
   'EXPIRED',
+  'CANCELLED',
 ]);
 
 export const teamRoleEnum = pgEnum('team_role', [
@@ -305,6 +306,7 @@ export const verificationRecords = pgTable('verification_records', {
 // 4. SCOUTS LIST CONTACTS, INVITATIONS, BLOCKS & ABUSE REPORTS
 // ============================================================================
 
+// NS-E1..E15 & NS-PRD11-001..024: Scouts List Invitations, Reciprocal Contacts, Blocks, Mutes, History & Abuse Reports
 export const scoutsListInvitations = pgTable(
   'scouts_list_invitations',
   {
@@ -312,17 +314,23 @@ export const scoutsListInvitations = pgTable(
     senderId: uuid('sender_id')
       .notNull()
       .references(() => users.id, { onDelete: 'cascade' }),
-    recipientId: uuid('recipient_id')
-      .notNull()
-      .references(() => users.id, { onDelete: 'cascade' }),
+    recipientId: uuid('recipient_id').references(() => users.id, { onDelete: 'cascade' }),
     status: invitationStatusEnum('status').default('PENDING').notNull(),
+    invitationChannel: text('invitation_channel').default('IN_APP').notNull(),
+    invitationToken: text('invitation_token').unique(),
+    personalMessage: text('personal_message'),
+    cancellationReason: text('cancellation_reason'),
+    expiryReminderSentAt: timestamp('expiry_reminder_sent_at', { withTimezone: true }),
     interestCategories: jsonb('interest_categories').$type<string[]>().default([]).notNull(),
     expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
     createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
     respondedAt: timestamp('responded_at', { withTimezone: true }),
   },
   (table) => [
-    check('no_self_invite', sql`${table.senderId} <> ${table.recipientId}`),
+    check(
+      'no_self_invite',
+      sql`${table.recipientId} IS NULL OR ${table.senderId} <> ${table.recipientId}`
+    ),
   ]
 );
 
@@ -341,6 +349,10 @@ export const scoutsListContacts = pgTable(
       { onDelete: 'set null' }
     ),
     interestCategories: jsonb('interest_categories').$type<string[]>().default([]).notNull(),
+    status: text('status').default('ACTIVE').notNull(), // 'ACTIVE' | 'REMOVED' | 'BLOCKED' | 'CLOSED'
+    removedBy: uuid('removed_by').references(() => users.id, { onDelete: 'set null' }),
+    removedAt: timestamp('removed_at', { withTimezone: true }),
+    terminationReason: text('termination_reason'),
     createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
   },
   (table) => [
@@ -357,9 +369,76 @@ export const userBlocks = pgTable(
     blockedId: uuid('blocked_id')
       .notNull()
       .references(() => users.id, { onDelete: 'cascade' }),
+    status: text('status').default('ACTIVE').notNull(), // 'ACTIVE' | 'UNBLOCKED'
+    unblockedAt: timestamp('unblocked_at', { withTimezone: true }),
+    adminAction: boolean('admin_action').default(false).notNull(),
     createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
   },
   (table) => [primaryKey({ columns: [table.blockerId, table.blockedId] })]
+);
+
+export const mutedScouts = pgTable(
+  'muted_scouts',
+  {
+    muterId: uuid('muter_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    mutedUserId: uuid('muted_user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    status: text('status').default('ACTIVE').notNull(), // 'ACTIVE' | 'UNMUTED'
+    mutedAt: timestamp('muted_at', { withTimezone: true }).defaultNow().notNull(),
+    unmutedAt: timestamp('unmuted_at', { withTimezone: true }),
+  },
+  (table) => [primaryKey({ columns: [table.muterId, table.mutedUserId] })]
+);
+
+export const relationshipHistory = pgTable('relationship_history', {
+  id: uuid('id').defaultRandom().primaryKey(),
+  userId: uuid('user_id')
+    .notNull()
+    .references(() => users.id, { onDelete: 'cascade' }),
+  otherUserId: uuid('other_user_id')
+    .notNull()
+    .references(() => users.id, { onDelete: 'cascade' }),
+  relationshipId: uuid('relationship_id').references(() => scoutsListContacts.id, {
+    onDelete: 'set null',
+  }),
+  invitationId: uuid('invitation_id').references(() => scoutsListInvitations.id, {
+    onDelete: 'set null',
+  }),
+  eventType: text('event_type').notNull(),
+  actorId: uuid('actor_id').references(() => users.id, { onDelete: 'set null' }),
+  reason: text('reason'),
+  metadata: jsonb('metadata').$type<Record<string, unknown>>().default({}).notNull(),
+  createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+});
+
+export const invitationDeliveryAttempts = pgTable('invitation_delivery_attempts', {
+  id: uuid('id').defaultRandom().primaryKey(),
+  invitationId: uuid('invitation_id')
+    .notNull()
+    .references(() => scoutsListInvitations.id, { onDelete: 'cascade' }),
+  channel: text('channel').notNull(), // 'IN_APP' | 'EMAIL' | 'LINK'
+  attemptNumber: integer('attempt_number').default(1).notNull(),
+  status: text('status').default('DELIVERED').notNull(), // 'PENDING' | 'RETRY_SCHEDULED' | 'DELIVERED' | 'FAILED'
+  providerResponse: text('provider_response'),
+  nextRetryAt: timestamp('next_retry_at', { withTimezone: true }),
+  createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+});
+
+export const dismissedSuggestedScouts = pgTable(
+  'dismissed_suggested_scouts',
+  {
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    suggestedUserId: uuid('suggested_user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [primaryKey({ columns: [table.userId, table.suggestedUserId] })]
 );
 
 export const abuseReports = pgTable('abuse_reports', {
@@ -371,8 +450,15 @@ export const abuseReports = pgTable('abuse_reports', {
     .notNull()
     .references(() => users.id, { onDelete: 'restrict' }),
   referralEventId: uuid('referral_event_id'),
+  invitationId: uuid('invitation_id').references(() => scoutsListInvitations.id, {
+    onDelete: 'set null',
+  }),
+  category: text('category').default('Other policy violation').notNull(),
   reason: text('reason').notNull(),
   description: text('description').notNull(),
+  riskLevel: text('risk_level').default('LOW').notNull(),
+  evidencePaths: jsonb('evidence_paths').$type<string[]>().default([]).notNull(),
+  adminNotes: text('admin_notes'),
   status: abuseReportStatusEnum('status').default('OPEN').notNull(),
   resolvedBy: uuid('resolved_by').references(() => users.id, { onDelete: 'set null' }),
   createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),

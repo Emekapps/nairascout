@@ -61,6 +61,7 @@ interface RegisterWizardProps {
   capturedRefEvent: string | null;
   capturedRefScout: string | null;
   initialStates?: NigerianStateSeed[];
+  nextPath?: string | null;
 }
 
 const STEP_META = [
@@ -79,8 +80,11 @@ export function RegisterWizard({
   capturedRefEvent,
   capturedRefScout,
   initialStates,
+  nextPath = null,
 }: RegisterWizardProps) {
   const router = useRouter();
+  const safeNextPath =
+    nextPath && nextPath.startsWith('/') && !nextPath.startsWith('//') ? nextPath : '/';
 
   const [step, setStep] = useState<number>(1);
   const [direction, setDirection] = useState<1 | -1>(1);
@@ -332,11 +336,15 @@ export function RegisterWizard({
           data.session.access_token
         );
         if (provisioned.accountStatus === 'PENDING_ACTIVATION') {
-          router.push(`/auth/verify-email?email=${encodeURIComponent(normalizedEmail)}`);
+          const nextQuery =
+            safeNextPath !== '/' ? `&next=${encodeURIComponent(safeNextPath)}` : '';
+          router.push(
+            `/auth/verify-email?email=${encodeURIComponent(normalizedEmail)}${nextQuery}`
+          );
           router.refresh();
           return;
         }
-        router.push('/');
+        router.push(safeNextPath);
         router.refresh();
         return;
       }
@@ -496,7 +504,7 @@ export function RegisterWizard({
         },
         data.session?.access_token
       );
-      router.push('/');
+      router.push(safeNextPath);
       router.refresh();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Verification failed.');
@@ -920,7 +928,14 @@ export function RegisterWizard({
 
         <p className="text-center text-xs text-muted-foreground">
           Already have an account?{' '}
-          <Link href="/auth/login" className="font-semibold text-success hover:underline">
+          <Link
+            href={
+              safeNextPath !== '/'
+                ? `/auth/login?next=${encodeURIComponent(safeNextPath)}`
+                : '/auth/login'
+            }
+            className="font-semibold text-success hover:underline"
+          >
             Sign in
           </Link>
         </p>

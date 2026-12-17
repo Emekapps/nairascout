@@ -1,3 +1,4 @@
+import { randomBytes } from 'crypto';
 import { and, asc, desc, eq, gte, ilike, inArray, lt, lte, or, sql } from 'drizzle-orm';
 import {
   AncestorNode,
@@ -65,16 +66,20 @@ import {
   auditLogs,
   capabilityRestrictions,
   dataRetentionSchedule,
+  dismissedSuggestedScouts,
   governanceAppeals,
   helpArticles,
+  invitationDeliveryAttempts,
   listingCategories,
   makerCheckerRequests,
+  mutedScouts,
   nigerianLgas,
   nigerianStates,
   notificationPreferences,
   platformAdminRoles,
   platformPolicies,
   referralAncestry,
+  relationshipHistory,
   scoutProfiles,
   scoutsListContacts,
   scoutsListInvitations,
@@ -159,6 +164,23 @@ import {
   isStateCoveredBySeller,
   normalizeNigerianPhone,
 } from './buyer-commerce';
+import {
+  ABUSE_REPORT_CATEGORIES,
+  type AbuseReportRiskLevel,
+  type ExternalInvitePreviewDTO,
+  MAX_ABUSE_REPORT_ATTACHMENTS,
+  MODULE_11_RETENTION_DEFAULTS,
+  type MutedScoutDTO,
+  NEUTRAL_INVITATION_UNAVAILABLE_MESSAGE,
+  NEUTRAL_RELATIONSHIP_UNAVAILABLE_MESSAGE,
+  type RelationshipHistoryEntryDTO,
+  SCOUTS_INVITATION_REMINDER_HOURS_BEFORE_EXPIRY,
+  SCOUTS_SEARCH_PAGE_SIZE,
+  getNextDeliveryRetryAt,
+  getScoutsInvitationExpiryDays,
+  getScoutsInvitationRateLimits,
+  sanitizeInvitationPersonalMessage,
+} from './scouts-list-governance';
 
 const SCOUT_BIO_MAX_LENGTH = 250;
 const RESERVED_IMPERSONATION_TERMS = [
@@ -246,8 +268,7 @@ function isUuid(val: string | null | undefined): val is string {
 }
 
 function getExpiryDays(): number {
-  const raw = Number(process.env.SCOUTS_LIST_INVITATION_EXPIRY_DAYS || '14');
-  return Number.isFinite(raw) && raw > 0 ? raw : 14;
+  return getScoutsInvitationExpiryDays();
 }
 
 // NS-SEL-070: Africa/Lagos calendar month key ('YYYY-MM') for monthly publication quotas
@@ -380,6 +401,7 @@ export type MakerCheckerActionType =
   | 'REFUND_EXCEPTION'
   | 'ROLE_ASSIGNMENT'
   | 'ANCESTRY_OVERRIDE'
+  | 'RESTORE_SCOUT_RELATIONSHIP'
   | 'CRITICAL_CONFIG';
 
 export interface MakerCheckerRequestDTO {
@@ -572,6 +594,7 @@ export interface ScoutsListContact {
   preferredCategories: string[];
   interestCategories: string[];
   muteReferrals: boolean;
+  isMutedByViewer?: boolean;
   addedAt: string;
   blocked: boolean;
   hasActiveSellerBadge: boolean;
@@ -581,15 +604,19 @@ export interface ScoutsListContact {
 export interface ScoutsListInvitation {
   id: string;
   senderId: string;
-  recipientId: string;
+  recipientId: string | null;
   direction: 'incoming' | 'outgoing';
   otherScoutId: string;
   otherHandle: string;
   otherDisplayName: string;
   otherAvatarUrl?: string | null;
   otherCity: string;
+  invitationChannel?: 'IN_APP' | 'EXTERNAL_LINK';
+  invitationToken?: string | null;
+  personalMessage?: string | null;
+  cancellationReason?: string | null;
   interestCategories: string[];
-  status: 'pending' | 'accepted' | 'rejected' | 'withdrawn' | 'expired';
+  status: 'pending' | 'accepted' | 'rejected' | 'withdrawn' | 'expired' | 'cancelled';
   createdAt: string;
   expiresAt: string;
 }
@@ -601,8 +628,13 @@ export interface AbuseReportRecord {
   reportedUserId: string;
   reportedHandle: string;
   referralEventId: string | null;
+  invitationId?: string | null;
+  category?: string;
   reason: string;
   description: string;
+  riskLevel?: AbuseReportRiskLevel;
+  evidencePaths?: string[];
+  adminNotes?: string | null;
   status: 'OPEN' | 'UNDER_REVIEW' | 'RESOLVED' | 'DISMISSED';
   resolvedBy: string | null;
   createdAt: string;
@@ -1084,6 +1116,9 @@ export interface NairaScoutSnapshot {
   scoutsList: ScoutsListContact[];
   invitations: ScoutsListInvitation[];
   blockedUsers: Array<{ userId: string; username: string; displayName: string; createdAt: string }>;
+  mutedScouts?: MutedScoutDTO[];
+  relationshipHistory?: RelationshipHistoryEntryDTO[];
+  suggestedScouts?: PublicScoutProfileDTO[];
   referralsInbox: ProductReferralEvent[];
   sentReferrals: ProductReferralEvent[];
   orders: MarketplaceOrder[];
@@ -1575,6 +1610,175 @@ async function computeDownstreamFromDb(
   }
 
   return stats;
+}
+
+// NS-E10.4: Compute accurate workingWithCount (distinct product referral chains participated in) and commission-attributable totalSoldUnits (deduplicated per orderId)
+function computeScoutE10MetricsMap(
+  refRows: Array<{
+    productListingId: string;
+    senderScoutId: string;
+    recipientScoutId: string;
+  }>,
+  orderRows: Array<{
+    id: string;
+    productListingId: string;
+    quantity: number;
+    fulfilmentStatus: string;
+    commissionSnapshot: CommissionBreakdown | null;
+  }>
+): Map<string, { workingWithCount: number; totalSoldUnits: number }> {
+  const listingsByScout = new Map<string, Set<string>>();
+  const ordersByScout = new Map<string, Set<string>>();
+  const unitsByScout = new Map<string, number>();
+
+  for (const r of refRows) {
+    if (!listingsByScout.has(r.senderScoutId)) listingsByScout.set(r.senderScoutId, new Set());
+    listingsByScout.get(r.senderScoutId)!.add(r.productListingId);
+
+    if (!listingsByScout.has(r.recipientScoutId)) {
+      listingsByScout.set(r.recipientScoutId, new Set());
+    }
+    listingsByScout.get(r.recipientScoutId)!.add(r.productListingId);
+  }
+
+  for (const o of orderRows) {
+    if (o.fulfilmentStatus === 'Refunded') continue;
+    const allocs = o.commissionSnapshot?.allocations ?? [];
+    for (const alloc of allocs) {
+      if (!alloc?.scoutId || !alloc.eligible || Number(alloc.amountKobo) <= 0) continue;
+      if (!listingsByScout.has(alloc.scoutId)) listingsByScout.set(alloc.scoutId, new Set());
+      listingsByScout.get(alloc.scoutId)!.add(o.productListingId);
+
+      if (!ordersByScout.has(alloc.scoutId)) ordersByScout.set(alloc.scoutId, new Set());
+      const seenOrders = ordersByScout.get(alloc.scoutId)!;
+      if (!seenOrders.has(o.id)) {
+        seenOrders.add(o.id);
+        unitsByScout.set(
+          alloc.scoutId,
+          (unitsByScout.get(alloc.scoutId) ?? 0) + Math.max(0, Number(o.quantity || 0))
+        );
+      }
+    }
+  }
+
+  const out = new Map<string, { workingWithCount: number; totalSoldUnits: number }>();
+  const allIds = new Set([...listingsByScout.keys(), ...unitsByScout.keys()]);
+  for (const uid of allIds) {
+    out.set(uid, {
+      workingWithCount: listingsByScout.get(uid)?.size ?? 0,
+      totalSoldUnits: unitsByScout.get(uid) ?? 0,
+    });
+  }
+  return out;
+}
+
+// NS-PRD11-011 & NS-PRD11-018: Notification preference & per-Scout notification-only mute gate
+async function emitModule11Notification(
+  txOrDb: NairaScoutDb | Parameters<Parameters<NairaScoutDb['transaction']>[0]>[0],
+  input: {
+    userId: string;
+    categoryCode:
+      | 'SCOUT_REFERRAL_ACTIVITY'
+      | 'SCOUT_INVITATIONS_RECEIVED'
+      | 'SCOUT_INVITATIONS_SENT_UPDATES'
+      | 'SCOUT_RELATIONSHIPS'
+      | 'SCOUT_RELATIONSHIP_CHANGES'
+      | 'SCOUT_SAFETY_SECURITY';
+    actorScoutId?: string | null;
+    title: string;
+    body: string;
+    actionUrl?: string;
+  }
+): Promise<boolean> {
+  const spec = BUYER_NOTIFICATION_GROUPS.find((g) => g.code === input.categoryCode);
+  const isEssential = Boolean(spec?.isEssential);
+
+  if (!isEssential) {
+    try {
+      const prefRows = await txOrDb
+        .select({ inAppEnabled: notificationPreferences.inAppEnabled })
+        .from(notificationPreferences)
+        .where(
+          and(
+            eq(notificationPreferences.userId, input.userId),
+            eq(notificationPreferences.categoryCode, input.categoryCode)
+          )
+        )
+        .limit(1);
+      const enabled = prefRows[0]?.inAppEnabled ?? spec?.defaultInApp ?? true;
+      if (!enabled) return false;
+    } catch {
+      // Fallback to default on missing pref row
+    }
+
+    // Per-Scout notification-only mute suppresses referral/invitation notices from muted Scout without blocking delivery
+    if (
+      input.actorScoutId &&
+      (input.categoryCode === 'SCOUT_REFERRAL_ACTIVITY' ||
+        input.categoryCode === 'SCOUT_INVITATIONS_RECEIVED')
+    ) {
+      try {
+        const mutedRows = await txOrDb
+          .select({ status: mutedScouts.status })
+          .from(mutedScouts)
+          .where(
+            and(
+              eq(mutedScouts.muterId, input.userId),
+              eq(mutedScouts.mutedUserId, input.actorScoutId),
+              eq(mutedScouts.status, 'ACTIVE')
+            )
+          )
+          .limit(1);
+        if (mutedRows.length > 0) {
+          return false;
+        }
+      } catch {
+        // Ignore if table missing
+      }
+    }
+  }
+
+  await txOrDb.insert(notifications).values({
+    userId: input.userId,
+    category: input.categoryCode,
+    title: input.title,
+    body: input.body,
+    actionUrl: input.actionUrl || '/network/scouts',
+    isRead: false,
+  });
+  return true;
+}
+
+async function recordRelationshipHistoryTx(
+  txOrDb: NairaScoutDb | Parameters<Parameters<NairaScoutDb['transaction']>[0]>[0],
+  entries: Array<{
+    userId: string;
+    otherUserId: string;
+    relationshipId?: string | null;
+    invitationId?: string | null;
+    eventType: string;
+    actorId?: string | null;
+    reason?: string | null;
+    metadata?: Record<string, unknown>;
+  }>
+) {
+  if (entries.length === 0) return;
+  try {
+    await txOrDb.insert(relationshipHistory).values(
+      entries.map((e) => ({
+        userId: e.userId,
+        otherUserId: e.otherUserId,
+        relationshipId: e.relationshipId ?? null,
+        invitationId: e.invitationId ?? null,
+        eventType: e.eventType,
+        actorId: e.actorId ?? null,
+        reason: e.reason ?? null,
+        metadata: e.metadata ?? {},
+      }))
+    );
+  } catch (err) {
+    console.error('[recordRelationshipHistoryTx] failed:', formatPostgresError(err), err);
+  }
 }
 
 // ============================================================================
@@ -2558,6 +2762,9 @@ export async function getNairaScoutSnapshot(
       scoutsList: [],
       invitations: [],
       blockedUsers: [],
+      mutedScouts: [],
+      relationshipHistory: [],
+      suggestedScouts: [],
       referralsInbox: guestRefInbox,
       sentReferrals: [],
       orders: [],
@@ -2901,11 +3108,16 @@ export async function getNairaScoutSnapshot(
     },
   };
 
-  // Blocks
+  // Active Blocks only (NS-PRD11-012: unblocked rows retained with status='UNBLOCKED')
   const blockRows = await db
     .select()
     .from(userBlocks)
-    .where(or(eq(userBlocks.blockerId, viewerUserId), eq(userBlocks.blockedId, viewerUserId)));
+    .where(
+      and(
+        eq(userBlocks.status, 'ACTIVE'),
+        or(eq(userBlocks.blockerId, viewerUserId), eq(userBlocks.blockedId, viewerUserId))
+      )
+    );
 
   const blockedSet = new Set<string>();
   const myBlocks = [];
@@ -2924,11 +3136,40 @@ export async function getNairaScoutSnapshot(
     }
   }
 
-  // Contacts
+  // Per-Scout notification-only mutes (A2 / Module 11.11)
+  let myMutedScouts: MutedScoutDTO[] = [];
+  const mutedByViewerSet = new Set<string>();
+  try {
+    const muteRows = await db
+      .select()
+      .from(mutedScouts)
+      .where(and(eq(mutedScouts.muterId, viewerUserId), eq(mutedScouts.status, 'ACTIVE')))
+      .orderBy(desc(mutedScouts.mutedAt));
+    myMutedScouts = muteRows.map((m) => {
+      mutedByViewerSet.add(m.mutedUserId);
+      const ms = scoutByUserId.get(m.mutedUserId);
+      return {
+        userId: m.mutedUserId,
+        username: ms?.username || 'scout',
+        displayName: ms?.displayName || 'Scout',
+        avatarUrl: ms?.avatarUrl ?? null,
+        mutedAt: safeIsoString(m.mutedAt),
+      };
+    });
+  } catch (err) {
+    console.error('[getNairaScoutSnapshot] mutedScouts failed:', formatPostgresError(err), err);
+  }
+
+  // Active Contacts only (NS-PRD11-016: soft-terminated contacts preserve history)
   const contactRows = await db
     .select()
     .from(scoutsListContacts)
-    .where(eq(scoutsListContacts.ownerUserId, viewerUserId))
+    .where(
+      and(
+        eq(scoutsListContacts.ownerUserId, viewerUserId),
+        eq(scoutsListContacts.status, 'ACTIVE')
+      )
+    )
     .orderBy(desc(scoutsListContacts.createdAt));
 
   const myContacts: ScoutsListContact[] = contactRows.map((c) => {
@@ -2950,13 +3191,14 @@ export async function getNairaScoutSnapshot(
       preferredCategories,
       interestCategories,
       muteReferrals: Boolean(cs?.muteReferrals),
+      isMutedByViewer: mutedByViewerSet.has(c.contactUserId),
       addedAt: safeIsoString(c.createdAt).slice(0, 10),
       blocked: blockedSet.has(c.contactUserId),
       ...flags,
     };
   });
 
-  // Invitations
+  // Invitations (supports open external links where recipientId IS NULL)
   const inviteRows = await db
     .select()
     .from(scoutsListInvitations)
@@ -2970,20 +3212,25 @@ export async function getNairaScoutSnapshot(
 
   const myInvitations: ScoutsListInvitation[] = inviteRows.map((i) => {
     const isIncoming = i.recipientId === viewerUserId;
-    const otherId = isIncoming ? i.senderId : i.recipientId;
-    const os = scoutByUserId.get(otherId);
+    const otherId = isIncoming ? i.senderId : (i.recipientId ?? '');
+    const os = otherId ? scoutByUserId.get(otherId) : undefined;
     const expMs = safeTimeMs(i.expiresAt);
-    const expired = i.status === 'PENDING' && expMs > 0 && expMs < Date.now();
+    const expired = i.status === 'PENDING' && expMs > 0 && expMs <= Date.now();
     return {
       id: i.id,
       senderId: i.senderId,
-      recipientId: i.recipientId,
+      recipientId: i.recipientId ?? null,
       direction: isIncoming ? 'incoming' : 'outgoing',
       otherScoutId: otherId,
-      otherHandle: os?.username || 'scout',
-      otherDisplayName: os?.displayName || 'Scout',
+      otherHandle: i.recipientId ? (os?.username || 'scout') : 'open_link',
+      otherDisplayName: i.recipientId ? (os?.displayName || 'Scout') : 'Shareable Invite Link',
       otherAvatarUrl: os?.avatarUrl ?? null,
-      otherCity: os?.locationState || 'Nigeria',
+      otherCity: i.recipientId ? (os?.locationState || 'Nigeria') : 'External Link',
+      invitationChannel:
+        i.invitationChannel === 'EXTERNAL_LINK' ? 'EXTERNAL_LINK' : 'IN_APP',
+      invitationToken: i.invitationToken ?? null,
+      personalMessage: i.personalMessage ?? null,
+      cancellationReason: i.cancellationReason ?? null,
       interestCategories: Array.isArray(i.interestCategories) ? i.interestCategories : [],
       status: (expired ? 'expired' : i.status.toLowerCase()) as ScoutsListInvitation['status'],
       createdAt: safeIsoString(i.createdAt),
@@ -3163,14 +3410,28 @@ export async function getNairaScoutSnapshot(
     0
   );
 
-  // Sanitized Directory Search (PostgreSQL only; Private-by-Default NS-SCT-015)
-  const allContactsRows = await db.select().from(scoutsListContacts);
+  // Sanitized Directory Search & E10.4 Metrics (PostgreSQL only; Private-by-Default NS-SCT-015)
+  const e10MetricsMap = computeScoutE10MetricsMap(refRows, allOrders);
   const myContactIds = new Set(myContacts.map((c) => c.scoutId));
+  const pendingOtherIds = new Set(
+    myInvitations
+      .filter((inv) => inv.status === 'pending' && inv.otherScoutId)
+      .map((inv) => inv.otherScoutId)
+  );
+
   const allScoutsDirectory: PublicScoutProfileDTO[] = allScouts
     .filter((s) => {
       if (s.userId === viewerUserId) return false;
       const u = userById.get(s.userId);
-      if (!u || u.accountStatus === 'CLOSED' || u.accountStatus === 'SUSPENDED') return false;
+      if (
+        !u ||
+        u.accountStatus === 'CLOSED' ||
+        u.accountStatus === 'CLOSURE_PENDING' ||
+        u.accountStatus === 'SUSPENDED' ||
+        u.accountStatus === 'PENDING_ACTIVATION'
+      ) {
+        return false;
+      }
       if (blockedSet.has(s.userId)) return false;
       return true;
     })
@@ -3179,12 +3440,10 @@ export async function getNairaScoutSnapshot(
       const sellerVerif = seller
         ? allVerifs.find((v) => v.sellerProfileId === seller.id && v.category === 'SELLER')
         : undefined;
-      const workingWithCount = allContactsRows.filter(
-        (c) => c.ownerUserId === s.userId || c.contactUserId === s.userId
-      ).length;
-      const totalSoldUnits = allOrders
-        .filter((o) => o.sellerScoutId === s.userId && o.fulfilmentStatus !== 'Refunded')
-        .reduce((sum, o) => sum + o.quantity, 0);
+      const metrics = e10MetricsMap.get(s.userId) ?? {
+        workingWithCount: 0,
+        totalSoldUnits: 0,
+      };
 
       return toPublicScoutProfileDTO({
         userId: s.userId,
@@ -3201,10 +3460,80 @@ export async function getNairaScoutSnapshot(
         sellerVerificationStatus: sellerVerif
           ? normalizeVerificationStatus(sellerVerif.status)
           : null,
-        workingWithCount,
-        totalSoldUnits,
+        workingWithCount: metrics.workingWithCount,
+        totalSoldUnits: metrics.totalSoldUnits,
       });
     });
+
+  // NS-PRD11-002 (B4): Dismissible Suggested Scouts (strictly PUBLIC operational accounts, prioritized by shared preferredCategories)
+  const dismissedSuggestionIds = new Set<string>();
+  try {
+    const dismissedRows = await db
+      .select({ suggestedUserId: dismissedSuggestedScouts.suggestedUserId })
+      .from(dismissedSuggestedScouts)
+      .where(eq(dismissedSuggestedScouts.userId, viewerUserId));
+    for (const d of dismissedRows) dismissedSuggestionIds.add(d.suggestedUserId);
+  } catch {
+    // Ignore if table not yet initialized
+  }
+
+  const viewerCats = new Set(
+    (Array.isArray(viewerScout.preferredCategories) ? viewerScout.preferredCategories : []).map((c) =>
+      c.toLowerCase()
+    )
+  );
+  const suggestedScouts: PublicScoutProfileDTO[] = allScoutsDirectory
+    .filter(
+      (s) =>
+        s.profileVisibility === 'PUBLIC' &&
+        !myContactIds.has(s.userId) &&
+        !pendingOtherIds.has(s.userId) &&
+        !dismissedSuggestionIds.has(s.userId)
+    )
+    .map((s) => {
+      const sharedCount = (s.preferredCategories ?? []).filter((c) =>
+        viewerCats.has(c.toLowerCase())
+      ).length;
+      return { dto: s, sharedCount };
+    })
+    .sort(
+      (a, b) =>
+        b.sharedCount - a.sharedCount ||
+        b.dto.totalSoldUnits - a.dto.totalSoldUnits ||
+        b.dto.workingWithCount - a.dto.workingWithCount
+    )
+    .slice(0, 6)
+    .map((x) => x.dto);
+
+  // NS-PRD11-016 (11.16.4): Personal relationship history log (private to user)
+  let myRelationshipHistory: RelationshipHistoryEntryDTO[] = [];
+  try {
+    const histRows = await db
+      .select()
+      .from(relationshipHistory)
+      .where(eq(relationshipHistory.userId, viewerUserId))
+      .orderBy(desc(relationshipHistory.createdAt))
+      .limit(50);
+    myRelationshipHistory = histRows.map((h) => {
+      const other = scoutByUserId.get(h.otherUserId);
+      return {
+        id: h.id,
+        userId: h.userId,
+        otherUserId: h.otherUserId,
+        otherHandle: other?.username || 'scout',
+        otherDisplayName: other?.displayName || 'Scout',
+        relationshipId: h.relationshipId ?? null,
+        invitationId: h.invitationId ?? null,
+        eventType: h.eventType,
+        actorId: h.actorId ?? null,
+        reason: h.reason ?? null,
+        metadata: (h.metadata as Record<string, unknown>) ?? {},
+        createdAt: safeIsoString(h.createdAt),
+      };
+    });
+  } catch (err) {
+    console.error('[getNairaScoutSnapshot] relationshipHistory failed:', formatPostgresError(err), err);
+  }
 
   const notifRows = await db
     .select()
@@ -3362,6 +3691,9 @@ export async function getNairaScoutSnapshot(
     scoutsList: myContacts,
     invitations: myInvitations,
     blockedUsers: myBlocks,
+    mutedScouts: myMutedScouts,
+    relationshipHistory: myRelationshipHistory,
+    suggestedScouts,
     referralsInbox,
     sentReferrals,
     orders: visibleOrders,
@@ -4346,10 +4678,19 @@ export async function createReferralBatchForActor(
   const blockRows = await db
     .select()
     .from(userBlocks)
-    .where(or(eq(userBlocks.blockerId, sender.userId), eq(userBlocks.blockedId, sender.userId)));
+    .where(
+      and(
+        eq(userBlocks.status, 'ACTIVE'),
+        or(eq(userBlocks.blockerId, sender.userId), eq(userBlocks.blockedId, sender.userId))
+      )
+    );
   const blockedPairUserIds = new Set<string>();
   for (const b of blockRows) {
     blockedPairUserIds.add(b.blockerId === sender.userId ? b.blockedId : b.blockerId);
+  }
+
+  if (requestedIds.length === 1 && blockedPairUserIds.has(requestedIds[0]!)) {
+    throw new AuthorizationError(NEUTRAL_RELATIONSHIP_UNAVAILABLE_MESSAGE, 403, 'USER_BLOCKED');
   }
 
   const mutedRecipientIds = new Set<string>();
@@ -4459,6 +4800,17 @@ export async function createReferralBatchForActor(
       .update(productListings)
       .set({ referralShares: product.referralShares + createdEvents.length })
       .where(eq(productListings.id, product.id));
+
+    for (const ev of createdEvents) {
+      await emitModule11Notification(tx, {
+        userId: ev.recipientScoutId,
+        categoryCode: 'SCOUT_REFERRAL_ACTIVITY',
+        actorScoutId: sender.userId,
+        title: `@${sender.username} shared a product with you`,
+        body: `${sender.displayName} shared "${product.title}" with you on NairaScout.`,
+        actionUrl: `/products/${product.id}?ref=${ev.id}`,
+      });
+    }
   });
 
   return createdEvents;
@@ -4507,7 +4859,8 @@ export async function getScoutCategorySalesSchedule(
       .where(
         and(
           eq(scoutsListContacts.ownerUserId, actorUserId),
-          eq(scoutsListContacts.contactUserId, scoutId)
+          eq(scoutsListContacts.contactUserId, scoutId),
+          eq(scoutsListContacts.status, 'ACTIVE')
         )
       )
       .limit(1);
@@ -4523,14 +4876,17 @@ export async function getScoutCategorySalesSchedule(
       .select({ blockerId: userBlocks.blockerId })
       .from(userBlocks)
       .where(
-        or(
-          and(eq(userBlocks.blockerId, actorUserId), eq(userBlocks.blockedId, scoutId)),
-          and(eq(userBlocks.blockerId, scoutId), eq(userBlocks.blockedId, actorUserId))
+        and(
+          eq(userBlocks.status, 'ACTIVE'),
+          or(
+            and(eq(userBlocks.blockerId, actorUserId), eq(userBlocks.blockedId, scoutId)),
+            and(eq(userBlocks.blockerId, scoutId), eq(userBlocks.blockedId, actorUserId))
+          )
         )
       )
       .limit(1);
     if (blockRow) {
-      throw new AuthorizationError('Cannot view sales schedule for a blocked user.', 403, 'USER_BLOCKED');
+      throw new AuthorizationError(NEUTRAL_RELATIONSHIP_UNAVAILABLE_MESSAGE, 403, 'USER_BLOCKED');
     }
   }
 
@@ -4662,15 +5018,26 @@ export async function getScoutCategorySalesSchedule(
   return items.map(({ createdAtMs: _ts, ...rest }) => rest);
 }
 
+// NS-E1..E9 & NS-PRD11-004..009: In-app Scouts List invitation with 30-day expiry, rate limits, cooldowns, neutral block messaging & sanitized personal message
 export async function inviteToScoutsListForActor(
   actorUserId: string,
   targetScoutId: string,
-  rawInterestCategories?: string[]
+  optionsOrInterests?:
+    | string[]
+    | { interestCategories?: string[]; personalMessage?: string | null }
 ): Promise<ScoutsListInvitation> {
   const db = requireDb();
+  await ensureTablesReady(db);
 
   const ctx = await loadDbAuthContext(actorUserId);
   assertCanParticipateAsScout(ctx);
+
+  const rawInterestCategories = Array.isArray(optionsOrInterests)
+    ? optionsOrInterests
+    : optionsOrInterests?.interestCategories;
+  const personalMessage = Array.isArray(optionsOrInterests)
+    ? null
+    : sanitizeInvitationPersonalMessage(optionsOrInterests?.personalMessage);
 
   if (!isUuid(targetScoutId)) {
     throw new AuthorizationError('Scout not found.', 404, 'SCOUT_NOT_FOUND');
@@ -4679,54 +5046,77 @@ export async function inviteToScoutsListForActor(
     throw new AuthorizationError('You cannot invite yourself to your Scouts List.', 400, 'SELF_INVITE');
   }
 
-  const targetUserRows = await db.select().from(users).where(eq(users.id, targetScoutId)).limit(1);
-  const targetScoutRows = await db
-    .select()
-    .from(scoutProfiles)
-    .where(eq(scoutProfiles.userId, targetScoutId))
-    .limit(1);
+  const [actorScoutRows, targetUserRows, targetScoutRows] = await Promise.all([
+    db.select().from(scoutProfiles).where(eq(scoutProfiles.userId, actorUserId)).limit(1),
+    db.select().from(users).where(eq(users.id, targetScoutId)).limit(1),
+    db.select().from(scoutProfiles).where(eq(scoutProfiles.userId, targetScoutId)).limit(1),
+  ]);
 
+  const actorScout = actorScoutRows[0];
   const targetUser = targetUserRows[0];
   const target = targetScoutRows[0];
-  if (!targetUser || !target || targetUser.accountStatus === 'CLOSED') {
-    throw new AuthorizationError('Scout not found.', 404, 'SCOUT_NOT_FOUND');
+  if (
+    !targetUser ||
+    !target ||
+    targetUser.accountStatus === 'CLOSED' ||
+    targetUser.accountStatus === 'CLOSURE_PENDING' ||
+    targetUser.accountStatus === 'SUSPENDED' ||
+    targetUser.accountStatus === 'PENDING_ACTIVATION'
+  ) {
+    throw new AuthorizationError(NEUTRAL_INVITATION_UNAVAILABLE_MESSAGE, 403, 'INVITATION_UNAVAILABLE');
   }
 
+  // Active Block check — always neutral response, never leak block state or blocker identity (A4)
   const blockRows = await db
-    .select()
+    .select({ blockerId: userBlocks.blockerId })
     .from(userBlocks)
     .where(
-      or(
-        and(eq(userBlocks.blockerId, actorUserId), eq(userBlocks.blockedId, targetScoutId)),
-        and(eq(userBlocks.blockerId, targetScoutId), eq(userBlocks.blockedId, actorUserId))
+      and(
+        eq(userBlocks.status, 'ACTIVE'),
+        or(
+          and(eq(userBlocks.blockerId, actorUserId), eq(userBlocks.blockedId, targetScoutId)),
+          and(eq(userBlocks.blockerId, targetScoutId), eq(userBlocks.blockedId, actorUserId))
+        )
       )
     )
     .limit(1);
   if (blockRows.length > 0) {
-    throw new AuthorizationError('Cannot invite a blocked user.', 403, 'USER_BLOCKED');
+    throw new AuthorizationError(NEUTRAL_INVITATION_UNAVAILABLE_MESSAGE, 403, 'INVITATION_UNAVAILABLE');
   }
 
   if (target.invitationPolicy === 'NOBODY') {
     throw new AuthorizationError(
-      `@${target.username} does not accept Scouts List invitations (policy: NOBODY).`,
+      NEUTRAL_INVITATION_UNAVAILABLE_MESSAGE,
       403,
       'INVITE_POLICY_NOBODY'
     );
   }
   if (target.invitationPolicy === 'CONTACTS_ONLY') {
-    const actorContacts = await db
-      .select({ contactUserId: scoutsListContacts.contactUserId })
-      .from(scoutsListContacts)
-      .where(eq(scoutsListContacts.ownerUserId, actorUserId));
-    const targetContacts = await db
-      .select({ contactUserId: scoutsListContacts.contactUserId })
-      .from(scoutsListContacts)
-      .where(eq(scoutsListContacts.ownerUserId, targetScoutId));
+    const [actorContacts, targetContacts] = await Promise.all([
+      db
+        .select({ contactUserId: scoutsListContacts.contactUserId })
+        .from(scoutsListContacts)
+        .where(
+          and(
+            eq(scoutsListContacts.ownerUserId, actorUserId),
+            eq(scoutsListContacts.status, 'ACTIVE')
+          )
+        ),
+      db
+        .select({ contactUserId: scoutsListContacts.contactUserId })
+        .from(scoutsListContacts)
+        .where(
+          and(
+            eq(scoutsListContacts.ownerUserId, targetScoutId),
+            eq(scoutsListContacts.status, 'ACTIVE')
+          )
+        ),
+    ]);
     const actorSet = new Set(actorContacts.map((c) => c.contactUserId));
     const sharesMutual = targetContacts.some((c) => actorSet.has(c.contactUserId));
     if (!sharesMutual) {
       throw new AuthorizationError(
-        `@${target.username} only accepts invitations from mutual contacts (CONTACTS_ONLY).`,
+        NEUTRAL_INVITATION_UNAVAILABLE_MESSAGE,
         403,
         'INVITE_POLICY_CONTACTS_ONLY'
       );
@@ -4734,12 +5124,13 @@ export async function inviteToScoutsListForActor(
   }
 
   const existingContact = await db
-    .select()
+    .select({ id: scoutsListContacts.id })
     .from(scoutsListContacts)
     .where(
       and(
         eq(scoutsListContacts.ownerUserId, actorUserId),
-        eq(scoutsListContacts.contactUserId, targetScoutId)
+        eq(scoutsListContacts.contactUserId, targetScoutId),
+        eq(scoutsListContacts.status, 'ACTIVE')
       )
     )
     .limit(1);
@@ -4747,12 +5138,35 @@ export async function inviteToScoutsListForActor(
     throw new AuthorizationError(`@${target.username} is already in your Scouts List.`, 409, 'ALREADY_CONTACT');
   }
 
+  const now = new Date();
+  // Lazy expiry of any overdue PENDING pair rows before duplicate/cooldown evaluation
+  await db
+    .update(scoutsListInvitations)
+    .set({ status: 'EXPIRED' })
+    .where(
+      and(
+        eq(scoutsListInvitations.status, 'PENDING'),
+        lte(scoutsListInvitations.expiresAt, now),
+        or(
+          and(
+            eq(scoutsListInvitations.senderId, actorUserId),
+            eq(scoutsListInvitations.recipientId, targetScoutId)
+          ),
+          and(
+            eq(scoutsListInvitations.senderId, targetScoutId),
+            eq(scoutsListInvitations.recipientId, actorUserId)
+          )
+        )
+      )
+    );
+
   const pendingDup = await db
-    .select()
+    .select({ id: scoutsListInvitations.id })
     .from(scoutsListInvitations)
     .where(
       and(
         eq(scoutsListInvitations.status, 'PENDING'),
+        sql`${scoutsListInvitations.expiresAt} > ${now}`,
         or(
           and(
             eq(scoutsListInvitations.senderId, actorUserId),
@@ -4774,21 +5188,152 @@ export async function inviteToScoutsListForActor(
     );
   }
 
+  // B3: Enforce hourly (5), daily (20), simultaneous pending (100) limits & pair cooldowns
+  const limits = getScoutsInvitationRateLimits();
+  const oneHourAgo = new Date(now.getTime() - 60 * 60 * 1000);
+  const oneDayAgo = new Date(now.getTime() - 24 * 60 * 60 * 1000);
+
+  const [recentSentRows, pendingCountRows, pairHistoryRows] = await Promise.all([
+    db
+      .select({ id: scoutsListInvitations.id, createdAt: scoutsListInvitations.createdAt })
+      .from(scoutsListInvitations)
+      .where(
+        and(
+          eq(scoutsListInvitations.senderId, actorUserId),
+          gte(scoutsListInvitations.createdAt, oneDayAgo)
+        )
+      ),
+    db
+      .select({ id: scoutsListInvitations.id })
+      .from(scoutsListInvitations)
+      .where(
+        and(
+          eq(scoutsListInvitations.senderId, actorUserId),
+          eq(scoutsListInvitations.status, 'PENDING'),
+          sql`${scoutsListInvitations.expiresAt} > ${now}`
+        )
+      ),
+    db
+      .select()
+      .from(scoutsListInvitations)
+      .where(
+        and(
+          eq(scoutsListInvitations.senderId, actorUserId),
+          eq(scoutsListInvitations.recipientId, targetScoutId),
+          inArray(scoutsListInvitations.status, ['REJECTED', 'WITHDRAWN', 'EXPIRED'])
+        )
+      )
+      .orderBy(desc(scoutsListInvitations.createdAt))
+      .limit(5),
+  ]);
+
+  const hourlyCount = recentSentRows.filter((r) => r.createdAt >= oneHourAgo).length;
+  if (hourlyCount >= limits.perHour) {
+    throw new AuthorizationError(
+      `Hourly invitation limit (${limits.perHour}/hour) reached. Please wait before sending more invitations.`,
+      429,
+      'INVITE_HOURLY_LIMIT_EXCEEDED'
+    );
+  }
+  if (recentSentRows.length >= limits.perDay) {
+    throw new AuthorizationError(
+      `Daily invitation limit (${limits.perDay}/day) reached. Please try again tomorrow.`,
+      429,
+      'INVITE_DAILY_LIMIT_EXCEEDED'
+    );
+  }
+  if (pendingCountRows.length >= limits.maxPending) {
+    throw new AuthorizationError(
+      `You have reached the maximum of ${limits.maxPending} simultaneous pending invitations. Withdraw older invitations before sending new ones.`,
+      429,
+      'INVITE_PENDING_CAP_EXCEEDED'
+    );
+  }
+
+  for (const prev of pairHistoryRows) {
+    const refTime =
+      prev.status === 'EXPIRED'
+        ? prev.expiresAt.getTime()
+        : (prev.respondedAt ?? prev.createdAt).getTime();
+    const cooldownDays =
+      prev.status === 'REJECTED'
+        ? limits.rejectedCooldownDays
+        : limits.withdrawnOrExpiredCooldownDays;
+    const cooldownUntilMs = refTime + cooldownDays * 24 * 60 * 60 * 1000;
+    if (cooldownDays > 0 && now.getTime() < cooldownUntilMs) {
+      const waitDays = Math.max(1, Math.ceil((cooldownUntilMs - now.getTime()) / (24 * 60 * 60 * 1000)));
+      throw new AuthorizationError(
+        `Please wait ${waitDays} more day(s) before re-inviting @${target.username}.`,
+        429,
+        'INVITE_COOLDOWN_ACTIVE'
+      );
+    }
+  }
+
   const interestCategories = Array.isArray(rawInterestCategories)
     ? Array.from(new Set(rawInterestCategories.map((c) => c.trim()).filter(Boolean))).slice(0, 12)
     : [];
 
-  const expiresAt = new Date(Date.now() + getExpiryDays() * 24 * 60 * 60 * 1000);
-  const [inv] = await db
-    .insert(scoutsListInvitations)
-    .values({
-      senderId: actorUserId,
-      recipientId: targetScoutId,
-      status: 'PENDING',
-      interestCategories,
-      expiresAt,
-    })
-    .returning();
+  const expiresAt = new Date(now.getTime() + getExpiryDays() * 24 * 60 * 60 * 1000);
+  const invitationToken = randomBytes(18).toString('base64url');
+
+  const inv = await db.transaction(async (tx) => {
+    const [inserted] = await tx
+      .insert(scoutsListInvitations)
+      .values({
+        senderId: actorUserId,
+        recipientId: targetScoutId,
+        invitationChannel: 'IN_APP',
+        invitationToken,
+        personalMessage,
+        status: 'PENDING',
+        interestCategories,
+        expiresAt,
+      })
+      .returning();
+
+    await tx.insert(invitationDeliveryAttempts).values({
+      invitationId: inserted.id,
+      channel: 'IN_APP',
+      attemptNumber: 1,
+      status: 'DELIVERED',
+      providerResponse: 'DISPATCHED_IN_APP',
+    });
+
+    await recordRelationshipHistoryTx(tx, [
+      {
+        userId: actorUserId,
+        otherUserId: targetScoutId,
+        invitationId: inserted.id,
+        eventType: 'INVITATION_SENT',
+        actorId: actorUserId,
+        metadata: { channel: 'IN_APP', interestCategories },
+      },
+    ]);
+
+    await tx.insert(auditLogs).values({
+      actorId: actorUserId,
+      affectedUserId: targetScoutId,
+      action: 'SCOUTS_INVITATION_SENT',
+      entityType: 'scouts_list_invitations',
+      entityId: inserted.id,
+      newValue: { channel: 'IN_APP', expiresAt: expiresAt.toISOString() },
+      reason: 'Scouts List invitation dispatched',
+    });
+
+    await emitModule11Notification(tx, {
+      userId: targetScoutId,
+      categoryCode: 'SCOUT_INVITATIONS_RECEIVED',
+      actorScoutId: actorUserId,
+      title: `New Scouts List invitation from @${actorScout?.username || 'scout'}`,
+      body: personalMessage
+        ? `${actorScout?.displayName || 'A Scout'} invited you to their Scouts List: "${personalMessage}"`
+        : `${actorScout?.displayName || 'A Scout'} invited you to collaborate on their Scouts List.`,
+      actionUrl: '/network/scouts',
+    });
+
+    return inserted;
+  });
 
   return {
     id: inv.id,
@@ -4798,7 +5343,12 @@ export async function inviteToScoutsListForActor(
     otherScoutId: target.userId,
     otherHandle: target.username,
     otherDisplayName: target.displayName,
+    otherAvatarUrl: target.avatarUrl ?? null,
     otherCity: target.locationState || 'Nigeria',
+    invitationChannel: 'IN_APP',
+    invitationToken: inv.invitationToken ?? null,
+    personalMessage: inv.personalMessage ?? null,
+    cancellationReason: null,
     interestCategories: Array.isArray(inv.interestCategories) ? inv.interestCategories : [],
     status: 'pending',
     createdAt: inv.createdAt.toISOString(),
@@ -4806,17 +5356,98 @@ export async function inviteToScoutsListForActor(
   };
 }
 
+// NS-E5 & NS-PRD11-006..009: Atomic conditional invitation response with expiry enforcement & B1 pending policy rule
 export async function respondToInvitationForActor(
   actorUserId: string,
   input: { invitationId: string; decision: 'accept' | 'reject' | 'withdraw' }
 ) {
   const db = requireDb();
+  await ensureTablesReady(db);
 
   const ctx = await loadDbAuthContext(actorUserId);
   assertCanParticipateAsScout(ctx);
 
   if (!isUuid(input.invitationId)) {
     throw new AuthorizationError('Invitation not found.', 404, 'INVITE_NOT_FOUND');
+  }
+
+  const now = new Date();
+  const [preCheck] = await db
+    .select()
+    .from(scoutsListInvitations)
+    .where(eq(scoutsListInvitations.id, input.invitationId))
+    .limit(1);
+
+  if (!preCheck || preCheck.status !== 'PENDING') {
+    throw new AuthorizationError('Pending invitation not found.', 404, 'INVITE_NOT_FOUND');
+  }
+
+  // Lazy atomic expiry outside rollback transaction so EXPIRED persists
+  if (preCheck.expiresAt.getTime() <= now.getTime()) {
+    const [expiredRow] = await db
+      .update(scoutsListInvitations)
+      .set({ status: 'EXPIRED' })
+      .where(
+        and(
+          eq(scoutsListInvitations.id, preCheck.id),
+          eq(scoutsListInvitations.status, 'PENDING')
+        )
+      )
+      .returning();
+    if (expiredRow && expiredRow.recipientId) {
+      await recordRelationshipHistoryTx(db, [
+        {
+          userId: expiredRow.senderId,
+          otherUserId: expiredRow.recipientId,
+          invitationId: expiredRow.id,
+          eventType: 'INVITATION_EXPIRED',
+          reason: 'Invitation expired at 30-day deadline',
+        },
+      ]);
+    }
+    throw new AuthorizationError('This Scouts List invitation has expired.', 410, 'INVITE_EXPIRED');
+  }
+
+  if (input.decision === 'accept' && preCheck.recipientId === actorUserId) {
+    const [senderUserRows, blockRows] = await Promise.all([
+      db.select().from(users).where(eq(users.id, preCheck.senderId)).limit(1),
+      db
+        .select({ blockerId: userBlocks.blockerId })
+        .from(userBlocks)
+        .where(
+          and(
+            eq(userBlocks.status, 'ACTIVE'),
+            or(
+              and(eq(userBlocks.blockerId, preCheck.senderId), eq(userBlocks.blockedId, actorUserId)),
+              and(eq(userBlocks.blockerId, actorUserId), eq(userBlocks.blockedId, preCheck.senderId))
+            )
+          )
+        )
+        .limit(1),
+    ]);
+    const senderUser = senderUserRows[0];
+    const senderUnavailable =
+      !senderUser ||
+      senderUser.accountStatus === 'CLOSED' ||
+      senderUser.accountStatus === 'CLOSURE_PENDING' ||
+      senderUser.accountStatus === 'SUSPENDED' ||
+      senderUser.accountStatus === 'PENDING_ACTIVATION';
+    if (blockRows.length > 0 || senderUnavailable) {
+      await db
+        .update(scoutsListInvitations)
+        .set({
+          status: 'CANCELLED',
+          cancellationReason: blockRows.length > 0 ? 'BLOCKED' : 'ACCOUNT_UNAVAILABLE',
+          respondedAt: now,
+        })
+        .where(
+          and(
+            eq(scoutsListInvitations.id, preCheck.id),
+            eq(scoutsListInvitations.status, 'PENDING')
+          )
+        );
+      throw new AuthorizationError(NEUTRAL_INVITATION_UNAVAILABLE_MESSAGE, 403, 'INVITATION_UNAVAILABLE');
+    }
   }
 
   await db.transaction(async (tx) => {
@@ -4826,18 +5457,47 @@ export async function respondToInvitationForActor(
       .where(eq(scoutsListInvitations.id, input.invitationId))
       .limit(1);
     const inv = rows[0];
-    if (!inv || inv.status !== 'PENDING') {
-      throw new AuthorizationError('Pending invitation not found.', 404, 'INVITE_NOT_FOUND');
+    if (!inv || inv.status !== 'PENDING' || inv.expiresAt.getTime() <= now.getTime()) {
+      throw new AuthorizationError('Pending invitation not found or expired.', 409, 'INVITE_NOT_PENDING');
     }
 
     if (input.decision === 'withdraw') {
       if (inv.senderId !== actorUserId) {
         throw new AuthorizationError('Only the sender can withdraw an invitation.', 403, 'FORBIDDEN');
       }
-      await tx
+      const [withdrawn] = await tx
         .update(scoutsListInvitations)
-        .set({ status: 'WITHDRAWN', respondedAt: new Date() })
-        .where(eq(scoutsListInvitations.id, inv.id));
+        .set({ status: 'WITHDRAWN', respondedAt: now })
+        .where(
+          and(
+            eq(scoutsListInvitations.id, inv.id),
+            eq(scoutsListInvitations.status, 'PENDING'),
+            sql`${scoutsListInvitations.expiresAt} > ${now}`
+          )
+        )
+        .returning();
+      if (!withdrawn) {
+        throw new AuthorizationError('Invitation is no longer pending.', 409, 'INVITE_CONFLICT');
+      }
+      if (inv.recipientId) {
+        await recordRelationshipHistoryTx(tx, [
+          {
+            userId: actorUserId,
+            otherUserId: inv.recipientId,
+            invitationId: inv.id,
+            eventType: 'INVITATION_WITHDRAWN',
+            actorId: actorUserId,
+          },
+        ]);
+      }
+      await tx.insert(auditLogs).values({
+        actorId: actorUserId,
+        affectedUserId: inv.recipientId || actorUserId,
+        action: 'SCOUTS_INVITATION_WITHDRAWN',
+        entityType: 'scouts_list_invitations',
+        entityId: inv.id,
+        reason: 'Sender withdrew invitation',
+      });
       return;
     }
 
@@ -4845,21 +5505,84 @@ export async function respondToInvitationForActor(
       throw new AuthorizationError('Only the recipient can accept or reject an invitation.', 403, 'FORBIDDEN');
     }
 
+    const [actorScoutRows, senderScoutRows] = await Promise.all([
+      tx.select().from(scoutProfiles).where(eq(scoutProfiles.userId, actorUserId)).limit(1),
+      tx.select().from(scoutProfiles).where(eq(scoutProfiles.userId, inv.senderId)).limit(1),
+    ]);
+    const actorScout = actorScoutRows[0];
+    const senderScout = senderScoutRows[0];
+
     if (input.decision === 'reject') {
-      await tx
+      const [rejected] = await tx
         .update(scoutsListInvitations)
-        .set({ status: 'REJECTED', respondedAt: new Date() })
-        .where(eq(scoutsListInvitations.id, inv.id));
+        .set({ status: 'REJECTED', respondedAt: now })
+        .where(
+          and(
+            eq(scoutsListInvitations.id, inv.id),
+            eq(scoutsListInvitations.status, 'PENDING'),
+            sql`${scoutsListInvitations.expiresAt} > ${now}`
+          )
+        )
+        .returning();
+      if (!rejected) {
+        throw new AuthorizationError('Invitation is no longer pending.', 409, 'INVITE_CONFLICT');
+      }
+
+      await recordRelationshipHistoryTx(tx, [
+        {
+          userId: inv.senderId,
+          otherUserId: actorUserId,
+          invitationId: inv.id,
+          eventType: 'INVITATION_REJECTED',
+          actorId: actorUserId,
+        },
+        {
+          userId: actorUserId,
+          otherUserId: inv.senderId,
+          invitationId: inv.id,
+          eventType: 'INVITATION_REJECTED',
+          actorId: actorUserId,
+        },
+      ]);
+
+      await tx.insert(auditLogs).values({
+        actorId: actorUserId,
+        affectedUserId: inv.senderId,
+        action: 'SCOUTS_INVITATION_REJECTED',
+        entityType: 'scouts_list_invitations',
+        entityId: inv.id,
+        reason: 'Recipient declined Scouts List invitation',
+      });
+
+      await emitModule11Notification(tx, {
+        userId: inv.senderId,
+        categoryCode: 'SCOUT_INVITATIONS_SENT_UPDATES',
+        actorScoutId: actorUserId,
+        title: 'Scouts List invitation declined',
+        body: `@${actorScout?.username || 'scout'} declined your Scouts List invitation.`,
+        actionUrl: '/network/scouts',
+      });
       return;
     }
 
-    await tx
+    // Accept (atomic conditional check prevents race conditions)
+    const [accepted] = await tx
       .update(scoutsListInvitations)
-      .set({ status: 'ACCEPTED', respondedAt: new Date() })
-      .where(eq(scoutsListInvitations.id, inv.id));
+      .set({ status: 'ACCEPTED', respondedAt: now })
+      .where(
+        and(
+          eq(scoutsListInvitations.id, inv.id),
+          eq(scoutsListInvitations.status, 'PENDING'),
+          sql`${scoutsListInvitations.expiresAt} > ${now}`
+        )
+      )
+      .returning();
+    if (!accepted) {
+      throw new AuthorizationError('Invitation is no longer pending.', 409, 'INVITE_CONFLICT');
+    }
 
     const invInterests = Array.isArray(inv.interestCategories) ? inv.interestCategories : [];
-    await tx
+    const contactRowsCreated = await tx
       .insert(scoutsListContacts)
       .values([
         {
@@ -4867,18 +5590,80 @@ export async function respondToInvitationForActor(
           contactUserId: inv.recipientId,
           sourceInvitationId: inv.id,
           interestCategories: invInterests,
+          status: 'ACTIVE',
         },
         {
           ownerUserId: inv.recipientId,
           contactUserId: inv.senderId,
           sourceInvitationId: inv.id,
           interestCategories: invInterests,
+          status: 'ACTIVE',
         },
       ])
-      .onConflictDoNothing();
+      .onConflictDoUpdate({
+        target: [scoutsListContacts.ownerUserId, scoutsListContacts.contactUserId],
+        set: {
+          sourceInvitationId: inv.id,
+          interestCategories: invInterests,
+          status: 'ACTIVE',
+          removedBy: null,
+          removedAt: null,
+          terminationReason: null,
+        },
+      })
+      .returning();
+
+    const senderContactRow = contactRowsCreated.find((c) => c.ownerUserId === inv.senderId);
+    const recipientContactRow = contactRowsCreated.find((c) => c.ownerUserId === inv.recipientId);
+
+    await recordRelationshipHistoryTx(tx, [
+      {
+        userId: inv.senderId,
+        otherUserId: inv.recipientId,
+        relationshipId: senderContactRow?.id ?? null,
+        invitationId: inv.id,
+        eventType: 'INVITATION_ACCEPTED',
+        actorId: actorUserId,
+      },
+      {
+        userId: inv.recipientId,
+        otherUserId: inv.senderId,
+        relationshipId: recipientContactRow?.id ?? null,
+        invitationId: inv.id,
+        eventType: 'INVITATION_ACCEPTED',
+        actorId: actorUserId,
+      },
+    ]);
+
+    await tx.insert(auditLogs).values({
+      actorId: actorUserId,
+      affectedUserId: inv.senderId,
+      action: 'SCOUTS_INVITATION_ACCEPTED',
+      entityType: 'scouts_list_invitations',
+      entityId: inv.id,
+      reason: 'Reciprocal Scouts List relationship established',
+    });
+
+    await emitModule11Notification(tx, {
+      userId: inv.senderId,
+      categoryCode: 'SCOUT_INVITATIONS_SENT_UPDATES',
+      actorScoutId: actorUserId,
+      title: `@${actorScout?.username || 'scout'} accepted your invitation`,
+      body: `You and ${actorScout?.displayName || 'this Scout'} are now connected on Scouts List.`,
+      actionUrl: '/network/scouts',
+    });
+    await emitModule11Notification(tx, {
+      userId: inv.recipientId,
+      categoryCode: 'SCOUT_RELATIONSHIPS',
+      actorScoutId: inv.senderId,
+      title: `Connected with @${senderScout?.username || 'scout'}`,
+      body: `${senderScout?.displayName || 'Your contact'} is now in your Scouts List for product sharing.`,
+      actionUrl: '/network/scouts',
+    });
   });
 }
 
+// NS-E7, NS-PRD11-012 & NS-PRD11-016 (A3 & A4): Reciprocal soft-termination, soft-updated blocks, cancellation & audit trail
 export async function manageRelationshipForActor(
   actorUserId: string,
   input: {
@@ -4888,23 +5673,14 @@ export async function manageRelationshipForActor(
   }
 ) {
   const db = requireDb();
+  await ensureTablesReady(db);
 
   const ctx = await loadDbAuthContext(actorUserId);
   assertActiveAccount(ctx);
 
-  await db.transaction(async (tx) => {
-    if (input.operation === 'remove' && isUuid(input.contactId)) {
-      await tx
-        .delete(scoutsListContacts)
-        .where(
-          and(
-            eq(scoutsListContacts.id, input.contactId),
-            eq(scoutsListContacts.ownerUserId, actorUserId)
-          )
-        );
-      return;
-    }
+  const now = new Date();
 
+  await db.transaction(async (tx) => {
     let targetId = input.targetUserId;
     if (!targetId && isUuid(input.contactId)) {
       const cRows = await tx
@@ -4924,30 +5700,133 @@ export async function manageRelationshipForActor(
       throw new AuthorizationError('Valid target user is required.', 400, 'INVALID_TARGET');
     }
 
+    const [actorScoutRows, targetScoutRows] = await Promise.all([
+      tx.select({ username: scoutProfiles.username }).from(scoutProfiles).where(eq(scoutProfiles.userId, actorUserId)).limit(1),
+      tx.select({ username: scoutProfiles.username }).from(scoutProfiles).where(eq(scoutProfiles.userId, targetId)).limit(1),
+    ]);
+
+    if (input.operation === 'remove') {
+      const terminated = await tx
+        .update(scoutsListContacts)
+        .set({
+          status: 'REMOVED',
+          removedBy: actorUserId,
+          removedAt: now,
+          terminationReason: 'REMOVED_BY_USER',
+        })
+        .where(
+          and(
+            eq(scoutsListContacts.status, 'ACTIVE'),
+            or(
+              and(
+                eq(scoutsListContacts.ownerUserId, actorUserId),
+                eq(scoutsListContacts.contactUserId, targetId)
+              ),
+              and(
+                eq(scoutsListContacts.ownerUserId, targetId),
+                eq(scoutsListContacts.contactUserId, actorUserId)
+              )
+            )
+          )
+        )
+        .returning();
+
+      const actorRel = terminated.find((r) => r.ownerUserId === actorUserId);
+      const targetRel = terminated.find((r) => r.ownerUserId === targetId);
+
+      await recordRelationshipHistoryTx(tx, [
+        {
+          userId: actorUserId,
+          otherUserId: targetId,
+          relationshipId: actorRel?.id ?? null,
+          eventType: 'RELATIONSHIP_REMOVED',
+          actorId: actorUserId,
+          reason: 'Removed from Scouts List',
+        },
+        {
+          userId: targetId,
+          otherUserId: actorUserId,
+          relationshipId: targetRel?.id ?? null,
+          eventType: 'RELATIONSHIP_REMOVED',
+          actorId: actorUserId,
+          reason: 'Removed from Scouts List',
+        },
+      ]);
+
+      await tx.insert(auditLogs).values({
+        actorId: actorUserId,
+        affectedUserId: targetId,
+        action: 'SCOUT_RELATIONSHIP_REMOVED',
+        entityType: 'scouts_list_contacts',
+        entityId: actorRel?.id ?? null,
+        previousValue: { status: 'ACTIVE' },
+        newValue: { status: 'REMOVED', reciprocal: true },
+        reason: 'Reciprocal Scouts List removal by user',
+      });
+
+      await emitModule11Notification(tx, {
+        userId: targetId,
+        categoryCode: 'SCOUT_RELATIONSHIP_CHANGES',
+        actorScoutId: actorUserId,
+        title: 'Scouts List connection updated',
+        body: `@${actorScoutRows[0]?.username || 'scout'} is no longer in your active Scouts List.`,
+        actionUrl: '/network/scouts',
+      });
+      return;
+    }
+
     if (input.operation === 'block') {
       await tx
         .insert(userBlocks)
-        .values({ blockerId: actorUserId, blockedId: targetId })
-        .onConflictDoNothing();
+        .values({
+          blockerId: actorUserId,
+          blockedId: targetId,
+          status: 'ACTIVE',
+          unblockedAt: null,
+          adminAction: false,
+        })
+        .onConflictDoUpdate({
+          target: [userBlocks.blockerId, userBlocks.blockedId],
+          set: {
+            status: 'ACTIVE',
+            unblockedAt: null,
+            adminAction: false,
+            createdAt: now,
+          },
+        });
 
-      await tx
-        .delete(scoutsListContacts)
+      const blockedContacts = await tx
+        .update(scoutsListContacts)
+        .set({
+          status: 'BLOCKED',
+          removedBy: actorUserId,
+          removedAt: now,
+          terminationReason: 'BLOCKED',
+        })
         .where(
-          or(
-            and(
-              eq(scoutsListContacts.ownerUserId, actorUserId),
-              eq(scoutsListContacts.contactUserId, targetId)
-            ),
-            and(
-              eq(scoutsListContacts.ownerUserId, targetId),
-              eq(scoutsListContacts.contactUserId, actorUserId)
+          and(
+            eq(scoutsListContacts.status, 'ACTIVE'),
+            or(
+              and(
+                eq(scoutsListContacts.ownerUserId, actorUserId),
+                eq(scoutsListContacts.contactUserId, targetId)
+              ),
+              and(
+                eq(scoutsListContacts.ownerUserId, targetId),
+                eq(scoutsListContacts.contactUserId, actorUserId)
+              )
             )
           )
-        );
+        )
+        .returning();
 
-      await tx
+      const cancelledInvites = await tx
         .update(scoutsListInvitations)
-        .set({ status: 'WITHDRAWN', respondedAt: new Date() })
+        .set({
+          status: 'CANCELLED',
+          cancellationReason: 'BLOCKED',
+          respondedAt: now,
+        })
         .where(
           and(
             eq(scoutsListInvitations.status, 'PENDING'),
@@ -4962,30 +5841,158 @@ export async function manageRelationshipForActor(
               )
             )
           )
-        );
+        )
+        .returning();
+
+      const actorRel = blockedContacts.find((r) => r.ownerUserId === actorUserId);
+      const historyEntries = [
+        {
+          userId: actorUserId,
+          otherUserId: targetId,
+          relationshipId: actorRel?.id ?? null,
+          eventType: 'USER_BLOCKED',
+          actorId: actorUserId,
+          reason: `Blocked @${targetScoutRows[0]?.username || 'user'}`,
+        },
+        ...cancelledInvites.map((ci) => ({
+          userId: ci.senderId,
+          otherUserId: targetId === ci.senderId ? actorUserId : targetId,
+          invitationId: ci.id,
+          eventType: 'INVITATION_CANCELLED',
+          actorId: actorUserId,
+          reason: 'BLOCKED',
+        })),
+      ];
+      await recordRelationshipHistoryTx(tx, historyEntries);
+
+      await tx.insert(auditLogs).values({
+        actorId: actorUserId,
+        affectedUserId: targetId,
+        action: 'SCOUT_USER_BLOCKED',
+        entityType: 'user_blocks',
+        entityId: null,
+        newValue: {
+          status: 'ACTIVE',
+          terminatedContactsCount: blockedContacts.length,
+          cancelledInvitationsCount: cancelledInvites.length,
+        },
+        reason: 'User initiated Scouts List block',
+      });
     } else if (input.operation === 'unblock') {
       await tx
-        .delete(userBlocks)
+        .update(userBlocks)
+        .set({
+          status: 'UNBLOCKED',
+          unblockedAt: now,
+        })
         .where(
           and(
             eq(userBlocks.blockerId, actorUserId),
-            eq(userBlocks.blockedId, targetId)
+            eq(userBlocks.blockedId, targetId),
+            eq(userBlocks.status, 'ACTIVE')
           )
         );
+
+      await recordRelationshipHistoryTx(tx, [
+        {
+          userId: actorUserId,
+          otherUserId: targetId,
+          eventType: 'USER_UNBLOCKED',
+          actorId: actorUserId,
+          reason: `Unblocked @${targetScoutRows[0]?.username || 'user'}`,
+        },
+      ]);
+
+      await tx.insert(auditLogs).values({
+        actorId: actorUserId,
+        affectedUserId: targetId,
+        action: 'SCOUT_USER_UNBLOCKED',
+        entityType: 'user_blocks',
+        entityId: null,
+        previousValue: { status: 'ACTIVE' },
+        newValue: { status: 'UNBLOCKED' },
+        reason: 'User lifted Scouts List block (historical termination preserved)',
+      });
     }
   });
 }
 
+// NS-PRD11-011 (A2): Per-Scout notification-only mute/unmute (never blocks referral card delivery or removes contact)
+export async function muteScoutForActor(
+  actorUserId: string,
+  targetUserId: string,
+  muted: boolean
+): Promise<{ muted: boolean }> {
+  const db = requireDb();
+  await ensureTablesReady(db);
+
+  const ctx = await loadDbAuthContext(actorUserId);
+  assertAccountOperational(ctx);
+
+  if (!isUuid(targetUserId) || targetUserId === actorUserId) {
+    throw new AuthorizationError('Valid Scout user is required.', 400, 'INVALID_TARGET');
+  }
+
+  const now = new Date();
+  await db.transaction(async (tx) => {
+    await tx
+      .insert(mutedScouts)
+      .values({
+        muterId: actorUserId,
+        mutedUserId: targetUserId,
+        status: muted ? 'ACTIVE' : 'UNMUTED',
+        mutedAt: now,
+        unmutedAt: muted ? null : now,
+      })
+      .onConflictDoUpdate({
+        target: [mutedScouts.muterId, mutedScouts.mutedUserId],
+        set: {
+          status: muted ? 'ACTIVE' : 'UNMUTED',
+          ...(muted ? { mutedAt: now, unmutedAt: null } : { unmutedAt: now }),
+        },
+      });
+
+    await recordRelationshipHistoryTx(tx, [
+      {
+        userId: actorUserId,
+        otherUserId: targetUserId,
+        eventType: muted ? 'SCOUT_MUTED' : 'SCOUT_UNMUTED',
+        actorId: actorUserId,
+        reason: muted
+          ? 'Muted referral & invitation notifications from this Scout'
+          : 'Unmuted referral & invitation notifications from this Scout',
+      },
+    ]);
+
+    await tx.insert(auditLogs).values({
+      actorId: actorUserId,
+      affectedUserId: targetUserId,
+      action: muted ? 'SCOUT_NOTIFICATIONS_MUTED' : 'SCOUT_NOTIFICATIONS_UNMUTED',
+      entityType: 'muted_scouts',
+      entityId: null,
+      newValue: { status: muted ? 'ACTIVE' : 'UNMUTED' },
+      reason: 'Per-Scout notification mute preference updated',
+    });
+  });
+
+  return { muted };
+}
+
+// NS-PRD11-013 (B7): Expanded Abuse Reporting with 8 categories, invitationId, evidencePaths (max 5) & risk triage
 export async function reportAbuseForActor(
   actorUserId: string,
   input: {
     reportedUserId: string;
     referralEventId?: string | null;
-    reason: string;
+    invitationId?: string | null;
+    category?: string;
+    reason?: string;
     description: string;
+    evidencePaths?: string[];
   }
 ): Promise<AbuseReportRecord> {
   const db = requireDb();
+  await ensureTablesReady(db);
 
   const ctx = await loadDbAuthContext(actorUserId);
   assertActiveAccount(ctx);
@@ -4994,17 +6001,63 @@ export async function reportAbuseForActor(
     throw new AuthorizationError('Valid reported user ID is required.', 400, 'INVALID_TARGET');
   }
 
+  const description = (input.description || '').trim();
+  if (!description) {
+    throw new AuthorizationError('Please provide details for this report.', 400, 'DESCRIPTION_REQUIRED');
+  }
+
+  const rawCategory = (input.category || '').trim();
+  const matchedCategory = ABUSE_REPORT_CATEGORIES.find(
+    (c) => c.toLowerCase() === rawCategory.toLowerCase()
+  );
+  const category = matchedCategory || 'Other policy violation';
+
+  const cleanEvidencePaths = Array.isArray(input.evidencePaths)
+    ? input.evidencePaths
+        .map((p) => String(p).trim())
+        .filter((p) => p.length > 0 && !p.includes('..') && p.startsWith(`${actorUserId}/`))
+        .slice(0, MAX_ABUSE_REPORT_ATTACHMENTS)
+    : [];
+
+  const riskLevel: AbuseReportRiskLevel =
+    category === 'Fraud or suspected scam' ||
+    category === 'Abusive or threatening behaviour' ||
+    category === 'Impersonation'
+      ? 'HIGH'
+      : category === 'Harassment or intimidation' || category === 'Unauthorised or suspicious activity'
+        ? 'MEDIUM'
+        : 'LOW';
+
   const [rep] = await db
     .insert(abuseReports)
     .values({
       reporterId: actorUserId,
       reportedUserId: input.reportedUserId,
       referralEventId: isUuid(input.referralEventId) ? input.referralEventId : null,
-      reason: input.reason.trim() || 'Abuse report',
-      description: input.description.trim(),
+      invitationId: isUuid(input.invitationId) ? input.invitationId : null,
+      category,
+      reason: (input.reason || category).trim(),
+      description,
+      riskLevel,
+      evidencePaths: cleanEvidencePaths,
       status: 'OPEN',
     })
     .returning();
+
+  await db.insert(auditLogs).values({
+    actorId: actorUserId,
+    affectedUserId: input.reportedUserId,
+    action: 'ABUSE_REPORT_SUBMITTED',
+    entityType: 'abuse_reports',
+    entityId: rep.id,
+    newValue: {
+      category,
+      riskLevel,
+      evidenceCount: cleanEvidencePaths.length,
+      invitationId: rep.invitationId,
+    },
+    reason: rep.reason,
+  });
 
   const scoutRows = await db
     .select()
@@ -5018,8 +6071,13 @@ export async function reportAbuseForActor(
     reportedUserId: rep.reportedUserId,
     reportedHandle: scoutRows.find((s) => s.userId === input.reportedUserId)?.username || 'user',
     referralEventId: rep.referralEventId,
+    invitationId: rep.invitationId ?? null,
+    category: rep.category,
     reason: rep.reason,
     description: rep.description,
+    riskLevel: (rep.riskLevel || 'LOW') as AbuseReportRiskLevel,
+    evidencePaths: Array.isArray(rep.evidencePaths) ? rep.evidencePaths : [],
+    adminNotes: rep.adminNotes ?? null,
     status: rep.status,
     resolvedBy: rep.resolvedBy,
     createdAt: rep.createdAt.toISOString(),
@@ -8582,14 +9640,88 @@ export async function closeAccountVoluntarily(actorUserId: string, reason?: stri
         )
       );
 
+    // NS-PRD11-016 (B5): Cancel pending Scouts List invitations and soft-terminate active relationships while preserving ancestry, events, orders & ledger
+    const nowClose = new Date();
+    const cancelledOnClose = await tx
+      .update(scoutsListInvitations)
+      .set({
+        status: 'CANCELLED',
+        cancellationReason: 'ACCOUNT_CLOSURE',
+        respondedAt: nowClose,
+      })
+      .where(
+        and(
+          eq(scoutsListInvitations.status, 'PENDING'),
+          or(
+            eq(scoutsListInvitations.senderId, actorUserId),
+            eq(scoutsListInvitations.recipientId, actorUserId)
+          )
+        )
+      )
+      .returning();
+
+    const closedContacts = await tx
+      .update(scoutsListContacts)
+      .set({
+        status: 'CLOSED',
+        removedBy: actorUserId,
+        removedAt: nowClose,
+        terminationReason: 'ACCOUNT_CLOSED',
+      })
+      .where(
+        and(
+          eq(scoutsListContacts.status, 'ACTIVE'),
+          or(
+            eq(scoutsListContacts.ownerUserId, actorUserId),
+            eq(scoutsListContacts.contactUserId, actorUserId)
+          )
+        )
+      )
+      .returning();
+
+    if (closedContacts.length > 0 || cancelledOnClose.length > 0) {
+      const historyRows: Array<{
+        userId: string;
+        otherUserId: string;
+        relationshipId?: string | null;
+        invitationId?: string | null;
+        eventType: string;
+        actorId: string;
+        reason: string;
+      }> = [];
+      for (const c of closedContacts) {
+        historyRows.push({
+          userId: c.ownerUserId,
+          otherUserId: c.contactUserId,
+          relationshipId: c.id,
+          eventType: 'RELATIONSHIP_CLOSED',
+          actorId: actorUserId,
+          reason: 'ACCOUNT_CLOSED',
+        });
+      }
+      for (const ci of cancelledOnClose) {
+        if (ci.recipientId) {
+          historyRows.push({
+            userId: ci.senderId,
+            otherUserId: ci.recipientId,
+            invitationId: ci.id,
+            eventType: 'INVITATION_CANCELLED',
+            actorId: actorUserId,
+            reason: 'ACCOUNT_CLOSURE',
+          });
+        }
+      }
+      await recordRelationshipHistoryTx(tx, historyRows);
+    }
+
     // Step 2: Finalize CLOSED while preserving users, referral_ancestry, events, orders, ledger
     await tx
       .update(users)
       .set({
         accountStatus: 'CLOSED',
-        closedAt: new Date(),
+        closedAt: nowClose,
         restrictionReason: closureReason,
-        updatedAt: new Date(),
+        updatedAt: nowClose,
       })
       .where(eq(users.id, actorUserId));
 
@@ -8927,8 +10059,13 @@ export async function getAdminConsoleSnapshot(actorUserId: string) {
       reportedUserId: r.reportedUserId,
       reportedHandle: scoutMap.get(r.reportedUserId)?.username || 'user',
       referralEventId: r.referralEventId,
+      invitationId: r.invitationId ?? null,
+      category: r.category || 'Other policy violation',
       reason: r.reason,
       description: r.description,
+      riskLevel: (r.riskLevel || 'LOW') as AbuseReportRiskLevel,
+      evidencePaths: Array.isArray(r.evidencePaths) ? r.evidencePaths : [],
+      adminNotes: r.adminNotes ?? null,
       status: r.status,
       resolvedBy: r.resolvedBy,
       createdAt: r.createdAt.toISOString(),
@@ -9607,7 +10744,9 @@ export async function adminApplyUserAction(
     subscriptionStatus?: SubscriptionStatus;
     reasonCategory?: GovernanceReasonCategory;
     abuseReportId?: string;
-    abuseResolution?: 'RESOLVED' | 'DISMISSED';
+    abuseResolution?: 'UNDER_REVIEW' | 'RESOLVED' | 'DISMISSED';
+    abuseRiskLevel?: AbuseReportRiskLevel;
+    adminNotes?: string;
     reason: string;
   }
 ) {
@@ -9685,6 +10824,45 @@ export async function adminApplyUserAction(
         );
       }
 
+      // B5: Account suspension cascades to cancel pending Scouts List invitations
+      let cancelledPendingInvites = 0;
+      if (input.accountStatus === 'SUSPENDED') {
+        const suspNow = new Date();
+        const cancelledRows = await tx
+          .update(scoutsListInvitations)
+          .set({
+            status: 'CANCELLED',
+            cancellationReason: 'ACCOUNT_SUSPENDED',
+            respondedAt: suspNow,
+          })
+          .where(
+            and(
+              eq(scoutsListInvitations.status, 'PENDING'),
+              or(
+                eq(scoutsListInvitations.senderId, targetUser.id),
+                eq(scoutsListInvitations.recipientId, targetUser.id)
+              )
+            )
+          )
+          .returning();
+        cancelledPendingInvites = cancelledRows.length;
+        if (cancelledRows.length > 0) {
+          await recordRelationshipHistoryTx(
+            tx,
+            cancelledRows
+              .filter((r) => Boolean(r.recipientId))
+              .map((r) => ({
+                userId: r.senderId,
+                otherUserId: r.recipientId!,
+                invitationId: r.id,
+                eventType: 'INVITATION_CANCELLED',
+                actorId: actorUserId,
+                reason: 'ACCOUNT_SUSPENDED',
+              }))
+          );
+        }
+      }
+
       await tx.insert(auditLogs).values({
         actorId: actorUserId,
         affectedUserId: targetUser.id,
@@ -9697,6 +10875,7 @@ export async function adminApplyUserAction(
           reasonCategory,
           heldCommissionsCount: holdResult.heldEntriesCount,
           heldCommissionsKobo: holdResult.heldTotalKobo,
+          cancelledPendingInvites,
         },
         reason,
       });
@@ -9849,14 +11028,34 @@ export async function adminApplyUserAction(
     }
 
     if (input.actionType === 'RESOLVE_ABUSE_REPORT' && isUuid(input.abuseReportId)) {
+      assertAdminRole(ctx, ['TRUST_AND_SAFETY', 'PLATFORM_ADMIN', 'SUPPORT_OFFICER']);
       const nextStatus = input.abuseResolution || 'RESOLVED';
+      const nowAbuse = new Date();
+      const setPayload: {
+        status: 'UNDER_REVIEW' | 'RESOLVED' | 'DISMISSED';
+        riskLevel?: AbuseReportRiskLevel;
+        adminNotes?: string | null;
+        resolvedBy?: string | null;
+        resolvedAt?: Date | null;
+      } = {
+        status: nextStatus,
+      };
+      if (input.abuseRiskLevel) {
+        setPayload.riskLevel = input.abuseRiskLevel;
+      }
+      if (typeof input.adminNotes === 'string' && input.adminNotes.trim()) {
+        setPayload.adminNotes = input.adminNotes.trim();
+      } else {
+        setPayload.adminNotes = reason;
+      }
+      if (nextStatus === 'RESOLVED' || nextStatus === 'DISMISSED') {
+        setPayload.resolvedBy = actorUserId;
+        setPayload.resolvedAt = nowAbuse;
+      }
+
       await tx
         .update(abuseReports)
-        .set({
-          status: nextStatus,
-          resolvedBy: actorUserId,
-          resolvedAt: new Date(),
-        })
+        .set(setPayload)
         .where(eq(abuseReports.id, input.abuseReportId));
 
       await tx.insert(auditLogs).values({
@@ -9865,7 +11064,11 @@ export async function adminApplyUserAction(
         action: `ABUSE_REPORT_${nextStatus}`,
         entityType: 'abuse_reports',
         entityId: input.abuseReportId,
-        newValue: { reportId: input.abuseReportId, status: nextStatus },
+        newValue: {
+          reportId: input.abuseReportId,
+          status: nextStatus,
+          riskLevel: setPayload.riskLevel ?? null,
+        },
         reason,
       });
     }
@@ -9976,6 +11179,42 @@ export async function adminCreateMakerCheckerRequest(
   const ctx = await loadDbAuthContext(actorUserId);
   if (input.actionType === 'ANCESTRY_OVERRIDE') {
     assertAdminRole(ctx, ['SUPER_ADMIN']);
+  } else if (input.actionType === 'RESTORE_SCOUT_RELATIONSHIP') {
+    assertAdminRole(ctx, ['TRUST_AND_SAFETY', 'SUPPORT_OFFICER', 'PLATFORM_ADMIN']);
+    const secondUserId = String(input.payload?.secondUserId || '');
+    if (!isUuid(secondUserId) || secondUserId === input.targetUserId) {
+      throw new AuthorizationError(
+        'A distinct second Scout user UUID is required to restore a relationship.',
+        400,
+        'INVALID_SECOND_USER'
+      );
+    }
+    const activeBlock = await db
+      .select({ blockerId: userBlocks.blockerId })
+      .from(userBlocks)
+      .where(
+        and(
+          eq(userBlocks.status, 'ACTIVE'),
+          or(
+            and(
+              eq(userBlocks.blockerId, input.targetUserId),
+              eq(userBlocks.blockedId, secondUserId)
+            ),
+            and(
+              eq(userBlocks.blockerId, secondUserId),
+              eq(userBlocks.blockedId, input.targetUserId)
+            )
+          )
+        )
+      )
+      .limit(1);
+    if (activeBlock.length > 0) {
+      throw new AuthorizationError(
+        'Cannot initiate relationship restoration while an active block exists between these accounts.',
+        409,
+        'ACTIVE_BLOCK_EXISTS'
+      );
+    }
   } else {
     assertAdminRole(ctx, [
       'FINANCE_OFFICER',
@@ -10180,6 +11419,132 @@ export async function adminDecideMakerCheckerRequest(
           attributionSource: newDirectReferrerId ? 'MAKER_CHECKER_OVERRIDE' : 'ORGANIC',
         })
         .where(eq(referralAncestry.scoutUserId, reqRow.targetUserId));
+    } else if (reqRow.actionType === 'RESTORE_SCOUT_RELATIONSHIP') {
+      assertAdminRole(ctx, ['TRUST_AND_SAFETY', 'PLATFORM_ADMIN']);
+      const secondUserId = String(payload.secondUserId || '');
+      if (!isUuid(secondUserId) || secondUserId === reqRow.targetUserId) {
+        throw new AuthorizationError(
+          'Valid distinct second user UUID is required for RESTORE_SCOUT_RELATIONSHIP.',
+          400,
+          'INVALID_SECOND_USER'
+        );
+      }
+
+      const [pairUsers, activeBlocks] = await Promise.all([
+        tx
+          .select({ id: users.id, accountStatus: users.accountStatus })
+          .from(users)
+          .where(inArray(users.id, [reqRow.targetUserId, secondUserId])),
+        tx
+          .select({ blockerId: userBlocks.blockerId })
+          .from(userBlocks)
+          .where(
+            and(
+              eq(userBlocks.status, 'ACTIVE'),
+              or(
+                and(
+                  eq(userBlocks.blockerId, reqRow.targetUserId),
+                  eq(userBlocks.blockedId, secondUserId)
+                ),
+                and(
+                  eq(userBlocks.blockerId, secondUserId),
+                  eq(userBlocks.blockedId, reqRow.targetUserId)
+                )
+              )
+            )
+          )
+          .limit(1),
+      ]);
+
+      if (activeBlocks.length > 0) {
+        throw new AuthorizationError(
+          'Cannot restore Scouts List relationship while an active block exists between the accounts.',
+          409,
+          'ACTIVE_BLOCK_EXISTS'
+        );
+      }
+
+      if (
+        pairUsers.length < 2 ||
+        pairUsers.some(
+          (u) =>
+            u.accountStatus === 'CLOSED' ||
+            u.accountStatus === 'CLOSURE_PENDING' ||
+            u.accountStatus === 'SUSPENDED'
+        )
+      ) {
+        throw new AuthorizationError(
+          'Both accounts must be operational before restoring a Scouts List relationship.',
+          409,
+          'ACCOUNT_NOT_OPERATIONAL'
+        );
+      }
+
+      const restoredRows = await tx
+        .insert(scoutsListContacts)
+        .values([
+          {
+            ownerUserId: reqRow.targetUserId,
+            contactUserId: secondUserId,
+            status: 'ACTIVE',
+          },
+          {
+            ownerUserId: secondUserId,
+            contactUserId: reqRow.targetUserId,
+            status: 'ACTIVE',
+          },
+        ])
+        .onConflictDoUpdate({
+          target: [scoutsListContacts.ownerUserId, scoutsListContacts.contactUserId],
+          set: {
+            status: 'ACTIVE',
+            removedBy: null,
+            removedAt: null,
+            terminationReason: null,
+          },
+        })
+        .returning();
+
+      const firstRel = restoredRows.find((r) => r.ownerUserId === reqRow.targetUserId);
+      const secondRel = restoredRows.find((r) => r.ownerUserId === secondUserId);
+
+      await recordRelationshipHistoryTx(tx, [
+        {
+          userId: reqRow.targetUserId,
+          otherUserId: secondUserId,
+          relationshipId: firstRel?.id ?? null,
+          eventType: 'RELATIONSHIP_RESTORED',
+          actorId: actorUserId,
+          reason: `${reqRow.reason} (${notes})`,
+          metadata: { incidentRef: payload.incidentRef ?? null },
+        },
+        {
+          userId: secondUserId,
+          otherUserId: reqRow.targetUserId,
+          relationshipId: secondRel?.id ?? null,
+          eventType: 'RELATIONSHIP_RESTORED',
+          actorId: actorUserId,
+          reason: `${reqRow.reason} (${notes})`,
+          metadata: { incidentRef: payload.incidentRef ?? null },
+        },
+      ]);
+
+      await Promise.all([
+        emitModule11Notification(tx, {
+          userId: reqRow.targetUserId,
+          categoryCode: 'SCOUT_RELATIONSHIP_CHANGES',
+          title: 'Scouts List connection restored',
+          body: 'A previously removed Scouts List connection has been restored by Platform Support.',
+          actionUrl: '/network/scouts',
+        }),
+        emitModule11Notification(tx, {
+          userId: secondUserId,
+          categoryCode: 'SCOUT_RELATIONSHIP_CHANGES',
+          title: 'Scouts List connection restored',
+          body: 'A previously removed Scouts List connection has been restored by Platform Support.',
+          actionUrl: '/network/scouts',
+        }),
+      ]);
     }
 
     const [executed] = await tx
@@ -11047,7 +12412,12 @@ export async function searchGlobalDirectory(
     const blocks = await db
       .select()
       .from(userBlocks)
-      .where(or(eq(userBlocks.blockerId, viewerUserId), eq(userBlocks.blockedId, viewerUserId)));
+      .where(
+        and(
+          eq(userBlocks.status, 'ACTIVE'),
+          or(eq(userBlocks.blockerId, viewerUserId), eq(userBlocks.blockedId, viewerUserId))
+        )
+      );
     blockedIds = new Set(
       blocks.map((b) => (b.blockerId === viewerUserId ? b.blockedId : b.blockerId))
     );
@@ -14653,3 +16023,1058 @@ export async function updateNotificationPreferencesForActor(
 
   return getNotificationPreferencesForActor(actorUserId);
 }
+
+// ============================================================================
+// MODULE 11: SCOUT DIRECTORY SEARCH, SUGGESTED DISMISS, EXTERNAL INVITES & CRON
+// ============================================================================
+
+const scoutSearchRateBuckets = new Map<string, number[]>();
+
+export interface ScoutSearchResultItem extends PublicScoutProfileDTO {
+  relationshipStatus: 'CONTACT' | 'PENDING_OUTGOING' | 'PENDING_INCOMING' | 'NONE';
+  pendingInvitationId?: string | null;
+}
+
+export interface ScoutSearchResponse {
+  items: ScoutSearchResultItem[];
+  nextCursor: string | null;
+  hasMore: boolean;
+  totalMatched: number;
+}
+
+// NS-PRD11-002 (A5): Cursor-paginated (20/page), rate-limited Scout directory search
+export async function searchScoutsDirectoryForActor(
+  viewerUserId: string,
+  opts: {
+    query?: string;
+    cursor?: string | null;
+    limit?: number;
+    category?: string;
+  }
+): Promise<ScoutSearchResponse> {
+  const db = requireDb();
+  await ensureTablesReady(db);
+
+  const ctx = await loadDbAuthContext(viewerUserId);
+  assertAccountOperational(ctx);
+
+  // Sliding-window per-user rate limit (30 searches/minute)
+  const nowMs = Date.now();
+  const windowStartMs = nowMs - 60 * 1000;
+  const recent = (scoutSearchRateBuckets.get(viewerUserId) ?? []).filter(
+    (ts) => ts >= windowStartMs
+  );
+  if (recent.length >= 30) {
+    throw new AuthorizationError(
+      'Too many Scout searches. Please pause briefly and try again.',
+      429,
+      'SEARCH_RATE_LIMITED'
+    );
+  }
+  recent.push(nowMs);
+  scoutSearchRateBuckets.set(viewerUserId, recent);
+
+  const pageSize = Math.max(
+    1,
+    Math.min(50, Number(opts.limit || SCOUTS_SEARCH_PAGE_SIZE))
+  );
+  const query = (opts.query || '').trim().toLowerCase();
+  const catFilter = (opts.category || '').trim().toLowerCase();
+
+  const [
+    allScoutsRows,
+    allUsersRows,
+    allSellersRows,
+    allVerifsRows,
+    blockRows,
+    contactRows,
+    pendingInvRows,
+    refRows,
+    orderRows,
+  ] = await Promise.all([
+    db.select().from(scoutProfiles).orderBy(desc(scoutProfiles.createdAt), asc(scoutProfiles.userId)),
+    db.select({ id: users.id, accountStatus: users.accountStatus }).from(users),
+    db.select().from(sellerProfiles),
+    db
+      .select({
+        sellerProfileId: verificationRecords.sellerProfileId,
+        category: verificationRecords.category,
+        status: verificationRecords.status,
+      })
+      .from(verificationRecords)
+      .where(eq(verificationRecords.category, 'SELLER')),
+    db
+      .select()
+      .from(userBlocks)
+      .where(
+        and(
+          eq(userBlocks.status, 'ACTIVE'),
+          or(eq(userBlocks.blockerId, viewerUserId), eq(userBlocks.blockedId, viewerUserId))
+        )
+      ),
+    db
+      .select({ contactUserId: scoutsListContacts.contactUserId })
+      .from(scoutsListContacts)
+      .where(
+        and(
+          eq(scoutsListContacts.ownerUserId, viewerUserId),
+          eq(scoutsListContacts.status, 'ACTIVE')
+        )
+      ),
+    db
+      .select()
+      .from(scoutsListInvitations)
+      .where(
+        and(
+          eq(scoutsListInvitations.status, 'PENDING'),
+          sql`${scoutsListInvitations.expiresAt} > NOW()`,
+          or(
+            eq(scoutsListInvitations.senderId, viewerUserId),
+            eq(scoutsListInvitations.recipientId, viewerUserId)
+          )
+        )
+      ),
+    db
+      .select({
+        productListingId: productReferralEvents.productListingId,
+        senderScoutId: productReferralEvents.senderScoutId,
+        recipientScoutId: productReferralEvents.recipientScoutId,
+      })
+      .from(productReferralEvents),
+    db
+      .select({
+        id: marketplaceOrders.id,
+        productListingId: marketplaceOrders.productListingId,
+        quantity: marketplaceOrders.quantity,
+        fulfilmentStatus: marketplaceOrders.fulfilmentStatus,
+        commissionSnapshot: marketplaceOrders.commissionSnapshot,
+      })
+      .from(marketplaceOrders),
+  ]);
+
+  const userStatusMap = new Map(allUsersRows.map((u) => [u.id, u.accountStatus]));
+  const sellerByOwner = new Map(allSellersRows.map((s) => [s.ownerUserId, s]));
+  const verifiedSellerIds = new Set(
+    allVerifsRows
+      .filter((v) => v.sellerProfileId && normalizeVerificationStatus(v.status) === 'VERIFIED')
+      .map((v) => v.sellerProfileId as string)
+  );
+  const blockedIds = new Set(
+    blockRows.map((b) => (b.blockerId === viewerUserId ? b.blockedId : b.blockerId))
+  );
+  const contactSet = new Set(contactRows.map((c) => c.contactUserId));
+
+  const outgoingPendingMap = new Map<string, string>();
+  const incomingPendingMap = new Map<string, string>();
+  for (const inv of pendingInvRows) {
+    if (inv.senderId === viewerUserId && inv.recipientId) {
+      outgoingPendingMap.set(inv.recipientId, inv.id);
+    } else if (inv.recipientId === viewerUserId) {
+      incomingPendingMap.set(inv.senderId, inv.id);
+    }
+  }
+
+  const e10Map = computeScoutE10MetricsMap(refRows, orderRows);
+
+  const matched = allScoutsRows.filter((s) => {
+    if (s.userId === viewerUserId) return false;
+    if (blockedIds.has(s.userId)) return false;
+    const acctStatus = userStatusMap.get(s.userId);
+    if (
+      !acctStatus ||
+      acctStatus === 'CLOSED' ||
+      acctStatus === 'CLOSURE_PENDING' ||
+      acctStatus === 'SUSPENDED' ||
+      acctStatus === 'PENDING_ACTIVATION'
+    ) {
+      return false;
+    }
+
+    const isContact = contactSet.has(s.userId);
+    const canSeeLocation =
+      s.profileVisibility === 'PUBLIC' ||
+      (s.profileVisibility === 'NETWORK_ONLY' && isContact);
+
+    if (catFilter) {
+      const hasCat =
+        canSeeLocation &&
+        Array.isArray(s.preferredCategories) &&
+        s.preferredCategories.some((c) => c.toLowerCase() === catFilter);
+      if (!hasCat) return false;
+    }
+
+    if (!query) return true;
+
+    const matchIdentity =
+      s.username.toLowerCase().includes(query) ||
+      s.displayName.toLowerCase().includes(query);
+    const matchLocation =
+      canSeeLocation &&
+      ((s.locationState || '').toLowerCase().includes(query) ||
+        (s.locationLga || '').toLowerCase().includes(query));
+
+    return matchIdentity || matchLocation;
+  });
+
+  let startIndex = 0;
+  if (opts.cursor) {
+    const [, cursorUserId] = opts.cursor.split('|');
+    const idx = matched.findIndex((s) => s.userId === cursorUserId);
+    if (idx >= 0) startIndex = idx + 1;
+  }
+
+  const pageSlice = matched.slice(startIndex, startIndex + pageSize);
+  const hasMore = startIndex + pageSize < matched.length;
+  const lastRow = pageSlice[pageSlice.length - 1];
+  const nextCursor =
+    hasMore && lastRow ? `${lastRow.createdAt.toISOString()}|${lastRow.userId}` : null;
+
+  const items: ScoutSearchResultItem[] = pageSlice.map((s) => {
+    const seller = sellerByOwner.get(s.userId);
+    const isContact = contactSet.has(s.userId);
+    const metrics = e10Map.get(s.userId) ?? { workingWithCount: 0, totalSoldUnits: 0 };
+    const dto = toPublicScoutProfileDTO({
+      userId: s.userId,
+      username: s.username,
+      displayName: s.displayName,
+      avatarUrl: s.avatarUrl,
+      bio: s.bio,
+      locationState: s.locationState,
+      locationLga: s.locationLga ?? null,
+      preferredCategories: s.preferredCategories,
+      profileVisibility: s.profileVisibility,
+      isViewerContact: isContact,
+      sellerStatus: seller ? normalizeSellerStatus(seller.sellerStatus) : null,
+      sellerVerificationStatus:
+        seller && verifiedSellerIds.has(seller.id) ? 'VERIFIED' : null,
+      workingWithCount: metrics.workingWithCount,
+      totalSoldUnits: metrics.totalSoldUnits,
+    });
+
+    let relationshipStatus: ScoutSearchResultItem['relationshipStatus'] = 'NONE';
+    let pendingInvitationId: string | null = null;
+    if (isContact) {
+      relationshipStatus = 'CONTACT';
+    } else if (outgoingPendingMap.has(s.userId)) {
+      relationshipStatus = 'PENDING_OUTGOING';
+      pendingInvitationId = outgoingPendingMap.get(s.userId) ?? null;
+    } else if (incomingPendingMap.has(s.userId)) {
+      relationshipStatus = 'PENDING_INCOMING';
+      pendingInvitationId = incomingPendingMap.get(s.userId) ?? null;
+    }
+
+    return {
+      ...dto,
+      relationshipStatus,
+      pendingInvitationId,
+    };
+  });
+
+  return {
+    items,
+    nextCursor,
+    hasMore,
+    totalMatched: matched.length,
+  };
+}
+
+// NS-PRD11-002 (B4): Dismiss a Suggested Scout strip entry
+export async function dismissSuggestedScoutForActor(
+  actorUserId: string,
+  suggestedUserId: string
+): Promise<{ dismissed: boolean }> {
+  const db = requireDb();
+  await ensureTablesReady(db);
+
+  const ctx = await loadDbAuthContext(actorUserId);
+  assertAccountOperational(ctx);
+
+  if (!isUuid(suggestedUserId) || suggestedUserId === actorUserId) {
+    throw new AuthorizationError('Valid Scout user ID is required.', 400, 'INVALID_TARGET');
+  }
+
+  await db
+    .insert(dismissedSuggestedScouts)
+    .values({
+      userId: actorUserId,
+      suggestedUserId,
+    })
+    .onConflictDoNothing();
+
+  return { dismissed: true };
+}
+
+// NS-PRD11-004 (B2): Create shareable external Scouts List invitation link (user-addressed or open link)
+export async function createExternalInviteLinkForActor(
+  actorUserId: string,
+  input: {
+    targetScoutId?: string | null;
+    interestCategories?: string[];
+    personalMessage?: string | null;
+  }
+): Promise<{ invitation: ScoutsListInvitation; inviteUrlPath: string }> {
+  const db = requireDb();
+  await ensureTablesReady(db);
+
+  const ctx = await loadDbAuthContext(actorUserId);
+  assertCanParticipateAsScout(ctx);
+
+  const personalMessage = sanitizeInvitationPersonalMessage(input.personalMessage);
+  const interestCategories = Array.isArray(input.interestCategories)
+    ? Array.from(new Set(input.interestCategories.map((c) => c.trim()).filter(Boolean))).slice(0, 12)
+    : [];
+
+  const targetScoutId =
+    input.targetScoutId && isUuid(input.targetScoutId) ? input.targetScoutId : null;
+
+  if (targetScoutId === actorUserId) {
+    throw new AuthorizationError('You cannot invite yourself.', 400, 'SELF_INVITE');
+  }
+
+  const now = new Date();
+  let targetScout: typeof scoutProfiles.$inferSelect | null = null;
+  if (targetScoutId) {
+    const [targetUserRows, targetScoutRows, blockRows, contactRows] = await Promise.all([
+      db.select().from(users).where(eq(users.id, targetScoutId)).limit(1),
+      db.select().from(scoutProfiles).where(eq(scoutProfiles.userId, targetScoutId)).limit(1),
+      db
+        .select({ blockerId: userBlocks.blockerId })
+        .from(userBlocks)
+        .where(
+          and(
+            eq(userBlocks.status, 'ACTIVE'),
+            or(
+              and(eq(userBlocks.blockerId, actorUserId), eq(userBlocks.blockedId, targetScoutId)),
+              and(eq(userBlocks.blockerId, targetScoutId), eq(userBlocks.blockedId, actorUserId))
+            )
+          )
+        )
+        .limit(1),
+      db
+        .select({ id: scoutsListContacts.id })
+        .from(scoutsListContacts)
+        .where(
+          and(
+            eq(scoutsListContacts.ownerUserId, actorUserId),
+            eq(scoutsListContacts.contactUserId, targetScoutId),
+            eq(scoutsListContacts.status, 'ACTIVE')
+          )
+        )
+        .limit(1),
+    ]);
+    const targetUser = targetUserRows[0];
+    targetScout = targetScoutRows[0] ?? null;
+    if (
+      !targetUser ||
+      !targetScout ||
+      targetUser.accountStatus === 'CLOSED' ||
+      targetUser.accountStatus === 'CLOSURE_PENDING' ||
+      targetUser.accountStatus === 'SUSPENDED' ||
+      targetUser.accountStatus === 'PENDING_ACTIVATION' ||
+      blockRows.length > 0
+    ) {
+      throw new AuthorizationError(NEUTRAL_INVITATION_UNAVAILABLE_MESSAGE, 403, 'INVITATION_UNAVAILABLE');
+    }
+    if (contactRows.length > 0) {
+      throw new AuthorizationError(
+        `@${targetScout.username} is already in your Scouts List.`,
+        409,
+        'ALREADY_CONTACT'
+      );
+    }
+  }
+
+  // Enforce hourly/daily/pending caps (B3)
+  const limits = getScoutsInvitationRateLimits();
+  const oneHourAgo = new Date(now.getTime() - 60 * 60 * 1000);
+  const oneDayAgo = new Date(now.getTime() - 24 * 60 * 60 * 1000);
+  const [recentSentRows, pendingCountRows] = await Promise.all([
+    db
+      .select({ id: scoutsListInvitations.id, createdAt: scoutsListInvitations.createdAt })
+      .from(scoutsListInvitations)
+      .where(
+        and(
+          eq(scoutsListInvitations.senderId, actorUserId),
+          gte(scoutsListInvitations.createdAt, oneDayAgo)
+        )
+      ),
+    db
+      .select({ id: scoutsListInvitations.id })
+      .from(scoutsListInvitations)
+      .where(
+        and(
+          eq(scoutsListInvitations.senderId, actorUserId),
+          eq(scoutsListInvitations.status, 'PENDING'),
+          sql`${scoutsListInvitations.expiresAt} > ${now}`
+        )
+      ),
+  ]);
+
+  if (recentSentRows.filter((r) => r.createdAt >= oneHourAgo).length >= limits.perHour) {
+    throw new AuthorizationError(
+      `Hourly invitation limit (${limits.perHour}/hour) reached.`,
+      429,
+      'INVITE_HOURLY_LIMIT_EXCEEDED'
+    );
+  }
+  if (recentSentRows.length >= limits.perDay) {
+    throw new AuthorizationError(
+      `Daily invitation limit (${limits.perDay}/day) reached.`,
+      429,
+      'INVITE_DAILY_LIMIT_EXCEEDED'
+    );
+  }
+  if (pendingCountRows.length >= limits.maxPending) {
+    throw new AuthorizationError(
+      `Maximum of ${limits.maxPending} simultaneous pending invitations reached.`,
+      429,
+      'INVITE_PENDING_CAP_EXCEEDED'
+    );
+  }
+
+  const invitationToken = randomBytes(20).toString('base64url');
+  const expiresAt = new Date(now.getTime() + getExpiryDays() * 24 * 60 * 60 * 1000);
+
+  const inserted = await db.transaction(async (tx) => {
+    const [row] = await tx
+      .insert(scoutsListInvitations)
+      .values({
+        senderId: actorUserId,
+        recipientId: targetScoutId,
+        invitationChannel: 'EXTERNAL_LINK',
+        invitationToken,
+        personalMessage,
+        status: 'PENDING',
+        interestCategories,
+        expiresAt,
+      })
+      .returning();
+
+    await tx.insert(invitationDeliveryAttempts).values({
+      invitationId: row.id,
+      channel: 'LINK',
+      attemptNumber: 1,
+      status: 'DELIVERED',
+      providerResponse: 'EXTERNAL_LINK_MINTED',
+    });
+
+    if (targetScoutId) {
+      await recordRelationshipHistoryTx(tx, [
+        {
+          userId: actorUserId,
+          otherUserId: targetScoutId,
+          invitationId: row.id,
+          eventType: 'INVITATION_SENT',
+          actorId: actorUserId,
+          metadata: { channel: 'EXTERNAL_LINK' },
+        },
+      ]);
+    }
+
+    await tx.insert(auditLogs).values({
+      actorId: actorUserId,
+      affectedUserId: targetScoutId || actorUserId,
+      action: 'SCOUTS_EXTERNAL_INVITE_LINK_CREATED',
+      entityType: 'scouts_list_invitations',
+      entityId: row.id,
+      newValue: { channel: 'EXTERNAL_LINK', targetScoutId, expiresAt: expiresAt.toISOString() },
+      reason: 'External shareable Scouts List invitation link generated',
+    });
+
+    return row;
+  });
+
+  return {
+    invitation: {
+      id: inserted.id,
+      senderId: inserted.senderId,
+      recipientId: inserted.recipientId ?? null,
+      direction: 'outgoing',
+      otherScoutId: targetScout?.userId ?? '',
+      otherHandle: targetScout?.username ?? 'open_link',
+      otherDisplayName: targetScout?.displayName ?? 'Shareable Invite Link',
+      otherAvatarUrl: targetScout?.avatarUrl ?? null,
+      otherCity: targetScout?.locationState ?? 'External Link',
+      invitationChannel: 'EXTERNAL_LINK',
+      invitationToken: inserted.invitationToken ?? invitationToken,
+      personalMessage: inserted.personalMessage ?? null,
+      cancellationReason: null,
+      interestCategories: Array.isArray(inserted.interestCategories)
+        ? inserted.interestCategories
+        : [],
+      status: 'pending',
+      createdAt: inserted.createdAt.toISOString(),
+      expiresAt: inserted.expiresAt.toISOString().slice(0, 10),
+    },
+    inviteUrlPath: `/invite/${invitationToken}`,
+  };
+}
+
+// NS-PRD11-004 (B2): Read-only external invitation preview (never auto-accepts)
+export async function getExternalInvitePreviewByToken(
+  rawToken: string,
+  viewerUserId?: string | null
+): Promise<ExternalInvitePreviewDTO | null> {
+  const db = requireDb();
+  await ensureTablesReady(db);
+
+  const token = rawToken.trim();
+  if (!token || token.length > 128) return null;
+
+  const [inv] = await db
+    .select()
+    .from(scoutsListInvitations)
+    .where(eq(scoutsListInvitations.invitationToken, token))
+    .limit(1);
+  if (!inv) return null;
+
+  const now = new Date();
+  let effectiveStatus = inv.status;
+  if (inv.status === 'PENDING' && inv.expiresAt.getTime() <= now.getTime()) {
+    await db
+      .update(scoutsListInvitations)
+      .set({ status: 'EXPIRED' })
+      .where(
+        and(
+          eq(scoutsListInvitations.id, inv.id),
+          eq(scoutsListInvitations.status, 'PENDING')
+        )
+      );
+    effectiveStatus = 'EXPIRED';
+  }
+
+  const [senderUserRows, senderScoutRows, sellerRows, verifRows] = await Promise.all([
+    db.select({ id: users.id, accountStatus: users.accountStatus }).from(users).where(eq(users.id, inv.senderId)).limit(1),
+    db.select().from(scoutProfiles).where(eq(scoutProfiles.userId, inv.senderId)).limit(1),
+    db.select().from(sellerProfiles).where(eq(sellerProfiles.ownerUserId, inv.senderId)).limit(1),
+    db
+      .select({ sellerProfileId: verificationRecords.sellerProfileId, status: verificationRecords.status })
+      .from(verificationRecords)
+      .where(eq(verificationRecords.category, 'SELLER')),
+  ]);
+
+  const senderUser = senderUserRows[0];
+  const senderScout = senderScoutRows[0];
+  const senderSeller = sellerRows[0];
+  const isSellerVerified = Boolean(
+    senderSeller &&
+      verifRows.some(
+        (v) =>
+          v.sellerProfileId === senderSeller.id &&
+          normalizeVerificationStatus(v.status) === 'VERIFIED'
+      )
+  );
+
+  let actionable = effectiveStatus === 'PENDING' && inv.expiresAt.getTime() > now.getTime();
+  let unavailableReason: string | null = null;
+
+  const senderOperational = Boolean(
+    senderUser &&
+      (senderUser.accountStatus === 'ACTIVE' || senderUser.accountStatus === 'RESTRICTED')
+  );
+  if (!senderOperational) {
+    actionable = false;
+    unavailableReason = NEUTRAL_INVITATION_UNAVAILABLE_MESSAGE;
+  } else if (effectiveStatus !== 'PENDING') {
+    actionable = false;
+    unavailableReason =
+      effectiveStatus === 'ACCEPTED'
+        ? 'This Scouts List invitation has already been accepted.'
+        : effectiveStatus === 'EXPIRED'
+          ? 'This Scouts List invitation link has expired.'
+          : 'This Scouts List invitation is no longer active.';
+  }
+
+  if (viewerUserId && actionable) {
+    if (viewerUserId === inv.senderId) {
+      actionable = false;
+      unavailableReason = 'You sent this Scouts List invitation link.';
+    } else if (inv.recipientId && inv.recipientId !== viewerUserId) {
+      actionable = false;
+      unavailableReason = NEUTRAL_INVITATION_UNAVAILABLE_MESSAGE;
+    } else {
+      const [blockRow, contactRow] = await Promise.all([
+        db
+          .select({ blockerId: userBlocks.blockerId })
+          .from(userBlocks)
+          .where(
+            and(
+              eq(userBlocks.status, 'ACTIVE'),
+              or(
+                and(eq(userBlocks.blockerId, viewerUserId), eq(userBlocks.blockedId, inv.senderId)),
+                and(eq(userBlocks.blockerId, inv.senderId), eq(userBlocks.blockedId, viewerUserId))
+              )
+            )
+          )
+          .limit(1),
+        db
+          .select({ id: scoutsListContacts.id })
+          .from(scoutsListContacts)
+          .where(
+            and(
+              eq(scoutsListContacts.ownerUserId, viewerUserId),
+              eq(scoutsListContacts.contactUserId, inv.senderId),
+              eq(scoutsListContacts.status, 'ACTIVE')
+            )
+          )
+          .limit(1),
+      ]);
+      if (blockRow.length > 0) {
+        actionable = false;
+        unavailableReason = NEUTRAL_INVITATION_UNAVAILABLE_MESSAGE;
+      } else if (contactRow.length > 0) {
+        actionable = false;
+        unavailableReason = `You and @${senderScout?.username || 'scout'} are already in each other's Scouts List.`;
+      }
+    }
+  }
+
+  const canShowLocation =
+    senderScout && senderScout.profileVisibility === 'PUBLIC' ? senderScout.locationState : null;
+
+  return {
+    token,
+    invitationId: inv.id,
+    senderId: inv.senderId,
+    senderHandle: senderScout?.username || 'scout',
+    senderDisplayName: senderScout?.displayName || 'NairaScout Member',
+    senderAvatarUrl: senderScout?.avatarUrl ?? null,
+    senderLocation: canShowLocation ?? null,
+    senderIsSellerVerified: isSellerVerified,
+    recipientId: inv.recipientId ?? null,
+    interestCategories: Array.isArray(inv.interestCategories) ? inv.interestCategories : [],
+    personalMessage: inv.personalMessage ?? null,
+    status: effectiveStatus.toLowerCase(),
+    expiresAt: inv.expiresAt.toISOString(),
+    createdAt: inv.createdAt.toISOString(),
+    actionable,
+    unavailableReason,
+  };
+}
+
+// NS-PRD11-004 (B2): Explicit authenticated acceptance/rejection via external invitation token
+export async function respondToExternalInviteTokenForActor(
+  actorUserId: string,
+  input: { token: string; decision: 'accept' | 'reject' }
+) {
+  const db = requireDb();
+  await ensureTablesReady(db);
+
+  const ctx = await loadDbAuthContext(actorUserId);
+  assertCanParticipateAsScout(ctx);
+
+  const token = (input.token || '').trim();
+  if (!token) {
+    throw new AuthorizationError('Invitation token is required.', 400, 'INVALID_TOKEN');
+  }
+
+  const now = new Date();
+  const [preInv] = await db
+    .select()
+    .from(scoutsListInvitations)
+    .where(eq(scoutsListInvitations.invitationToken, token))
+    .limit(1);
+
+  if (!preInv) {
+    throw new AuthorizationError('Invitation link not found.', 404, 'INVITE_NOT_FOUND');
+  }
+  if (preInv.senderId === actorUserId) {
+    throw new AuthorizationError('You cannot respond to your own invitation link.', 400, 'SELF_INVITE');
+  }
+  if (preInv.recipientId && preInv.recipientId !== actorUserId) {
+    throw new AuthorizationError(NEUTRAL_INVITATION_UNAVAILABLE_MESSAGE, 403, 'INVITATION_UNAVAILABLE');
+  }
+  if (preInv.status !== 'PENDING') {
+    throw new AuthorizationError('This Scouts List invitation is no longer pending.', 409, 'INVITE_NOT_PENDING');
+  }
+  if (preInv.expiresAt.getTime() <= now.getTime()) {
+    await db
+      .update(scoutsListInvitations)
+      .set({ status: 'EXPIRED' })
+      .where(
+        and(
+          eq(scoutsListInvitations.id, preInv.id),
+          eq(scoutsListInvitations.status, 'PENDING')
+        )
+      );
+    throw new AuthorizationError('This Scouts List invitation link has expired.', 410, 'INVITE_EXPIRED');
+  }
+
+  const [senderUserRows, blockRows] = await Promise.all([
+    db.select().from(users).where(eq(users.id, preInv.senderId)).limit(1),
+    db
+      .select({ blockerId: userBlocks.blockerId })
+      .from(userBlocks)
+      .where(
+        and(
+          eq(userBlocks.status, 'ACTIVE'),
+          or(
+            and(eq(userBlocks.blockerId, actorUserId), eq(userBlocks.blockedId, preInv.senderId)),
+            and(eq(userBlocks.blockerId, preInv.senderId), eq(userBlocks.blockedId, actorUserId))
+          )
+        )
+      )
+      .limit(1),
+  ]);
+
+  const senderUser = senderUserRows[0];
+  const senderOperational = Boolean(
+    senderUser &&
+      (senderUser.accountStatus === 'ACTIVE' || senderUser.accountStatus === 'RESTRICTED')
+  );
+  if (blockRows.length > 0 || !senderOperational) {
+    throw new AuthorizationError(NEUTRAL_INVITATION_UNAVAILABLE_MESSAGE, 403, 'INVITATION_UNAVAILABLE');
+  }
+
+  await db.transaction(async (tx) => {
+    const [existingContact] = await tx
+      .select({ id: scoutsListContacts.id })
+      .from(scoutsListContacts)
+      .where(
+        and(
+          eq(scoutsListContacts.ownerUserId, actorUserId),
+          eq(scoutsListContacts.contactUserId, preInv.senderId),
+          eq(scoutsListContacts.status, 'ACTIVE')
+        )
+      )
+      .limit(1);
+    if (existingContact && input.decision === 'accept') {
+      throw new AuthorizationError('You are already connected with this Scout.', 409, 'ALREADY_CONTACT');
+    }
+
+    const [actorScoutRows, senderScoutRows] = await Promise.all([
+      tx.select().from(scoutProfiles).where(eq(scoutProfiles.userId, actorUserId)).limit(1),
+      tx.select().from(scoutProfiles).where(eq(scoutProfiles.userId, preInv.senderId)).limit(1),
+    ]);
+    const actorScout = actorScoutRows[0];
+    const senderScout = senderScoutRows[0];
+
+    const nextStatus = input.decision === 'accept' ? 'ACCEPTED' : 'REJECTED';
+    const [updatedInv] = await tx
+      .update(scoutsListInvitations)
+      .set({
+        status: nextStatus,
+        recipientId: actorUserId,
+        respondedAt: now,
+      })
+      .where(
+        and(
+          eq(scoutsListInvitations.id, preInv.id),
+          eq(scoutsListInvitations.status, 'PENDING'),
+          sql`${scoutsListInvitations.expiresAt} > ${now}`
+        )
+      )
+      .returning();
+
+    if (!updatedInv) {
+      throw new AuthorizationError('This invitation has already been claimed or expired.', 409, 'INVITE_CONFLICT');
+    }
+
+    if (input.decision === 'reject') {
+      await recordRelationshipHistoryTx(tx, [
+        {
+          userId: preInv.senderId,
+          otherUserId: actorUserId,
+          invitationId: preInv.id,
+          eventType: 'INVITATION_REJECTED',
+          actorId: actorUserId,
+          metadata: { channel: 'EXTERNAL_LINK' },
+        },
+        {
+          userId: actorUserId,
+          otherUserId: preInv.senderId,
+          invitationId: preInv.id,
+          eventType: 'INVITATION_REJECTED',
+          actorId: actorUserId,
+          metadata: { channel: 'EXTERNAL_LINK' },
+        },
+      ]);
+
+      await emitModule11Notification(tx, {
+        userId: preInv.senderId,
+        categoryCode: 'SCOUT_INVITATIONS_SENT_UPDATES',
+        actorScoutId: actorUserId,
+        title: 'External Scouts List invitation declined',
+        body: `@${actorScout?.username || 'scout'} declined your Scouts List invitation link.`,
+        actionUrl: '/network/scouts',
+      });
+      return;
+    }
+
+    const invInterests = Array.isArray(preInv.interestCategories)
+      ? preInv.interestCategories
+      : [];
+    const createdContacts = await tx
+      .insert(scoutsListContacts)
+      .values([
+        {
+          ownerUserId: preInv.senderId,
+          contactUserId: actorUserId,
+          sourceInvitationId: preInv.id,
+          interestCategories: invInterests,
+          status: 'ACTIVE',
+        },
+        {
+          ownerUserId: actorUserId,
+          contactUserId: preInv.senderId,
+          sourceInvitationId: preInv.id,
+          interestCategories: invInterests,
+          status: 'ACTIVE',
+        },
+      ])
+      .onConflictDoUpdate({
+        target: [scoutsListContacts.ownerUserId, scoutsListContacts.contactUserId],
+        set: {
+          sourceInvitationId: preInv.id,
+          interestCategories: invInterests,
+          status: 'ACTIVE',
+          removedBy: null,
+          removedAt: null,
+          terminationReason: null,
+        },
+      })
+      .returning();
+
+    const senderContactRow = createdContacts.find((c) => c.ownerUserId === preInv.senderId);
+    const recipientContactRow = createdContacts.find((c) => c.ownerUserId === actorUserId);
+
+    await recordRelationshipHistoryTx(tx, [
+      {
+        userId: preInv.senderId,
+        otherUserId: actorUserId,
+        relationshipId: senderContactRow?.id ?? null,
+        invitationId: preInv.id,
+        eventType: 'INVITATION_ACCEPTED',
+        actorId: actorUserId,
+        metadata: { channel: 'EXTERNAL_LINK' },
+      },
+      {
+        userId: actorUserId,
+        otherUserId: preInv.senderId,
+        relationshipId: recipientContactRow?.id ?? null,
+        invitationId: preInv.id,
+        eventType: 'INVITATION_ACCEPTED',
+        actorId: actorUserId,
+        metadata: { channel: 'EXTERNAL_LINK' },
+      },
+    ]);
+
+    await tx.insert(auditLogs).values({
+      actorId: actorUserId,
+      affectedUserId: preInv.senderId,
+      action: 'SCOUTS_EXTERNAL_INVITATION_ACCEPTED',
+      entityType: 'scouts_list_invitations',
+      entityId: preInv.id,
+      reason: 'Accepted external shareable Scouts List invitation link',
+    });
+
+    await emitModule11Notification(tx, {
+      userId: preInv.senderId,
+      categoryCode: 'SCOUT_INVITATIONS_SENT_UPDATES',
+      actorScoutId: actorUserId,
+      title: `@${actorScout?.username || 'scout'} joined via your invite link`,
+      body: `You and ${actorScout?.displayName || 'this Scout'} are now connected on Scouts List.`,
+      actionUrl: '/network/scouts',
+    });
+    await emitModule11Notification(tx, {
+      userId: actorUserId,
+      categoryCode: 'SCOUT_RELATIONSHIPS',
+      actorScoutId: preInv.senderId,
+      title: `Connected with @${senderScout?.username || 'scout'}`,
+      body: `${senderScout?.displayName || 'Your contact'} is now in your Scouts List for product sharing.`,
+      actionUrl: '/network/scouts',
+    });
+  });
+
+  return { ok: true, decision: input.decision };
+}
+
+// NS-PRD11-010 (B6): Cron sweeper for 30d expiry, idempotent 72h pre-expiry reminders & 3-attempt delivery retries
+export async function runScoutsInvitationsCronSweep(): Promise<{
+  expiredCount: number;
+  remindersSentCount: number;
+  retriesProcessedCount: number;
+  retriesDeliveredCount: number;
+  retriesFailedCount: number;
+}> {
+  const db = requireDb();
+  await ensureTablesReady(db);
+
+  const now = new Date();
+  const reminderCutoff = new Date(
+    now.getTime() + SCOUTS_INVITATION_REMINDER_HOURS_BEFORE_EXPIRY * 60 * 60 * 1000
+  );
+
+  // 1. Atomic expiry sweep
+  const expiredRows = await db
+    .update(scoutsListInvitations)
+    .set({ status: 'EXPIRED' })
+    .where(
+      and(
+        eq(scoutsListInvitations.status, 'PENDING'),
+        lte(scoutsListInvitations.expiresAt, now)
+      )
+    )
+    .returning();
+
+  if (expiredRows.length > 0) {
+    await recordRelationshipHistoryTx(
+      db,
+      expiredRows
+        .filter((r) => Boolean(r.recipientId))
+        .map((r) => ({
+          userId: r.senderId,
+          otherUserId: r.recipientId!,
+          invitationId: r.id,
+          eventType: 'INVITATION_EXPIRED',
+          reason: 'Cron expiry sweep at 30-day deadline',
+        }))
+    );
+  }
+
+  // 2. Idempotent 72h pre-expiry reminder sweep
+  const dueReminders = await db
+    .update(scoutsListInvitations)
+    .set({ expiryReminderSentAt: now })
+    .where(
+      and(
+        eq(scoutsListInvitations.status, 'PENDING'),
+        sql`${scoutsListInvitations.expiresAt} > ${now}`,
+        lte(scoutsListInvitations.expiresAt, reminderCutoff),
+        sql`${scoutsListInvitations.expiryReminderSentAt} IS NULL`
+      )
+    )
+    .returning();
+
+  let remindersSentCount = 0;
+  if (dueReminders.length > 0) {
+    const involvedIds = Array.from(
+      new Set(
+        dueReminders.flatMap((r) => (r.recipientId ? [r.senderId, r.recipientId] : [r.senderId]))
+      )
+    );
+    const scouts =
+      involvedIds.length > 0
+        ? await db.select().from(scoutProfiles).where(inArray(scoutProfiles.userId, involvedIds))
+        : [];
+    const scoutMap = new Map(scouts.map((s) => [s.userId, s]));
+
+    for (const inv of dueReminders) {
+      const senderHandle = scoutMap.get(inv.senderId)?.username || 'scout';
+      const recipientHandle = inv.recipientId
+        ? scoutMap.get(inv.recipientId)?.username || 'scout'
+        : 'shareable link recipient';
+
+      await emitModule11Notification(db, {
+        userId: inv.senderId,
+        categoryCode: 'SCOUT_INVITATIONS_SENT_UPDATES',
+        title: 'Scouts List invitation expiring within 72 hours',
+        body: `Your Scouts List invitation to @${recipientHandle} expires soon.`,
+        actionUrl: '/network/scouts',
+      });
+
+      if (inv.recipientId) {
+        await emitModule11Notification(db, {
+          userId: inv.recipientId,
+          categoryCode: 'SCOUT_INVITATIONS_RECEIVED',
+          actorScoutId: inv.senderId,
+          title: 'Scouts List invitation expires in 72 hours',
+          body: `Your invitation from @${senderHandle} expires soon. Respond before it expires.`,
+          actionUrl: '/network/scouts',
+        });
+      }
+      remindersSentCount += 1;
+    }
+  }
+
+  // 3. Process due 3-attempt delivery retries (Attempt 1 immediate -> +30m -> +6h -> FAILED)
+  const dueRetries = await db
+    .select()
+    .from(invitationDeliveryAttempts)
+    .where(
+      and(
+        eq(invitationDeliveryAttempts.status, 'RETRY_SCHEDULED'),
+        lte(invitationDeliveryAttempts.nextRetryAt, now)
+      )
+    )
+    .limit(50);
+
+  let retriesProcessedCount = 0;
+  let retriesDeliveredCount = 0;
+  let retriesFailedCount = 0;
+
+  for (const attempt of dueRetries) {
+    retriesProcessedCount += 1;
+    const [invRow] = await db
+      .select()
+      .from(scoutsListInvitations)
+      .where(eq(scoutsListInvitations.id, attempt.invitationId))
+      .limit(1);
+
+    if (!invRow || invRow.status !== 'PENDING' || invRow.expiresAt.getTime() <= now.getTime()) {
+      await db
+        .update(invitationDeliveryAttempts)
+        .set({ status: 'FAILED', providerResponse: 'INVITATION_INACTIVE', nextRetryAt: null })
+        .where(eq(invitationDeliveryAttempts.id, attempt.id));
+      retriesFailedCount += 1;
+      continue;
+    }
+
+    const nextAttempt = attempt.attemptNumber + 1;
+    // Mark current retry delivered if recipient user is operational
+    let delivered = Boolean(invRow.recipientId);
+    if (invRow.recipientId) {
+      const [recUser] = await db
+        .select({ accountStatus: users.accountStatus })
+        .from(users)
+        .where(eq(users.id, invRow.recipientId))
+        .limit(1);
+      delivered = Boolean(
+        recUser && (recUser.accountStatus === 'ACTIVE' || recUser.accountStatus === 'RESTRICTED')
+      );
+    }
+
+    if (delivered) {
+      await db
+        .update(invitationDeliveryAttempts)
+        .set({
+          attemptNumber: nextAttempt,
+          status: 'DELIVERED',
+          providerResponse: 'RETRY_DELIVERED',
+          nextRetryAt: null,
+        })
+        .where(eq(invitationDeliveryAttempts.id, attempt.id));
+      retriesDeliveredCount += 1;
+    } else if (nextAttempt >= 3) {
+      await db
+        .update(invitationDeliveryAttempts)
+        .set({
+          attemptNumber: nextAttempt,
+          status: 'FAILED',
+          providerResponse: 'MAX_RETRY_ATTEMPTS_EXHAUSTED',
+          nextRetryAt: null,
+        })
+        .where(eq(invitationDeliveryAttempts.id, attempt.id));
+      retriesFailedCount += 1;
+    } else {
+      await db
+        .update(invitationDeliveryAttempts)
+        .set({
+          attemptNumber: nextAttempt,
+          status: 'RETRY_SCHEDULED',
+          providerResponse: 'RECIPIENT_UNAVAILABLE_RETRY',
+          nextRetryAt: getNextDeliveryRetryAt(nextAttempt, now),
+        })
+        .where(eq(invitationDeliveryAttempts.id, attempt.id));
+    }
+  }
+
+  return {
+    expiredCount: expiredRows.length,
+    remindersSentCount,
+    retriesProcessedCount,
+    retriesDeliveredCount,
+    retriesFailedCount,
+  };
+}
+

@@ -343,11 +343,16 @@ export default function NairaScoutApp({
     }
   };
 
-  const handleInviteScout = async (targetScoutId: string, interestCategories?: string[]) => {
+  const handleInviteScout = async (
+    targetScoutId: string,
+    interestCategories?: string[],
+    personalMessage?: string
+  ) => {
     const data = await callApi({
       action: 'invite_scout',
       targetScoutId,
       interestCategories: interestCategories ?? [],
+      personalMessage: personalMessage ?? null,
     });
     if (data?.invitation) {
       showFeedback(
@@ -378,10 +383,25 @@ export default function NairaScoutApp({
     }
   };
 
+  const handleMuteScout = async (targetUserId: string, muted: boolean): Promise<boolean> => {
+    const data = await callApi({ action: 'mute_scout', targetUserId, muted });
+    if (!data?.ok) return false;
+    showFeedback(
+      'ok',
+      muted
+        ? 'Notifications muted for this Scout (referral cards still deliver).'
+        : 'Notifications unmuted for this Scout.'
+    );
+    return true;
+  };
+
   const handleReportAbuse = async (payload: {
     reportedUserId: string;
+    invitationId?: string | null;
+    category?: string;
     reason: string;
     description: string;
+    evidencePaths?: string[];
   }): Promise<boolean> => {
     const data = await callApi({ action: 'report_abuse', ...payload });
     if (!data?.report) return false;
@@ -751,8 +771,11 @@ export default function NairaScoutApp({
               onInviteScout={handleInviteScout}
               onRespondInvite={handleRespondInvite}
               onManageContact={handleManageContact}
+              onMuteScout={handleMuteScout}
               onReportAbuse={handleReportAbuse}
               onOpenReferForProduct={(product) => setSharePanelProduct(product)}
+              onSendReferralToContact={handleSendReferral}
+              onSnapshotUpdated={setSnapshot}
             />
           )}
 

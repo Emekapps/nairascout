@@ -218,6 +218,15 @@ type RouteHandlerConfig<Route extends AppRouteHandlerRoutes = AppRouteHandlerRou
   type __Unused = __Check
 }
 
+// Validate ../../app/invite/[token]/page.tsx
+{
+  type __IsExpected<Specific extends AppPageConfig<"/invite/[token]">> = Specific
+  const handler = {} as typeof import("../../app/invite/[token]/page.js")
+  type __Check = __IsExpected<typeof handler>
+  // @ts-ignore
+  type __Unused = __Check
+}
+
 // Validate ../../app/network/ancestry/page.tsx
 {
   type __IsExpected<Specific extends AppPageConfig<"/network/ancestry">> = Specific
@@ -578,6 +587,15 @@ type RouteHandlerConfig<Route extends AppRouteHandlerRoutes = AppRouteHandlerRou
   type __Unused = __Check
 }
 
+// Validate ../../app/api/cron/scouts-invitations/route.ts
+{
+  type __IsExpected<Specific extends RouteHandlerConfig<"/api/cron/scouts-invitations">> = Specific
+  const handler = {} as typeof import("../../app/api/cron/scouts-invitations/route.js")
+  type __Check = __IsExpected<typeof handler>
+  // @ts-ignore
+  type __Unused = __Check
+}
+
 // Validate ../../app/api/deliverables/[filename]/route.ts
 {
   type __IsExpected<Specific extends RouteHandlerConfig<"/api/deliverables/[filename]">> = Specific
@@ -690,6 +708,33 @@ type RouteHandlerConfig<Route extends AppRouteHandlerRoutes = AppRouteHandlerRou
 {
   type __IsExpected<Specific extends RouteHandlerConfig<"/api/referrals/scout-sales">> = Specific
   const handler = {} as typeof import("../../app/api/referrals/scout-sales/route.js")
+  type __Check = __IsExpected<typeof handler>
+  // @ts-ignore
+  type __Unused = __Check
+}
+
+// Validate ../../app/api/scouts/invite-links/route.ts
+{
+  type __IsExpected<Specific extends RouteHandlerConfig<"/api/scouts/invite-links">> = Specific
+  const handler = {} as typeof import("../../app/api/scouts/invite-links/route.js")
+  type __Check = __IsExpected<typeof handler>
+  // @ts-ignore
+  type __Unused = __Check
+}
+
+// Validate ../../app/api/scouts/reports/attachments/route.ts
+{
+  type __IsExpected<Specific extends RouteHandlerConfig<"/api/scouts/reports/attachments">> = Specific
+  const handler = {} as typeof import("../../app/api/scouts/reports/attachments/route.js")
+  type __Check = __IsExpected<typeof handler>
+  // @ts-ignore
+  type __Unused = __Check
+}
+
+// Validate ../../app/api/scouts/search/route.ts
+{
+  type __IsExpected<Specific extends RouteHandlerConfig<"/api/scouts/search">> = Specific
+  const handler = {} as typeof import("../../app/api/scouts/search/route.js")
   type __Check = __IsExpected<typeof handler>
   // @ts-ignore
   type __Unused = __Check

@@ -17,6 +17,7 @@ import {
   manageRelationshipForActor,
   manageSellerSubscriptionForActor,
   markReferralEventOpenedForActor,
+  muteScoutForActor,
   OrderFulfilmentStatus,
   reportAbuseForActor,
   requestWithdrawalForActor,
@@ -168,12 +169,18 @@ export async function POST(req: NextRequest) {
       });
     }
 
-    // NS-NET-001 & NS-UI-336: Scouts List invitations, relationship blocks & abuse reporting
+    // NS-NET-001 & NS-UI-336: Scouts List invitations, relationship blocks, per-Scout mutes & abuse reporting
     if (action === 'invite_scout') {
       const invitation = await inviteToScoutsListForActor(
         actorUserId,
         String(body.targetScoutId || ''),
-        Array.isArray(body.interestCategories) ? body.interestCategories.map(String) : undefined
+        {
+          interestCategories: Array.isArray(body.interestCategories)
+            ? body.interestCategories.map(String)
+            : undefined,
+          personalMessage:
+            typeof body.personalMessage === 'string' ? body.personalMessage : null,
+        }
       );
       return NextResponse.json({ invitation, snapshot: await getNairaScoutSnapshot(actorUserId) });
     }
@@ -195,12 +202,30 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ snapshot: await getNairaScoutSnapshot(actorUserId) });
     }
 
+    if (action === 'mute_scout') {
+      const res = await muteScoutForActor(
+        actorUserId,
+        String(body.targetUserId || ''),
+        body.muted !== false
+      );
+      return NextResponse.json({
+        ok: true,
+        muted: res.muted,
+        snapshot: await getNairaScoutSnapshot(actorUserId),
+      });
+    }
+
     if (action === 'report_abuse') {
       const report = await reportAbuseForActor(actorUserId, {
         reportedUserId: String(body.reportedUserId || ''),
         referralEventId: body.referralEventId ? String(body.referralEventId) : null,
+        invitationId: body.invitationId ? String(body.invitationId) : null,
+        category: body.category ? String(body.category) : undefined,
         reason: String(body.reason || ''),
         description: String(body.description || ''),
+        evidencePaths: Array.isArray(body.evidencePaths)
+          ? body.evidencePaths.map(String)
+          : undefined,
       });
       return NextResponse.json({ report, snapshot: await getNairaScoutSnapshot(actorUserId) });
     }

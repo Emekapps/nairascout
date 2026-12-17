@@ -7,6 +7,10 @@ export default function createNextConfig(phase: string): NextConfig {
   return {
     distDir: isDevServer ? '.next-dev' : '.next',
     reactStrictMode: true,
+    onDemandEntries: {
+      maxInactiveAge: 25 * 1000,
+      pagesBufferLength: 2,
+    },
     eslint: {
       ignoreDuringBuilds: true,
     },

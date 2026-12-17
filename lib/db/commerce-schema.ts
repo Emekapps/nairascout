@@ -1289,6 +1289,147 @@ export async function ensureCommerceTables(
         CREATE INDEX IF NOT EXISTS idx_marketplace_orders_buyer_created
           ON public.marketplace_orders(buyer_scout_id, created_at DESC);
       `);
+      // NS-E1..E15 & NS-PRD11-001..024: Blueprint Part E & PRD Module 11 Scouts List DDL migrations
+      await executeSql(sql`
+        ALTER TYPE public.invitation_status ADD VALUE IF NOT EXISTS 'CANCELLED';
+      `);
+      await executeSql(sql`
+        ALTER TABLE public.scouts_list_invitations
+          ALTER COLUMN recipient_id DROP NOT NULL,
+          ADD COLUMN IF NOT EXISTS invitation_channel text NOT NULL DEFAULT 'IN_APP',
+          ADD COLUMN IF NOT EXISTS invitation_token text,
+          ADD COLUMN IF NOT EXISTS personal_message text,
+          ADD COLUMN IF NOT EXISTS cancellation_reason text,
+          ADD COLUMN IF NOT EXISTS expiry_reminder_sent_at timestamptz;
+      `);
+      await executeSql(sql`
+        CREATE UNIQUE INDEX IF NOT EXISTS idx_scouts_list_invitations_token_unique
+          ON public.scouts_list_invitations(invitation_token)
+          WHERE invitation_token IS NOT NULL;
+      `);
+      await executeSql(sql`
+        CREATE INDEX IF NOT EXISTS idx_scouts_list_invitations_pair_status
+          ON public.scouts_list_invitations(sender_id, recipient_id, status, created_at DESC);
+      `);
+      await executeSql(sql`
+        DO $$
+        BEGIN
+          IF EXISTS (
+            SELECT 1 FROM pg_constraint WHERE conname = 'no_self_invite'
+          ) THEN
+            ALTER TABLE public.scouts_list_invitations DROP CONSTRAINT no_self_invite;
+          END IF;
+          ALTER TABLE public.scouts_list_invitations
+            ADD CONSTRAINT no_self_invite CHECK (recipient_id IS NULL OR sender_id <> recipient_id);
+        EXCEPTION WHEN OTHERS THEN
+          NULL;
+        END $$;
+      `);
+      await executeSql(sql`
+        ALTER TABLE public.scouts_list_contacts
+          ADD COLUMN IF NOT EXISTS status text NOT NULL DEFAULT 'ACTIVE',
+          ADD COLUMN IF NOT EXISTS removed_by uuid REFERENCES public.users(id) ON DELETE SET NULL,
+          ADD COLUMN IF NOT EXISTS removed_at timestamptz,
+          ADD COLUMN IF NOT EXISTS termination_reason text;
+      `);
+      await executeSql(sql`
+        CREATE INDEX IF NOT EXISTS idx_scouts_list_contacts_owner_status
+          ON public.scouts_list_contacts(owner_user_id, status, created_at DESC);
+      `);
+      await executeSql(sql`
+        ALTER TABLE public.user_blocks
+          ADD COLUMN IF NOT EXISTS status text NOT NULL DEFAULT 'ACTIVE',
+          ADD COLUMN IF NOT EXISTS unblocked_at timestamptz,
+          ADD COLUMN IF NOT EXISTS admin_action boolean NOT NULL DEFAULT false;
+      `);
+      await executeSql(sql`
+        CREATE TABLE IF NOT EXISTS public.muted_scouts (
+          muter_id uuid NOT NULL REFERENCES public.users(id) ON DELETE CASCADE,
+          muted_user_id uuid NOT NULL REFERENCES public.users(id) ON DELETE CASCADE,
+          status text NOT NULL DEFAULT 'ACTIVE',
+          muted_at timestamptz NOT NULL DEFAULT now(),
+          unmuted_at timestamptz,
+          PRIMARY KEY (muter_id, muted_user_id)
+        );
+      `);
+      await executeSql(sql`
+        CREATE TABLE IF NOT EXISTS public.relationship_history (
+          id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+          user_id uuid NOT NULL REFERENCES public.users(id) ON DELETE CASCADE,
+          other_user_id uuid NOT NULL REFERENCES public.users(id) ON DELETE CASCADE,
+          relationship_id uuid REFERENCES public.scouts_list_contacts(id) ON DELETE SET NULL,
+          invitation_id uuid REFERENCES public.scouts_list_invitations(id) ON DELETE SET NULL,
+          event_type text NOT NULL,
+          actor_id uuid REFERENCES public.users(id) ON DELETE SET NULL,
+          reason text,
+          metadata jsonb NOT NULL DEFAULT '{}'::jsonb,
+          created_at timestamptz NOT NULL DEFAULT now()
+        );
+      `);
+      await executeSql(sql`
+        CREATE INDEX IF NOT EXISTS idx_relationship_history_user_created
+          ON public.relationship_history(user_id, created_at DESC);
+      `);
+      await executeSql(sql`
+        CREATE TABLE IF NOT EXISTS public.invitation_delivery_attempts (
+          id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+          invitation_id uuid NOT NULL REFERENCES public.scouts_list_invitations(id) ON DELETE CASCADE,
+          channel text NOT NULL,
+          attempt_number integer NOT NULL DEFAULT 1,
+          status text NOT NULL DEFAULT 'DELIVERED',
+          provider_response text,
+          next_retry_at timestamptz,
+          created_at timestamptz NOT NULL DEFAULT now()
+        );
+      `);
+      await executeSql(sql`
+        CREATE INDEX IF NOT EXISTS idx_inv_delivery_attempts_retry
+          ON public.invitation_delivery_attempts(status, next_retry_at);
+      `);
+      await executeSql(sql`
+        CREATE TABLE IF NOT EXISTS public.dismissed_suggested_scouts (
+          user_id uuid NOT NULL REFERENCES public.users(id) ON DELETE CASCADE,
+          suggested_user_id uuid NOT NULL REFERENCES public.users(id) ON DELETE CASCADE,
+          created_at timestamptz NOT NULL DEFAULT now(),
+          PRIMARY KEY (user_id, suggested_user_id)
+        );
+      `);
+      await executeSql(sql`
+        ALTER TABLE public.abuse_reports
+          ADD COLUMN IF NOT EXISTS invitation_id uuid REFERENCES public.scouts_list_invitations(id) ON DELETE SET NULL,
+          ADD COLUMN IF NOT EXISTS category text NOT NULL DEFAULT 'Other policy violation',
+          ADD COLUMN IF NOT EXISTS risk_level text NOT NULL DEFAULT 'LOW',
+          ADD COLUMN IF NOT EXISTS evidence_paths jsonb NOT NULL DEFAULT '[]'::jsonb,
+          ADD COLUMN IF NOT EXISTS admin_notes text;
+      `);
+      await executeSql(sql`
+        DO $$
+        BEGIN
+          IF EXISTS (
+            SELECT 1 FROM information_schema.columns
+            WHERE table_schema = 'public'
+              AND table_name = 'data_retention_schedule'
+              AND column_name = 'table_name'
+          ) THEN
+            INSERT INTO public.data_retention_schedule (table_name, retention_days, legal_basis, purge_action) VALUES
+              ('abuse_reports', 730, 'NDPA safety & moderation audit retention (24 months after resolution)', 'ANONYMIZE'),
+              ('user_blocks', 730, 'NDPA safety & block history retention (24 months after unblock)', 'DELETE')
+            ON CONFLICT (table_name) DO NOTHING;
+          ELSIF EXISTS (
+            SELECT 1 FROM information_schema.columns
+            WHERE table_schema = 'public'
+              AND table_name = 'data_retention_schedule'
+              AND column_name = 'record_category'
+          ) THEN
+            INSERT INTO public.data_retention_schedule (
+              record_category, retention_period_days, retention_policy_label, legal_or_operational_basis, auto_purge_enabled
+            ) VALUES
+              ('ABUSE_REPORTS', 730, '24 months after resolution', 'NDPA safety & moderation audit retention (24 months after resolution)', FALSE),
+              ('USER_BLOCKS', 730, '24 months after unblock', 'NDPA safety & block history retention (24 months after unblock)', TRUE)
+            ON CONFLICT (record_category) DO NOTHING;
+          END IF;
+        END $$;
+      `);
     })().catch((err) => {
       globalForDdl.__nsCommerceTablesReady = undefined;
       throw err;

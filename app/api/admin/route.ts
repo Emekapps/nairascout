@@ -29,6 +29,7 @@ import {
   GovernanceReasonCategory,
   MakerCheckerActionType,
 } from '@/lib/nairascout-store';
+import type { AbuseReportRiskLevel } from '@/lib/scouts-list-governance';
 import { createSupabaseAdminClient } from '@/lib/supabase/server';
 
 const ALLOWED_REASON_CATEGORIES = new Set<GovernanceReasonCategory>([
@@ -148,7 +149,13 @@ export async function POST(req: NextRequest) {
         subscriptionStatus: body.subscriptionStatus as SubscriptionStatus | undefined,
         reasonCategory: normalizeReasonCategory(body.reasonCategory),
         abuseReportId: body.abuseReportId ? String(body.abuseReportId) : undefined,
-        abuseResolution: body.abuseResolution as 'RESOLVED' | 'DISMISSED' | undefined,
+        abuseResolution: body.abuseResolution as
+          | 'UNDER_REVIEW'
+          | 'RESOLVED'
+          | 'DISMISSED'
+          | undefined,
+        abuseRiskLevel: body.abuseRiskLevel as AbuseReportRiskLevel | undefined,
+        adminNotes: typeof body.adminNotes === 'string' ? body.adminNotes : undefined,
         reason: String(body.reason || ''),
       });
       return NextResponse.json({

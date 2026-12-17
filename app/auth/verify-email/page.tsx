@@ -11,6 +11,9 @@ import { provisionPostgreSqlProfile } from '@/components/auth/RegisterWizard';
 function VerifyEmailInner() {
   const router = useRouter();
   const searchParams = useSearchParams();
+  const rawNext = searchParams.get('next');
+  const safeNextPath =
+    rawNext && rawNext.startsWith('/') && !rawNext.startsWith('//') ? rawNext : '/';
   const [email, setEmail] = useState(searchParams.get('email') || '');
   const [code, setCode] = useState('');
   const [resendCooldown, setResendCooldown] = useState(0);
@@ -173,7 +176,7 @@ function VerifyEmailInner() {
       }).catch(() => undefined);
 
       await provisionPostgreSqlProfile(undefined, verifiedSession?.access_token);
-      router.push('/');
+      router.push(safeNextPath);
       router.refresh();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Email activation failed.');

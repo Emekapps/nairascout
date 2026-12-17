@@ -5,7 +5,7 @@ import { RegisterWizard } from '@/components/auth/RegisterWizard';
 export const dynamic = 'force-dynamic';
 
 interface RegisterPageProps {
-  searchParams: Promise<{ refEvent?: string; refScout?: string }>;
+  searchParams: Promise<{ refEvent?: string; refScout?: string; next?: string }>;
 }
 
 export default async function RegisterPage({ searchParams }: RegisterPageProps) {
@@ -13,6 +13,10 @@ export default async function RegisterPage({ searchParams }: RegisterPageProps) 
   const cookieStore = await cookies();
   const capturedRefEvent = params.refEvent || cookieStore.get('ns_ref_event')?.value || null;
   const capturedRefScout = params.refScout || cookieStore.get('ns_ref_scout')?.value || null;
+  const nextPath =
+    params.next && params.next.startsWith('/') && !params.next.startsWith('//')
+      ? params.next
+      : null;
   const initialStates = await getNigerianStates();
 
   return (
@@ -20,6 +24,7 @@ export default async function RegisterPage({ searchParams }: RegisterPageProps) 
       capturedRefEvent={capturedRefEvent}
       capturedRefScout={capturedRefScout}
       initialStates={initialStates}
+      nextPath={nextPath}
     />
   );
 }

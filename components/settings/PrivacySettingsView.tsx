@@ -3,7 +3,7 @@
 // NS-UI-310, NS-UI-321 & NS-SCT-015: Dedicated Privacy Settings View
 import { useState } from 'react';
 import Link from 'next/link';
-import { CheckCircle2, Lock } from '@/components/icons';
+import { BellOff, CheckCircle2, Lock } from '@/components/icons';
 import type { ProfileVisibility } from '@/lib/auth/rbac';
 import type { InvitationPolicy, NairaScoutSnapshot } from '@/lib/nairascout-store';
 import { UserIdentityRow } from '@/components/shared/UserIdentityRow';
@@ -78,6 +78,38 @@ export default function PrivacySettingsView({
     }
   };
 
+  const handleUnmuteScout = async (targetUserId: string, username: string) => {
+    setBusy(true);
+    setFeedback(null);
+    try {
+      const res = await fetch('/api/nairascout', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Requested-With': 'NairaScout',
+        },
+        body: JSON.stringify({
+          action: 'mute_scout',
+          targetUserId,
+          muted: false,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setFeedback({ type: 'err', message: data.error || 'Could not unmute Scout.' });
+        return;
+      }
+      if (data.snapshot) {
+        onSnapshotUpdated(data.snapshot);
+      }
+      setFeedback({ type: 'ok', message: `Notifications unmuted for @${username}.` });
+    } catch {
+      setFeedback({ type: 'err', message: 'Network error while updating mute preferences.' });
+    } finally {
+      setBusy(false);
+    }
+  };
+
   return (
     <div className="max-w-2xl space-y-6">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
@@ -138,6 +170,47 @@ export default function PrivacySettingsView({
                   className="px-3 py-1.5 text-xs font-semibold border border-border rounded-lg text-foreground hover:bg-muted cursor-pointer"
                 >
                   Unblock
+                </button>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+
+      {/* NS-PRD11-011 (A2): Per-Scout Notification-Only Muted List */}
+      <div className="bg-card border border-border rounded-2xl p-5 space-y-3">
+        <div className="flex items-center gap-2">
+          <BellOff className="w-4 h-4 text-muted-foreground" aria-hidden="true" />
+          <h2 className="font-sans text-base font-bold text-foreground">
+            Muted Scouts ({snapshot.mutedScouts?.length ?? 0})
+          </h2>
+        </div>
+        <p className="text-xs text-muted-foreground">
+          Muted Scouts remain in your Scouts List and can still deliver product shares, while
+          referral and invitation notifications from them are silenced.
+        </p>
+
+        {!snapshot.mutedScouts || snapshot.mutedScouts.length === 0 ? (
+          <p className="text-xs text-muted-foreground py-2">
+            You have not muted notifications from any individual Scouts.
+          </p>
+        ) : (
+          <div className="divide-y divide-border">
+            {snapshot.mutedScouts.map((m) => (
+              <div key={m.userId} className="py-3 flex items-center justify-between gap-3">
+                <UserIdentityRow
+                  avatarUrl={m.avatarUrl}
+                  displayName={m.displayName}
+                  username={m.username}
+                  size="sm"
+                />
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => void handleUnmuteScout(m.userId, m.username)}
+                  className="px-3 py-1.5 text-xs font-semibold border border-border rounded-lg text-foreground hover:bg-muted cursor-pointer"
+                >
+                  Unmute
                 </button>
               </div>
             ))}

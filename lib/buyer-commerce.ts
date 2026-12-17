@@ -198,6 +198,47 @@ export const BUYER_NOTIFICATION_GROUPS: BuyerNotificationGroupSpec[] = [
     defaultInApp: true,
     defaultEmail: true,
   },
+  // NS-PRD11-018 (11.17.18): Dedicated Scouts List notification preference groups
+  {
+    code: 'SCOUT_INVITATIONS_RECEIVED',
+    label: 'Scouts List Invitations Received',
+    description: 'Notifications when another Scout sends you a Scouts List invitation or expiry alert.',
+    isEssential: false,
+    defaultInApp: true,
+    defaultEmail: true,
+  },
+  {
+    code: 'SCOUT_INVITATIONS_SENT_UPDATES',
+    label: 'Scouts List Sent Invitation Updates',
+    description: 'Status updates when your sent invitations are accepted, declined, withdrawn, or expiring soon.',
+    isEssential: false,
+    defaultInApp: true,
+    defaultEmail: true,
+  },
+  {
+    code: 'SCOUT_RELATIONSHIPS',
+    label: 'New Scout Connections',
+    description: 'Confirmations when a reciprocal Scouts List relationship is established or restored.',
+    isEssential: false,
+    defaultInApp: true,
+    defaultEmail: false,
+  },
+  {
+    code: 'SCOUT_RELATIONSHIP_CHANGES',
+    label: 'Scouts List Relationship Changes',
+    description: 'Notices when an active contact is removed or pending invitations are cancelled.',
+    isEssential: false,
+    defaultInApp: true,
+    defaultEmail: false,
+  },
+  {
+    code: 'SCOUT_SAFETY_SECURITY',
+    label: 'Scouts List Safety & Security Alerts',
+    description: 'Essential safety, moderation, and relationship administrative notices.',
+    isEssential: true,
+    defaultInApp: true,
+    defaultEmail: true,
+  },
 ];
 
 // NS-PRD10-021: 12 Buyer/Purchase Support Categories alongside existing 5 Scout topics
