@@ -23,6 +23,7 @@ import {
   adminManageRestriction,
   adminModerateListing,
   adminReinstateClosedAccount,
+  adminRestrictReferral,
   adminReviewRecoveryRequest,
   adminReviewVerification,
   getAdminConsoleSnapshot,
@@ -286,6 +287,19 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({
         ok: true,
         listing,
+        admin: await getAdminConsoleSnapshot(identity.userId),
+      });
+    }
+
+    // NS-PRD12-018: Trust & Safety product referral restriction / restoration
+    if (action === 'restrict_referral') {
+      const result = await adminRestrictReferral(identity.userId, {
+        referralEventId: String(body.referralEventId || ''),
+        action: body.decision === 'RESTORE' ? 'RESTORE' : 'RESTRICT',
+        reason: String(body.reason || ''),
+      });
+      return NextResponse.json({
+        ...result,
         admin: await getAdminConsoleSnapshot(identity.userId),
       });
     }

@@ -135,6 +135,21 @@ export interface AdminRestrictionRow extends ActiveRestrictionDTO {
   liftedAt: string | null;
 }
 
+export interface AdminReferralModerationRow {
+  id: string;
+  productListingId: string;
+  senderScoutId: string;
+  senderHandle: string;
+  recipientHandle: string;
+  channel: string;
+  note: string;
+  lifecycleStatus: string;
+  messageModerationStatus: string;
+  restrictionReason: string | null;
+  restrictedAt: string | null;
+  createdAt: string;
+}
+
 export interface AdminConsoleData {
   adminUserId: string;
   adminRole: AdminRole | null;
@@ -150,6 +165,7 @@ export interface AdminConsoleData {
   helpArticles: HelpArticleDTO[];
   recoveryRequests?: AccountRecoveryRequestDTO[];
   listings?: AdminManagedListingRow[];
+  referralModerationEvents?: AdminReferralModerationRow[];
 }
 
 export type AdminSection =
@@ -226,6 +242,7 @@ export default function AdminConsoleView({
   // Abuse report triage notes & risk overrides (Module 11.13 / B7)
   const [abuseNotesById, setAbuseNotesById] = useState<Record<string, string>>({});
   const [abuseRiskById, setAbuseRiskById] = useState<Record<string, AbuseReportRiskLevel>>({});
+  const [refModReasonById, setRefModReasonById] = useState<Record<string, string>>({});
 
   // Appeals state
   const [appealNotesById, setAppealNotesById] = useState<Record<string, string>>({});
@@ -628,6 +645,46 @@ export default function AdminConsoleView({
       }
       if (data.admin) setAdminData(data.admin);
       setFeedback({ type: 'ok', message: `Appeal ${appealId} updated to ${decision}.` });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleRestrictReferral = async (
+    referralEventId: string,
+    decision: 'RESTRICT' | 'RESTORE'
+  ) => {
+    const reason = (refModReasonById[referralEventId] || '').trim();
+    if (!reason) {
+      setFeedback({ type: 'err', message: 'A documented moderation reason is required.' });
+      return;
+    }
+    setBusy(true);
+    setFeedback(null);
+    try {
+      const res = await fetch('/api/admin', {
+        method: 'POST',
+        headers: buildHeaders(),
+        body: JSON.stringify({
+          action: 'restrict_referral',
+          referralEventId,
+          decision,
+          reason,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setFeedback({ type: 'err', message: data.error || 'Referral moderation update failed.' });
+        return;
+      }
+      if (data.admin) setAdminData(data.admin);
+      setFeedback({
+        type: 'ok',
+        message:
+          decision === 'RESTRICT'
+            ? `Product referral ${referralEventId.slice(0, 8)} restricted.`
+            : `Product referral ${referralEventId.slice(0, 8)} restored.`,
+      });
     } finally {
       setBusy(false);
     }
@@ -2085,6 +2142,83 @@ export default function AdminConsoleView({
                               <p className="text-[11px] text-muted-foreground italic">
                                 Notes: {rep.adminNotes}
                               </p>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+
+                {/* NS-PRD12-018: Product Referral Moderation (Restrict / Restore) */}
+                <div className="bg-card border border-border rounded-2xl p-5 space-y-3">
+                  <div className="flex items-center gap-2">
+                    <ShieldAlert className="w-4 h-4 text-amber-600 dark:text-amber-400" aria-hidden="true" />
+                    <h3 className="font-sans text-base font-bold text-foreground">
+                      Product Referral Moderation ({(adminData.referralModerationEvents ?? []).length})
+                    </h3>
+                  </div>
+                  {(adminData.referralModerationEvents ?? []).length === 0 ? (
+                    <p className="text-xs text-muted-foreground">
+                      No flagged or restricted product referrals at this time.
+                    </p>
+                  ) : (
+                    <div className="divide-y divide-border">
+                      {(adminData.referralModerationEvents ?? []).map((ev) => {
+                        const isRestricted = ev.lifecycleStatus === 'RESTRICTED';
+                        const reasonText = refModReasonById[ev.id] ?? (ev.restrictionReason || '');
+                        return (
+                          <div key={ev.id} className="py-3.5 first:pt-0 space-y-2 text-xs">
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <span className="font-numeric font-semibold text-foreground">
+                                {ev.id.slice(0, 8)}… · @{ev.senderHandle} → @{ev.recipientHandle}
+                              </span>
+                              <span
+                                className={`px-2 py-0.5 rounded text-[10px] font-bold ${
+                                  isRestricted
+                                    ? 'bg-destructive/15 text-destructive'
+                                    : 'bg-amber-500/15 text-amber-700 dark:text-amber-300'
+                                }`}
+                              >
+                                {ev.lifecycleStatus} · {ev.messageModerationStatus}
+                              </span>
+                            </div>
+                            {ev.note && (
+                              <p className="text-muted-foreground italic bg-muted/40 px-2.5 py-1.5 rounded-lg border border-border">
+                                &ldquo;{ev.note}&rdquo;
+                              </p>
+                            )}
+                            {!isAnalystViewer && (
+                              <div className="flex flex-col sm:flex-row gap-2 pt-1">
+                                <input
+                                  type="text"
+                                  value={reasonText}
+                                  onChange={(e) =>
+                                    setRefModReasonById((p) => ({ ...p, [ev.id]: e.target.value }))
+                                  }
+                                  placeholder="Moderation reason (required)..."
+                                  className="flex-1 px-2.5 py-1.5 text-[11px] border border-input rounded-lg bg-background text-foreground"
+                                />
+                                {isRestricted ? (
+                                  <button
+                                    type="button"
+                                    disabled={busy}
+                                    onClick={() => handleRestrictReferral(ev.id, 'RESTORE')}
+                                    className="px-3 py-1.5 text-xs font-semibold rounded-lg bg-[#2E5339] text-white dark:bg-[#3A6B49] cursor-pointer disabled:opacity-50"
+                                  >
+                                    Restore Referral
+                                  </button>
+                                ) : (
+                                  <button
+                                    type="button"
+                                    disabled={busy}
+                                    onClick={() => handleRestrictReferral(ev.id, 'RESTRICT')}
+                                    className="px-3 py-1.5 text-xs font-semibold rounded-lg bg-destructive text-destructive-foreground cursor-pointer disabled:opacity-50"
+                                  >
+                                    Restrict Referral
+                                  </button>
+                                )}
+                              </div>
                             )}
                           </div>
                         );

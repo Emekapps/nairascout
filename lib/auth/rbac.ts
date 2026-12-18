@@ -599,7 +599,7 @@ export function assertReferralBatchValid(
     if (blocked?.has(rid)) {
       if (uniqueIds.length === 1) {
         throw new AuthorizationError(
-          'Cannot send product referral due to a block between accounts.',
+          'This action cannot be completed for the selected Scout.',
           403,
           'USER_BLOCKED'
         );

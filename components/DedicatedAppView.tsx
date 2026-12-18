@@ -187,6 +187,7 @@ export default function DedicatedAppView({
     productListingId: string;
     recipientScoutIds: string[];
     note: string;
+    upstreamReferralEventId?: string | null;
   }): Promise<ProductReferralEvent[] | null> => {
     const data = await callApi({ action: 'refer_product', ...payload });
     const events: ProductReferralEvent[] = Array.isArray(data?.events)
@@ -601,6 +602,7 @@ export default function DedicatedAppView({
                 setCheckoutSession({ product, referralEvent })
               }
               onOpenReferModal={(product) => setSharePanelProduct(product)}
+              onSnapshotUpdated={setSnapshot}
             />
           )}
 
@@ -612,6 +614,7 @@ export default function DedicatedAppView({
                 setCheckoutSession({ product, referralEvent })
               }
               onOpenReferModal={(product) => setSharePanelProduct(product)}
+              onSnapshotUpdated={setSnapshot}
             />
           )}
 

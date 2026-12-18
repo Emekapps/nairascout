@@ -111,16 +111,118 @@ export const productReferralEvents = pgTable('product_referral_events', {
   senderScoutId: uuid('sender_scout_id')
     .notNull()
     .references(() => users.id, { onDelete: 'restrict' }),
-  recipientScoutId: uuid('recipient_scout_id')
-    .notNull()
-    .references(() => users.id, { onDelete: 'restrict' }),
+  recipientScoutId: uuid('recipient_scout_id').references(() => users.id, {
+    onDelete: 'restrict',
+  }),
   note: text('note').notNull(),
   ancestryPathSignature: text('ancestry_path_signature').notNull(),
-  status: text('status').default('active').notNull(), // 'active' | 'expired' | 'converted'
+  status: text('status').default('active').notNull(), // 'active' | 'expired' | 'converted' (legacy UI sync)
+  channel: text('channel').default('IN_APP').notNull(), // 'IN_APP' | 'EXTERNAL_LINK'
+  referralToken: text('referral_token'),
+  idempotencyKey: text('idempotency_key'),
+  upstreamReferralEventId: uuid('upstream_referral_event_id'),
+  ancestryChain: jsonb('ancestry_chain')
+    .$type<Array<{ scoutId: string; handle: string; eventId?: string | null }>>()
+    .default([])
+    .notNull(),
+  lifecycleStatus: text('lifecycle_status').default('ACTIVE').notNull(), // 'ACTIVE' | 'WITHDRAWN' | 'EXPIRED' | 'RESTRICTED'
+  deliveryStatus: text('delivery_status').default('DELIVERED').notNull(), // 'PENDING' | 'DELIVERED' | 'FAILED' | 'CANCELLED' | 'NOT_APPLICABLE'
+  viewingStatus: text('viewing_status').default('NOT_VIEWED').notNull(), // 'NOT_VIEWED' | 'VIEWED'
+  attributionStatus: text('attribution_status').default('NOT_ESTABLISHED').notNull(), // 'NOT_ESTABLISHED' | 'CANDIDATE' | 'PROTECTED' | 'CONFIRMED' | 'RELEASED' | 'INVALIDATED'
+  messageModerationStatus: text('message_moderation_status').default('APPROVED').notNull(),
+  archivedAt: timestamp('archived_at', { withTimezone: true }),
+  withdrawnAt: timestamp('withdrawn_at', { withTimezone: true }),
+  restrictedAt: timestamp('restricted_at', { withTimezone: true }),
+  restrictedBy: uuid('restricted_by'),
+  restrictionReason: text('restriction_reason'),
+  expiryReminderSentAt: timestamp('expiry_reminder_sent_at', { withTimezone: true }),
   expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
   protectionExpiresAt: timestamp('protection_expires_at', { withTimezone: true }),
   deliveredAt: timestamp('delivered_at', { withTimezone: true }),
   openedAt: timestamp('opened_at', { withTimezone: true }),
+  createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+});
+
+// NS-PRD12-001..025: Authenticated recipient claims for reusable external referral links
+export const referralRecipients = pgTable('referral_recipients', {
+  id: uuid('id').defaultRandom().primaryKey(),
+  referralEventId: uuid('referral_event_id')
+    .notNull()
+    .references(() => productReferralEvents.id, { onDelete: 'cascade' }),
+  recipientUserId: uuid('recipient_user_id')
+    .notNull()
+    .references(() => users.id, { onDelete: 'cascade' }),
+  claimSource: text('claim_source').default('LINK_VISIT').notNull(),
+  firstOpenedAt: timestamp('first_opened_at', { withTimezone: true }).defaultNow().notNull(),
+  lastOpenedAt: timestamp('last_opened_at', { withTimezone: true }).defaultNow().notNull(),
+  viewingStatus: text('viewing_status').default('VIEWED').notNull(),
+  attributionStatus: text('attribution_status').default('NOT_ESTABLISHED').notNull(),
+  archivedAt: timestamp('archived_at', { withTimezone: true }),
+  createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+});
+
+// NS-PRD12-010 (12.21.9): Persistent asynchronous referral delivery queue & retries
+export const referralDeliveries = pgTable('referral_deliveries', {
+  id: uuid('id').defaultRandom().primaryKey(),
+  referralEventId: uuid('referral_event_id')
+    .notNull()
+    .references(() => productReferralEvents.id, { onDelete: 'cascade' }),
+  recipientUserId: uuid('recipient_user_id').references(() => users.id, {
+    onDelete: 'set null',
+  }),
+  channel: text('channel').notNull(), // 'IN_APP' | 'EMAIL' | 'EXTERNAL_LINK'
+  idempotencyKey: text('idempotency_key').notNull(),
+  attemptNumber: integer('attempt_number').default(1).notNull(),
+  maxAttempts: integer('max_attempts').default(3).notNull(),
+  status: text('status').default('PENDING').notNull(), // 'PENDING' | 'DELIVERED' | 'RETRY_SCHEDULED' | 'FAILED' | 'CANCELLED' | 'NOT_APPLICABLE'
+  failureClassification: text('failure_classification'), // 'TRANSIENT' | 'PERMANENT'
+  failureReason: text('failure_reason'),
+  nextRetryAt: timestamp('next_retry_at', { withTimezone: true }),
+  deliveredAt: timestamp('delivered_at', { withTimezone: true }),
+  createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
+});
+
+// NS-PRD12-012 & 12.21.7: Bot-filtered & 30-min session-deduplicated referral view events
+export const referralViews = pgTable('referral_views', {
+  id: uuid('id').defaultRandom().primaryKey(),
+  referralEventId: uuid('referral_event_id')
+    .notNull()
+    .references(() => productReferralEvents.id, { onDelete: 'cascade' }),
+  viewerUserId: uuid('viewer_user_id').references(() => users.id, { onDelete: 'set null' }),
+  sessionKey: text('session_key').notNull(),
+  userAgent: text('user_agent'),
+  isAuthenticated: boolean('is_authenticated').default(false).notNull(),
+  isUniqueSessionView: boolean('is_unique_session_view').default(true).notNull(),
+  isUniqueEventView: boolean('is_unique_event_view').default(false).notNull(),
+  createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+});
+
+// NS-PRD12-014 (12.14.6): Forwarding activity tracked separately from originating referral creation
+export const referralForwardingEvents = pgTable('referral_forwarding_events', {
+  id: uuid('id').defaultRandom().primaryKey(),
+  referralEventId: uuid('referral_event_id')
+    .notNull()
+    .references(() => productReferralEvents.id, { onDelete: 'cascade' }),
+  forwardedByUserId: uuid('forwarded_by_user_id').references(() => users.id, {
+    onDelete: 'set null',
+  }),
+  shareChannel: text('share_channel').default('copy_link').notNull(),
+  createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+});
+
+// NS-PRD12-019 (12.19.7): Append-only referral status transition audit history
+export const referralStatusHistory = pgTable('referral_status_history', {
+  id: uuid('id').defaultRandom().primaryKey(),
+  referralEventId: uuid('referral_event_id')
+    .notNull()
+    .references(() => productReferralEvents.id, { onDelete: 'cascade' }),
+  actorUserId: uuid('actor_user_id').references(() => users.id, { onDelete: 'set null' }),
+  dimension: text('dimension').notNull(), // 'LIFECYCLE' | 'DELIVERY' | 'VIEWING' | 'ATTRIBUTION' | 'ARCHIVE' | 'MODERATION'
+  previousStatus: text('previous_status'),
+  newStatus: text('new_status').notNull(),
+  reason: text('reason'),
+  metadata: jsonb('metadata').$type<Record<string, unknown>>().default({}).notNull(),
   createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
 });
 
@@ -1426,6 +1528,185 @@ export async function ensureCommerceTables(
             ) VALUES
               ('ABUSE_REPORTS', 730, '24 months after resolution', 'NDPA safety & moderation audit retention (24 months after resolution)', FALSE),
               ('USER_BLOCKS', 730, '24 months after unblock', 'NDPA safety & block history retention (24 months after unblock)', TRUE)
+            ON CONFLICT (record_category) DO NOTHING;
+          END IF;
+        END $$;
+      `);
+      // NS-F1..F19 & NS-PRD12-001..025: Blueprint Part F & PRD Module 12 Product Referral Management DDL migrations
+      await executeSql(sql`
+        ALTER TABLE public.product_referral_events
+          ALTER COLUMN recipient_scout_id DROP NOT NULL,
+          ADD COLUMN IF NOT EXISTS channel text NOT NULL DEFAULT 'IN_APP',
+          ADD COLUMN IF NOT EXISTS referral_token text,
+          ADD COLUMN IF NOT EXISTS idempotency_key text,
+          ADD COLUMN IF NOT EXISTS upstream_referral_event_id uuid REFERENCES public.product_referral_events(id) ON DELETE SET NULL,
+          ADD COLUMN IF NOT EXISTS ancestry_chain jsonb NOT NULL DEFAULT '[]'::jsonb,
+          ADD COLUMN IF NOT EXISTS lifecycle_status text NOT NULL DEFAULT 'ACTIVE',
+          ADD COLUMN IF NOT EXISTS delivery_status text NOT NULL DEFAULT 'DELIVERED',
+          ADD COLUMN IF NOT EXISTS viewing_status text NOT NULL DEFAULT 'NOT_VIEWED',
+          ADD COLUMN IF NOT EXISTS attribution_status text NOT NULL DEFAULT 'NOT_ESTABLISHED',
+          ADD COLUMN IF NOT EXISTS message_moderation_status text NOT NULL DEFAULT 'APPROVED',
+          ADD COLUMN IF NOT EXISTS archived_at timestamptz,
+          ADD COLUMN IF NOT EXISTS withdrawn_at timestamptz,
+          ADD COLUMN IF NOT EXISTS restricted_at timestamptz,
+          ADD COLUMN IF NOT EXISTS restricted_by uuid REFERENCES public.users(id) ON DELETE SET NULL,
+          ADD COLUMN IF NOT EXISTS restriction_reason text,
+          ADD COLUMN IF NOT EXISTS expiry_reminder_sent_at timestamptz;
+      `);
+      await executeSql(sql`
+        UPDATE public.product_referral_events
+        SET
+          lifecycle_status = CASE
+            WHEN status = 'expired' THEN 'EXPIRED'
+            ELSE lifecycle_status
+          END,
+          viewing_status = CASE
+            WHEN opened_at IS NOT NULL THEN 'VIEWED'
+            ELSE viewing_status
+          END,
+          attribution_status = CASE
+            WHEN status = 'converted' AND attribution_status = 'NOT_ESTABLISHED' THEN 'CONFIRMED'
+            ELSE attribution_status
+          END
+        WHERE (status = 'expired' AND lifecycle_status = 'ACTIVE')
+           OR (opened_at IS NOT NULL AND viewing_status = 'NOT_VIEWED')
+           OR (status = 'converted' AND attribution_status = 'NOT_ESTABLISHED');
+      `);
+      await executeSql(sql`
+        CREATE UNIQUE INDEX IF NOT EXISTS idx_product_referral_events_token_unique
+          ON public.product_referral_events(referral_token)
+          WHERE referral_token IS NOT NULL;
+      `);
+      await executeSql(sql`
+        CREATE UNIQUE INDEX IF NOT EXISTS idx_product_referral_events_sender_idempotency
+          ON public.product_referral_events(sender_scout_id, idempotency_key)
+          WHERE idempotency_key IS NOT NULL;
+      `);
+      await executeSql(sql`
+        CREATE INDEX IF NOT EXISTS idx_product_referral_events_sender_created
+          ON public.product_referral_events(sender_scout_id, created_at DESC);
+      `);
+      await executeSql(sql`
+        CREATE INDEX IF NOT EXISTS idx_product_referral_events_recipient_created
+          ON public.product_referral_events(recipient_scout_id, lifecycle_status, created_at DESC);
+      `);
+      await executeSql(sql`
+        CREATE TABLE IF NOT EXISTS public.referral_recipients (
+          id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+          referral_event_id uuid NOT NULL REFERENCES public.product_referral_events(id) ON DELETE CASCADE,
+          recipient_user_id uuid NOT NULL REFERENCES public.users(id) ON DELETE CASCADE,
+          claim_source text NOT NULL DEFAULT 'LINK_VISIT',
+          first_opened_at timestamptz NOT NULL DEFAULT now(),
+          last_opened_at timestamptz NOT NULL DEFAULT now(),
+          viewing_status text NOT NULL DEFAULT 'VIEWED',
+          attribution_status text NOT NULL DEFAULT 'NOT_ESTABLISHED',
+          archived_at timestamptz,
+          created_at timestamptz NOT NULL DEFAULT now()
+        );
+      `);
+      await executeSql(sql`
+        CREATE UNIQUE INDEX IF NOT EXISTS idx_referral_recipients_event_user_unique
+          ON public.referral_recipients(referral_event_id, recipient_user_id);
+      `);
+      await executeSql(sql`
+        CREATE INDEX IF NOT EXISTS idx_referral_recipients_user_created
+          ON public.referral_recipients(recipient_user_id, created_at DESC);
+      `);
+      await executeSql(sql`
+        CREATE TABLE IF NOT EXISTS public.referral_deliveries (
+          id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+          referral_event_id uuid NOT NULL REFERENCES public.product_referral_events(id) ON DELETE CASCADE,
+          recipient_user_id uuid REFERENCES public.users(id) ON DELETE SET NULL,
+          channel text NOT NULL,
+          idempotency_key text NOT NULL UNIQUE,
+          attempt_number integer NOT NULL DEFAULT 1,
+          max_attempts integer NOT NULL DEFAULT 3,
+          status text NOT NULL DEFAULT 'PENDING',
+          failure_classification text,
+          failure_reason text,
+          next_retry_at timestamptz,
+          delivered_at timestamptz,
+          created_at timestamptz NOT NULL DEFAULT now(),
+          updated_at timestamptz NOT NULL DEFAULT now()
+        );
+      `);
+      await executeSql(sql`
+        CREATE INDEX IF NOT EXISTS idx_referral_deliveries_retry
+          ON public.referral_deliveries(status, next_retry_at);
+      `);
+      await executeSql(sql`
+        CREATE TABLE IF NOT EXISTS public.referral_views (
+          id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+          referral_event_id uuid NOT NULL REFERENCES public.product_referral_events(id) ON DELETE CASCADE,
+          viewer_user_id uuid REFERENCES public.users(id) ON DELETE SET NULL,
+          session_key text NOT NULL,
+          user_agent text,
+          is_authenticated boolean NOT NULL DEFAULT false,
+          is_unique_session_view boolean NOT NULL DEFAULT true,
+          is_unique_event_view boolean NOT NULL DEFAULT false,
+          created_at timestamptz NOT NULL DEFAULT now()
+        );
+      `);
+      await executeSql(sql`
+        CREATE INDEX IF NOT EXISTS idx_referral_views_event_session
+          ON public.referral_views(referral_event_id, session_key, created_at DESC);
+      `);
+      await executeSql(sql`
+        CREATE TABLE IF NOT EXISTS public.referral_forwarding_events (
+          id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+          referral_event_id uuid NOT NULL REFERENCES public.product_referral_events(id) ON DELETE CASCADE,
+          forwarded_by_user_id uuid REFERENCES public.users(id) ON DELETE SET NULL,
+          share_channel text NOT NULL DEFAULT 'copy_link',
+          created_at timestamptz NOT NULL DEFAULT now()
+        );
+      `);
+      await executeSql(sql`
+        CREATE INDEX IF NOT EXISTS idx_referral_forwarding_event_created
+          ON public.referral_forwarding_events(referral_event_id, created_at DESC);
+      `);
+      await executeSql(sql`
+        CREATE TABLE IF NOT EXISTS public.referral_status_history (
+          id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+          referral_event_id uuid NOT NULL REFERENCES public.product_referral_events(id) ON DELETE CASCADE,
+          actor_user_id uuid REFERENCES public.users(id) ON DELETE SET NULL,
+          dimension text NOT NULL,
+          previous_status text,
+          new_status text NOT NULL,
+          reason text,
+          metadata jsonb NOT NULL DEFAULT '{}'::jsonb,
+          created_at timestamptz NOT NULL DEFAULT now()
+        );
+      `);
+      await executeSql(sql`
+        CREATE INDEX IF NOT EXISTS idx_referral_status_history_event_created
+          ON public.referral_status_history(referral_event_id, created_at DESC);
+      `);
+      await executeSql(sql`
+        DO $$
+        BEGIN
+          IF EXISTS (
+            SELECT 1 FROM information_schema.columns
+            WHERE table_schema = 'public'
+              AND table_name = 'data_retention_schedule'
+              AND column_name = 'table_name'
+          ) THEN
+            INSERT INTO public.data_retention_schedule (table_name, retention_days, legal_basis, purge_action) VALUES
+              ('referral_views', 365, 'NDPA operational analytics & view deduplication retention (12 months)', 'DELETE'),
+              ('referral_deliveries', 365, 'Operational referral delivery diagnostics retention (12 months)', 'DELETE'),
+              ('product_referral_messages', 730, 'Personal referral message retention (24 months post-expiry/withdrawal)', 'ANONYMIZE')
+            ON CONFLICT (table_name) DO NOTHING;
+          ELSIF EXISTS (
+            SELECT 1 FROM information_schema.columns
+            WHERE table_schema = 'public'
+              AND table_name = 'data_retention_schedule'
+              AND column_name = 'record_category'
+          ) THEN
+            INSERT INTO public.data_retention_schedule (
+              record_category, retention_period_days, retention_policy_label, legal_or_operational_basis, auto_purge_enabled
+            ) VALUES
+              ('REFERRAL_VIEWS', 365, '12 months', 'NDPA operational analytics & view deduplication retention (12 months)', TRUE),
+              ('REFERRAL_DELIVERIES', 365, '12 months', 'Operational referral delivery diagnostics retention (12 months)', TRUE),
+              ('PRODUCT_REFERRAL_MESSAGES', 730, '24 months post-expiry/withdrawal', 'Personal referral message retention (24 months post-expiry/withdrawal)', FALSE)
             ON CONFLICT (record_category) DO NOTHING;
           END IF;
         END $$;

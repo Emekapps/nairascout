@@ -8,6 +8,8 @@ import {
   Check,
   Copy,
   ExternalLink,
+  Link2,
+  Loader2,
   MessageCircle,
   Send,
   ShareArrow,
@@ -21,6 +23,10 @@ import type {
 } from '@/lib/nairascout-store';
 import { formatWholeNaira } from '@/lib/commission-engine';
 import {
+  PRODUCT_REFERRAL_MESSAGE_MAX_LENGTH,
+  unicodeLength,
+} from '@/lib/referral-governance';
+import {
   NAIRASCOUT_EARNINGS_DISCLAIMER,
   NAIRASCOUT_TAGLINE,
 } from '@/lib/constants/foundation-content';
@@ -32,11 +38,13 @@ interface ReferProductModalProps {
   product: ProductListing | null;
   snapshot: NairaScoutSnapshot;
   initialRecipientId?: string | null;
+  upstreamReferralEventId?: string | null;
   onClose: () => void;
   onSendReferral: (payload: {
     productListingId: string;
     recipientScoutIds: string[];
     note: string;
+    upstreamReferralEventId?: string | null;
   }) => Promise<ProductReferralEvent[] | null>;
 }
 
@@ -44,6 +52,7 @@ export default function ReferProductModal({
   product,
   snapshot,
   initialRecipientId,
+  upstreamReferralEventId = null,
   onClose,
   onSendReferral,
 }: ReferProductModalProps) {
@@ -55,11 +64,18 @@ export default function ReferProductModal({
   });
   const [note, setNote] = useState('');
   const [createdEvents, setCreatedEvents] = useState<ProductReferralEvent[]>([]);
+  const [externalEvent, setExternalEvent] = useState<ProductReferralEvent | null>(null);
+  const [externalSharePath, setExternalSharePath] = useState<string | null>(null);
+  const [generatingLink, setGeneratingLink] = useState(false);
+  const [externalError, setExternalError] = useState<string | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [copiedGeneral, setCopiedGeneral] = useState(false);
   const [submitting, setSubmitting] = useState(false);
 
   if (!product) return null;
+
+  const noteCharCount = unicodeLength(note.trim());
+  const noteOverLimit = noteCharCount > PRODUCT_REFERRAL_MESSAGE_MAX_LENGTH;
 
   const referralRestriction = snapshot.activeScout?.activeRestrictions?.find(
     (r) => r.status === 'ACTIVE' && r.capabilityCode === 'CREATE_REFERRAL'
@@ -84,12 +100,13 @@ export default function ReferProductModal({
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (selectedIds.length === 0 || selectedIds.length > MAX_RECIPIENTS) return;
+    if (selectedIds.length === 0 || selectedIds.length > MAX_RECIPIENTS || noteOverLimit) return;
     setSubmitting(true);
     const events = await onSendReferral({
       productListingId: product.id,
       recipientScoutIds: selectedIds,
-      note,
+      note: note.trim(),
+      upstreamReferralEventId,
     });
     if (events && events.length > 0) {
       setCreatedEvents(events);
@@ -100,33 +117,98 @@ export default function ReferProductModal({
   const origin = typeof window !== 'undefined' ? window.location.origin : 'https://nairascout.ng';
 
   const buildShareUrl = (ev: ProductReferralEvent) =>
-    `${origin}/r/${encodeURIComponent(ev.id)}`;
+    `${origin}/r/${encodeURIComponent(ev.referralToken || ev.id)}`;
 
-  const primaryQuickShareUrl =
-    createdEvents[0]
-      ? buildShareUrl(createdEvents[0])
-      : snapshot.activeScout
-        ? `${origin}/auth/register?refScout=${encodeURIComponent(snapshot.activeScout.handle)}`
-        : `${origin}/`;
+  const activeExternalEvent = createdEvents[0] || externalEvent;
+  const primaryQuickShareUrl = activeExternalEvent
+    ? externalSharePath
+      ? `${origin}${externalSharePath}`
+      : buildShareUrl(activeExternalEvent)
+    : `${origin}/products/${encodeURIComponent(product.id)}`;
 
   const shareText = `Check out ${product.title} (${formatWholeNaira(product.priceKobo)}) on Nairascout: ${primaryQuickShareUrl}`;
   const whatsappHref = `https://wa.me/?text=${encodeURIComponent(shareText)}`;
   const twitterHref = `https://twitter.com/intent/tweet?text=${encodeURIComponent(shareText)}`;
 
+  const trackExternalForward = (eventIdOrToken: string, shareChannel: string) => {
+    void fetch('/api/referrals/forward', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Requested-With': 'NairaScout',
+      },
+      body: JSON.stringify({
+        referralEventId: eventIdOrToken,
+        shareChannel,
+      }),
+    }).catch(() => undefined);
+  };
+
+  const ensureExternalLink = async (): Promise<string | null> => {
+    if (activeExternalEvent) {
+      return externalSharePath ? `${origin}${externalSharePath}` : buildShareUrl(activeExternalEvent);
+    }
+    if (!snapshot.authenticated || noteOverLimit) {
+      return primaryQuickShareUrl;
+    }
+    setGeneratingLink(true);
+    setExternalError(null);
+    try {
+      const res = await fetch('/api/referrals/links', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Requested-With': 'NairaScout',
+        },
+        body: JSON.stringify({
+          productListingId: product.id,
+          note: note.trim(),
+          upstreamReferralEventId,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data?.event) {
+        setExternalError(data?.error || 'Could not generate external referral link.');
+        return null;
+      }
+      setExternalEvent(data.event as ProductReferralEvent);
+      if (typeof data.sharePath === 'string') {
+        setExternalSharePath(data.sharePath);
+        return `${origin}${data.sharePath}`;
+      }
+      return buildShareUrl(data.event as ProductReferralEvent);
+    } catch {
+      setExternalError('Network error while generating external referral link.');
+      return null;
+    } finally {
+      setGeneratingLink(false);
+    }
+  };
+
   const handleCopy = (ev: ProductReferralEvent) => {
-    navigator.clipboard?.writeText(buildShareUrl(ev));
+    const url = buildShareUrl(ev);
+    navigator.clipboard?.writeText(url);
+    trackExternalForward(ev.id, 'copy_link');
     setCopiedId(ev.id);
     setTimeout(() => setCopiedId((prev) => (prev === ev.id ? null : prev)), 1800);
   };
 
-  const handleCopyQuickLink = () => {
-    navigator.clipboard?.writeText(primaryQuickShareUrl);
+  const handleCopyQuickLink = async () => {
+    const url = await ensureExternalLink();
+    if (!url) return;
+    navigator.clipboard?.writeText(url);
+    if (activeExternalEvent) {
+      trackExternalForward(activeExternalEvent.id, 'copy_link');
+    }
     setCopiedGeneral(true);
     setTimeout(() => setCopiedGeneral(false), 1800);
   };
 
   const handleClose = () => {
     setCreatedEvents([]);
+    setExternalEvent(null);
+    setExternalSharePath(null);
+    setExternalError(null);
     setNote('');
     onClose();
   };
@@ -174,8 +256,8 @@ export default function ReferProductModal({
               Referral Card
             </h2>
             <p className="text-xs text-muted-foreground mt-0.5">
-              Generates a traceable referral event per selected contact (max {MAX_RECIPIENTS}{' '}
-              recipients per batch).
+              Generates a traceable referral event (30-day attribution window; max {MAX_RECIPIENTS}{' '}
+              in-app recipients per batch).
             </p>
           </div>
           <button
@@ -201,16 +283,79 @@ export default function ReferProductModal({
           </p>
         </div>
 
-        {/* Quick Social Share Pills */}
-        <div className="space-y-2">
-          <p className="font-sans text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
-            Quick Social Share
-          </p>
+        {/* Persistent External Link & Social Share */}
+        <div className="space-y-2.5">
+          <div className="flex items-center justify-between gap-2">
+            <p className="font-sans text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+              External Referral Link (30-Day Multi-Recipient)
+            </p>
+            {activeExternalEvent && (
+              <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-[#F2F6F2] text-[#2E5339] dark:bg-[#1F2E24] dark:text-[#6E9470] border border-[#5C7C5D]/40">
+                Link Active
+              </span>
+            )}
+          </div>
+
+          {externalError && (
+            <p className="text-xs text-destructive bg-destructive/10 border border-destructive/30 rounded-xl px-3 py-2">
+              {externalError}
+            </p>
+          )}
+
+          {snapshot.authenticated && !activeExternalEvent && (
+            <button
+              type="button"
+              disabled={generatingLink || Boolean(referralRestriction) || noteOverLimit}
+              onClick={() => {
+                void ensureExternalLink();
+              }}
+              className="w-full h-11 px-4 rounded-xl border border-[#2E5339] bg-[#F2F6F2] hover:bg-[#E5EFE5] text-[#2E5339] dark:border-[#6E9470] dark:bg-[#1F2E24] dark:hover:bg-[#27392E] dark:text-[#F4F2ED] font-sans text-xs sm:text-sm font-bold flex items-center justify-center gap-2 transition-colors disabled:opacity-45 cursor-pointer"
+            >
+              {generatingLink ? (
+                <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
+              ) : (
+                <Link2 className="w-4 h-4" aria-hidden="true" />
+              )}
+              {generatingLink
+                ? 'Generating Tracked /r/ Link...'
+                : 'Generate Tracked Referral Link (/r/…)'}
+            </button>
+          )}
+
+          {activeExternalEvent && (
+            <div className="flex items-center gap-2 p-2.5 rounded-xl bg-muted/50 border border-border">
+              <input
+                type="text"
+                readOnly
+                value={primaryQuickShareUrl}
+                aria-label="External referral link"
+                className="flex-1 px-2.5 py-1.5 font-numeric text-[11px] bg-background border border-input rounded-lg text-foreground"
+              />
+              <button
+                type="button"
+                onClick={handleCopyQuickLink}
+                className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-semibold text-white bg-[#2E5339] dark:bg-[#3A6B49] rounded-lg cursor-pointer shrink-0"
+              >
+                {copiedGeneral ? (
+                  <Check className="w-3.5 h-3.5" aria-hidden="true" />
+                ) : (
+                  <Copy className="w-3.5 h-3.5" aria-hidden="true" />
+                )}
+                {copiedGeneral ? 'Copied' : 'Copy'}
+              </button>
+            </div>
+          )}
+
           <div className="space-y-2">
             <a
               href={whatsappHref}
               target="_blank"
               rel="noopener noreferrer"
+              onClick={() => {
+                if (activeExternalEvent) {
+                  trackExternalForward(activeExternalEvent.id, 'whatsapp');
+                }
+              }}
               className="w-full h-11 px-4 rounded-full bg-[#2E5339] text-white hover:bg-[#23412C] dark:bg-[#3A6B49] dark:hover:bg-[#305A3D] font-sans text-xs sm:text-sm font-semibold flex items-center justify-center gap-2 transition-colors"
             >
               <MessageCircle className="w-4 h-4" aria-hidden="true" />
@@ -221,6 +366,11 @@ export default function ReferProductModal({
               href={twitterHref}
               target="_blank"
               rel="noopener noreferrer"
+              onClick={() => {
+                if (activeExternalEvent) {
+                  trackExternalForward(activeExternalEvent.id, 'twitter');
+                }
+              }}
               className="w-full h-11 px-4 rounded-full bg-[#2E5339] text-white hover:bg-[#23412C] dark:bg-[#3A6B49] dark:hover:bg-[#305A3D] font-sans text-xs sm:text-sm font-semibold flex items-center justify-center gap-2 transition-colors"
             >
               <ShareArrow className="w-4 h-4" aria-hidden="true" />
@@ -229,15 +379,24 @@ export default function ReferProductModal({
             </a>
             <button
               type="button"
+              disabled={generatingLink || noteOverLimit}
               onClick={handleCopyQuickLink}
-              className="w-full h-11 px-4 rounded-full bg-[#2E5339] text-white hover:bg-[#23412C] dark:bg-[#3A6B49] dark:hover:bg-[#305A3D] font-sans text-xs sm:text-sm font-semibold flex items-center justify-center gap-2 transition-colors cursor-pointer"
+              className="w-full h-11 px-4 rounded-full bg-[#2E5339] text-white hover:bg-[#23412C] dark:bg-[#3A6B49] dark:hover:bg-[#305A3D] font-sans text-xs sm:text-sm font-semibold flex items-center justify-center gap-2 transition-colors disabled:opacity-45 cursor-pointer"
             >
-              {copiedGeneral ? (
+              {generatingLink ? (
+                <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
+              ) : copiedGeneral ? (
                 <Check className="w-4 h-4" aria-hidden="true" />
               ) : (
                 <Copy className="w-4 h-4" aria-hidden="true" />
               )}
-              {copiedGeneral ? 'Referral Link Copied!' : 'Instagram / Copy Referral Link'}
+              {copiedGeneral
+                ? 'Referral Link Copied!'
+                : snapshot.authenticated
+                  ? activeExternalEvent
+                    ? 'Copy Tracked Referral Link'
+                    : 'Create & Copy Referral Link'
+                  : 'Copy Product Link'}
             </button>
           </div>
         </div>
@@ -257,8 +416,8 @@ export default function ReferProductModal({
         {!snapshot.authenticated ? (
           <div className="space-y-4 text-xs text-muted-foreground pt-2 border-t border-border">
             <p>
-              Sign in or create a free Scout account to send traceable in-app product referral
-              cards to your Scouts List and earn across up to 13 generations.
+              Sign in or create a free Scout account to generate tracked external referral links or
+              send in-app product referral cards to your Scouts List across up to 13 generations.
             </p>
             <Link
               href="/auth/login"
@@ -327,7 +486,8 @@ export default function ReferProductModal({
           <div className="text-xs text-muted-foreground pt-2 border-t border-border">
             <p>
               You have no active non-blocked contacts in your Scouts List yet. Invite a Scout in
-              the Network → Scouts List tab first to dispatch in-app cards.
+              the Network → Scouts List tab to send in-app cards, or generate a tracked external
+              link above.
             </p>
           </div>
         ) : (
@@ -397,25 +557,48 @@ export default function ReferProductModal({
             </div>
 
             <div>
-              <label
-                htmlFor="ref-note"
-                className="block text-xs font-medium text-muted-foreground mb-1"
-              >
-                Personal Note (Optional)
-              </label>
+              <div className="flex items-center justify-between gap-2 mb-1">
+                <label
+                  htmlFor="ref-note"
+                  className="block text-xs font-medium text-muted-foreground"
+                >
+                  Personal Note (Optional, plain text only)
+                </label>
+                <span
+                  className={`font-numeric text-[11px] tabular-nums ${
+                    noteOverLimit ? 'text-destructive font-bold' : 'text-muted-foreground'
+                  }`}
+                >
+                  {noteCharCount} / {PRODUCT_REFERRAL_MESSAGE_MAX_LENGTH}
+                </span>
+              </div>
               <textarea
                 id="ref-note"
                 rows={2}
                 value={note}
                 onChange={(e) => setNote(e.target.value)}
-                placeholder="Share why this product is useful or verified..."
-                className="w-full px-3 py-2 text-sm bg-background border border-input rounded-xl text-foreground placeholder:text-muted-foreground focus:outline-none focus:border-ring"
+                placeholder="Share why this product is useful or verified (no links or HTML)..."
+                className={`w-full px-3 py-2 text-sm bg-background border rounded-xl text-foreground placeholder:text-muted-foreground focus:outline-none ${
+                  noteOverLimit
+                    ? 'border-destructive focus:border-destructive'
+                    : 'border-input focus:border-ring'
+                }`}
               />
+              {noteOverLimit && (
+                <p className="mt-1 text-[11px] text-destructive">
+                  Note exceeds {PRODUCT_REFERRAL_MESSAGE_MAX_LENGTH} Unicode characters.
+                </p>
+              )}
             </div>
 
             <button
               type="submit"
-              disabled={selectedIds.length === 0 || submitting || Boolean(referralRestriction)}
+              disabled={
+                selectedIds.length === 0 ||
+                submitting ||
+                Boolean(referralRestriction) ||
+                noteOverLimit
+              }
               className="w-full inline-flex items-center justify-center gap-2 h-11 px-4 text-xs font-bold uppercase tracking-wider text-primary-foreground bg-primary border border-primary-border rounded-xl hover:bg-primary/90 disabled:opacity-45 cursor-pointer"
             >
               <Send className="w-3.5 h-3.5" aria-hidden="true" />

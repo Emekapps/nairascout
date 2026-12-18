@@ -1,3 +1,4 @@
+import { randomUUID } from 'crypto';
 import { NextRequest, NextResponse } from 'next/server';
 import { AuthorizationError } from '@/lib/auth/rbac';
 import {
@@ -8,6 +9,7 @@ import { formatPostgresError, isPostgresConfigured } from '@/lib/db';
 import {
   advanceOrderStatus,
   AppealTargetType,
+  archiveReferralForActor,
   closeSellerCapabilityVoluntarily,
   createOrderFromCheckout,
   createReferralBatchForActor,
@@ -29,6 +31,7 @@ import {
   SupportCase,
   toggleSellerStorePause,
   upgradeSellerPlanForActor,
+  withdrawReferralForActor,
 } from '@/lib/nairascout-store';
 import type { DeliveryAddressInput, DeliveryMethod } from '@/lib/buyer-commerce';
 import {
@@ -96,14 +99,35 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ breakdown });
     }
 
-    // NS-SCT-056: Record first open of referral event (deduplicated once per event)
+    // NS-SCT-056 & NS-PRD12-012 (12.21.7): Bot-filtered, 30-min session-deduplicated referral view tracking
     if (action === 'mark_referral_opened') {
       const identityMaybe = await extractSessionIdentityFromRequest(req);
+      const userAgent = req.headers.get('user-agent');
+      const existingSid = req.cookies.get('ns_view_sid')?.value || null;
+      const sessionKey = identityMaybe?.userId
+        ? `user:${identityMaybe.userId}`
+        : existingSid
+          ? `guest:${existingSid}`
+          : `guest:${randomUUID()}`;
       const res = await markReferralEventOpenedForActor(
         identityMaybe?.userId ?? null,
-        String(body.referralEventId || '')
+        String(body.referralEventId || ''),
+        {
+          userAgent,
+          sessionKey,
+          claimSource: body.claimSource ? String(body.claimSource) : 'LINK_VISIT',
+        }
       );
-      return NextResponse.json(res);
+      const jsonRes = NextResponse.json(res);
+      if (!identityMaybe?.userId && !existingSid && sessionKey.startsWith('guest:')) {
+        jsonRes.cookies.set('ns_view_sid', sessionKey.slice(6), {
+          path: '/',
+          maxAge: 60 * 60 * 24 * 30,
+          sameSite: 'lax',
+          httpOnly: true,
+        });
+      }
+      return jsonRes;
     }
 
     const identity = await extractSessionIdentityFromRequest(req);
@@ -149,7 +173,7 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ order, snapshot: await getNairaScoutSnapshot(actorUserId) });
     }
 
-    // NS-REF-002: Batch product referral creation (1..20 recipients)
+    // NS-REF-002 & NS-PRD12: Batch product referral creation (1..20 recipients)
     if (action === 'refer_product') {
       const recipientIds: string[] = Array.isArray(body.recipientScoutIds)
         ? body.recipientScoutIds.map(String)
@@ -160,11 +184,38 @@ export async function POST(req: NextRequest) {
         productListingId: String(body.productListingId || ''),
         recipientScoutIds: recipientIds,
         note: String(body.note || ''),
+        upstreamReferralEventId: body.upstreamReferralEventId
+          ? String(body.upstreamReferralEventId)
+          : null,
+        idempotencyKey: body.idempotencyKey ? String(body.idempotencyKey) : null,
       });
       return NextResponse.json({
         events,
         event: events[0],
         count: events.length,
+        snapshot: await getNairaScoutSnapshot(actorUserId),
+      });
+    }
+
+    if (action === 'withdraw_referral') {
+      const result = await withdrawReferralForActor(
+        actorUserId,
+        String(body.referralEventId || '')
+      );
+      return NextResponse.json({
+        ...result,
+        snapshot: await getNairaScoutSnapshot(actorUserId),
+      });
+    }
+
+    if (action === 'archive_referral') {
+      const result = await archiveReferralForActor(
+        actorUserId,
+        String(body.referralEventId || ''),
+        body.archived !== false
+      );
+      return NextResponse.json({
+        ...result,
         snapshot: await getNairaScoutSnapshot(actorUserId),
       });
     }

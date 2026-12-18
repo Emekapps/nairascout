@@ -165,11 +165,21 @@ export default function ProductDetailView({
 
   const handleOpenReferTo = () => {
     trackPdpEvent('SHARE_CLICK', liveProduct.id);
-    router.push(`/refer-to/${encodeURIComponent(liveProduct.id)}`);
+    const target =
+      hasActiveReferral && activeReferralEvent
+        ? `/refer-to/${encodeURIComponent(liveProduct.id)}?upstreamRef=${encodeURIComponent(activeReferralEvent.id)}`
+        : `/refer-to/${encodeURIComponent(liveProduct.id)}`;
+    router.push(target);
   };
 
   useEffect(() => {
     if (!activeReferralEvent?.id) return;
+    if (!snapshot.authenticated && typeof document !== 'undefined') {
+      document.cookie = `ns_ref_event=${encodeURIComponent(activeReferralEvent.id)}; path=/; max-age=2592000; SameSite=Lax`;
+      if (activeReferralEvent.senderHandle) {
+        document.cookie = `ns_ref_scout=${encodeURIComponent(activeReferralEvent.senderHandle)}; path=/; max-age=2592000; SameSite=Lax`;
+      }
+    }
     void fetch('/api/nairascout', {
       method: 'POST',
       headers: {
@@ -179,9 +189,10 @@ export default function ProductDetailView({
       body: JSON.stringify({
         action: 'mark_referral_opened',
         referralEventId: activeReferralEvent.id,
+        claimSource: 'LINK_VISIT',
       }),
     }).catch(() => undefined);
-  }, [activeReferralEvent?.id]);
+  }, [activeReferralEvent?.id, activeReferralEvent?.senderHandle, snapshot.authenticated]);
 
   const showFeedback = (type: 'ok' | 'err', message: string) => {
     setFeedback({ type, message });
@@ -360,7 +371,15 @@ export default function ProductDetailView({
     setOpenAccordions((prev) => ({ ...prev, [key]: !prev[key] }));
   };
 
-  const isExpiredReferral = activeReferralEvent?.status === 'expired';
+  const refLifecycle = activeReferralEvent?.lifecycleStatus ?? 'ACTIVE';
+  const isWithdrawnReferral = refLifecycle === 'WITHDRAWN';
+  const isRestrictedReferral = refLifecycle === 'RESTRICTED';
+  const isExpiredReferral =
+    Boolean(activeReferralEvent) &&
+    (activeReferralEvent?.status === 'expired' ||
+      refLifecycle === 'EXPIRED' ||
+      isWithdrawnReferral ||
+      isRestrictedReferral);
   const hasActiveReferral = Boolean(activeReferralEvent && !isExpiredReferral);
   const outOfStock =
     liveProduct.stock <= 0 ||
@@ -456,27 +475,52 @@ export default function ProductDetailView({
                   aria-hidden="true"
                 />
                 <span>
-                  {isExpiredReferral
-                    ? `Referral Card Expired (${activeReferralEvent.id})`
-                    : `Referral-Card Attribution Active (${activeReferralEvent.id})`}
+                  {isWithdrawnReferral
+                    ? `Referral Withdrawn (${activeReferralEvent.id})`
+                    : isRestrictedReferral
+                      ? `Referral Unavailable (${activeReferralEvent.id})`
+                      : isExpiredReferral
+                        ? `Referral Card Expired (${activeReferralEvent.id})`
+                        : `Referral-Card Attribution Active (${activeReferralEvent.id})`}
                 </span>
               </div>
               <p className="text-foreground/90">
-                Referred by{' '}
-                <span className="font-bold">{activeReferralEvent.senderDisplayName}</span> (@
-                {activeReferralEvent.senderHandle}).{' '}
-                {isExpiredReferral
-                  ? 'This referral window has expired; direct purchase remains available.'
-                  : 'Purchasing now preserves referral attribution across Email OTP verification and checkout.'}
+                {isRestrictedReferral ? (
+                  <>
+                    This referral card is no longer active for referral attribution; direct
+                    purchase remains available below.
+                  </>
+                ) : isWithdrawnReferral ? (
+                  <>
+                    Shared by <span className="font-bold">{activeReferralEvent.senderDisplayName}</span>{' '}
+                    (@{activeReferralEvent.senderHandle}). This referral was withdrawn; direct
+                    purchase remains available.
+                  </>
+                ) : (
+                  <>
+                    Referred by{' '}
+                    <span className="font-bold">{activeReferralEvent.senderDisplayName}</span> (@
+                    {activeReferralEvent.senderHandle}).{' '}
+                    {isExpiredReferral
+                      ? 'This referral window has expired; direct purchase remains available.'
+                      : 'Purchasing now preserves referral attribution across Email OTP verification and checkout.'}
+                  </>
+                )}
               </p>
-              {activeReferralEvent.note && (
+              {activeReferralEvent.note && !isRestrictedReferral && (
                 <p className="text-muted-foreground italic">
                   &ldquo;{activeReferralEvent.note}&rdquo;
                 </p>
               )}
             </div>
             <span className="inline-flex items-center px-2.5 py-1 rounded-full bg-[#2E5339] dark:bg-[#3A6B49] text-white font-numeric text-[11px] font-bold shrink-0 self-start sm:self-center">
-              {isExpiredReferral ? 'Expired' : '30-Day Window'}
+              {isWithdrawnReferral
+                ? 'Withdrawn'
+                : isRestrictedReferral
+                  ? 'Restricted'
+                  : isExpiredReferral
+                    ? 'Expired'
+                    : '30-Day Window'}
             </span>
           </div>
         )}

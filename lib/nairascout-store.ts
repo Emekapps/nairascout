@@ -107,10 +107,37 @@ import {
   productListings,
   productReferralEvents,
   products,
+  referralDeliveries,
+  referralForwardingEvents,
+  referralRecipients,
+  referralStatusHistory,
+  referralViews,
   sellerSubscriptionTransactions,
   supportCaseMessages,
   supportCases,
 } from './db/commerce-schema';
+import {
+  type ReferralAnalyticsPeriod,
+  type ReferralAnalyticsSummaryDTO,
+  type ReferralAttributionStatus,
+  type ReferralChannel,
+  type ReferralDeliveryStatus,
+  type ReferralLifecycleStatus,
+  type ReferralMessageModerationStatus,
+  type ReferralPurchaseStatus,
+  type ReferralViewingStatus,
+  PRODUCT_REFERRAL_REMINDER_HOURS_BEFORE_EXPIRY,
+  REFERRAL_INBOX_PAGE_SIZE,
+  REFERRAL_VIEW_SESSION_WINDOW_MINUTES,
+  generateSecureReferralToken,
+  getLagosDateRangeBounds,
+  getNextReferralDeliveryRetryAt,
+  getProductReferralDeliveryRetryConfig,
+  getProductReferralExpiryDays,
+  getProductReferralRateLimits,
+  isBotOrPreviewUserAgent,
+  moderateAndSanitizeReferralMessage,
+} from './referral-governance';
 import {
   CategorySpecSchema,
   DEFAULT_LOW_STOCK_THRESHOLD,
@@ -671,6 +698,25 @@ export interface ProductReferralEvent {
   expiresAt: string;
   protectionExpiresAt?: string | null;
   status: 'active' | 'expired' | 'converted';
+  channel?: ReferralChannel;
+  referralToken?: string | null;
+  upstreamReferralEventId?: string | null;
+  ancestryChain?: Array<{ scoutId: string; handle: string; eventId?: string | null }>;
+  lifecycleStatus?: ReferralLifecycleStatus;
+  deliveryStatus?: ReferralDeliveryStatus;
+  viewingStatus?: ReferralViewingStatus;
+  attributionStatus?: ReferralAttributionStatus;
+  derivedPurchaseStatus?: ReferralPurchaseStatus;
+  messageModerationStatus?: ReferralMessageModerationStatus;
+  archivedAt?: string | null;
+  withdrawnAt?: string | null;
+  restrictedAt?: string | null;
+  restrictionReason?: string | null;
+  deliveredAt?: string | null;
+  openedAt?: string | null;
+  viewCount?: number;
+  forwardingCount?: number;
+  recipientClaimCount?: number;
 }
 
 export type OrderFulfilmentStatus =
@@ -1617,7 +1663,7 @@ function computeScoutE10MetricsMap(
   refRows: Array<{
     productListingId: string;
     senderScoutId: string;
-    recipientScoutId: string;
+    recipientScoutId: string | null;
   }>,
   orderRows: Array<{
     id: string;
@@ -1635,10 +1681,12 @@ function computeScoutE10MetricsMap(
     if (!listingsByScout.has(r.senderScoutId)) listingsByScout.set(r.senderScoutId, new Set());
     listingsByScout.get(r.senderScoutId)!.add(r.productListingId);
 
-    if (!listingsByScout.has(r.recipientScoutId)) {
-      listingsByScout.set(r.recipientScoutId, new Set());
+    if (r.recipientScoutId) {
+      if (!listingsByScout.has(r.recipientScoutId)) {
+        listingsByScout.set(r.recipientScoutId, new Set());
+      }
+      listingsByScout.get(r.recipientScoutId)!.add(r.productListingId);
     }
-    listingsByScout.get(r.recipientScoutId)!.add(r.productListingId);
   }
 
   for (const o of orderRows) {
@@ -2070,16 +2118,30 @@ export async function ensureUserProvisionedInDb(
       let resolvedEventId: string | null = null;
 
       if (ancestryRow.length === 0) {
-        if (isUuid(input?.referralEventId)) {
-          const evRows = await tx
-            .select()
-            .from(productReferralEvents)
-            .where(eq(productReferralEvents.id, input!.referralEventId!))
-            .limit(1);
+        if (input?.referralEventId?.trim()) {
+          const refKey = input.referralEventId.trim();
+          const evRows = isUuid(refKey)
+            ? await tx
+                .select()
+                .from(productReferralEvents)
+                .where(eq(productReferralEvents.id, refKey))
+                .limit(1)
+            : await tx
+                .select()
+                .from(productReferralEvents)
+                .where(eq(productReferralEvents.referralToken, refKey))
+                .limit(1);
           const ev = evRows[0];
-          if (ev && ev.senderScoutId !== identity.userId) {
+          const isValidOnboardingRef = Boolean(
+            ev &&
+              ev.senderScoutId !== identity.userId &&
+              ev.lifecycleStatus !== 'WITHDRAWN' &&
+              ev.lifecycleStatus !== 'RESTRICTED' &&
+              ev.expiresAt.getTime() > Date.now()
+          );
+          if (isValidOnboardingRef && ev) {
             directReferrerId = ev.senderScoutId;
-            attributionSource = 'REFERRAL_CARD';
+            attributionSource = ev.channel === 'EXTERNAL_LINK' ? 'REFERRAL_LINK' : 'REFERRAL_CARD';
             resolvedEventId = ev.id;
           }
         }
@@ -2108,6 +2170,55 @@ export async function ensureUserProvisionedInDb(
           .onConflictDoNothing();
 
         anyCreated = true;
+      }
+
+      // Preserve external referral link recipient claim across registration / Email OTP / login (Module 12.9.5 & 12.21.1)
+      if (input?.referralEventId?.trim()) {
+        const refKey = input.referralEventId.trim();
+        const claimEvRows = isUuid(refKey)
+          ? await tx
+              .select()
+              .from(productReferralEvents)
+              .where(eq(productReferralEvents.id, refKey))
+              .limit(1)
+          : await tx
+              .select()
+              .from(productReferralEvents)
+              .where(eq(productReferralEvents.referralToken, refKey))
+              .limit(1);
+        const claimEv = claimEvRows[0];
+        if (
+          claimEv &&
+          claimEv.channel === 'EXTERNAL_LINK' &&
+          claimEv.senderScoutId !== identity.userId &&
+          claimEv.lifecycleStatus === 'ACTIVE' &&
+          claimEv.expiresAt.getTime() > Date.now()
+        ) {
+          const [blk] = await tx
+            .select({ blockerId: userBlocks.blockerId })
+            .from(userBlocks)
+            .where(
+              and(
+                eq(userBlocks.status, 'ACTIVE'),
+                or(
+                  and(eq(userBlocks.blockerId, identity.userId), eq(userBlocks.blockedId, claimEv.senderScoutId)),
+                  and(eq(userBlocks.blockerId, claimEv.senderScoutId), eq(userBlocks.blockedId, identity.userId))
+                )
+              )
+            )
+            .limit(1);
+          if (!blk) {
+            await tx
+              .insert(referralRecipients)
+              .values({
+                referralEventId: claimEv.id,
+                recipientUserId: identity.userId,
+                claimSource: 'AUTH_FLOW',
+                viewingStatus: 'VIEWED',
+              })
+              .onConflictDoNothing();
+          }
+        }
       }
 
       // 4. Idempotent initial CONTACT verification (verified via Supabase Auth)
@@ -2715,41 +2826,88 @@ export async function getNairaScoutSnapshot(
   const scoutByUserId = new Map(allScouts.map((s) => [s.userId, s]));
   const userById = new Map(allUsers.map((u) => [u.id, u]));
 
-  const mapReferralEvent = (r: typeof productReferralEvents.$inferSelect): ProductReferralEvent => {
+  const mapReferralEvent = (
+    r: typeof productReferralEvents.$inferSelect,
+    claim?: typeof referralRecipients.$inferSelect | null
+  ): ProductReferralEvent => {
     const sender = scoutByUserId.get(r.senderScoutId);
-    const recipient = scoutByUserId.get(r.recipientScoutId);
+    const recipient = r.recipientScoutId ? scoutByUserId.get(r.recipientScoutId) : undefined;
     const effectiveExpiryMs = Math.max(
       safeTimeMs(r.expiresAt),
       r.protectionExpiresAt ? safeTimeMs(r.protectionExpiresAt) : 0
     );
-    const isExpired = r.status === 'active' && effectiveExpiryMs > 0 && effectiveExpiryMs < Date.now();
+    const baseLifecycle = (r.lifecycleStatus || 'ACTIVE') as ReferralLifecycleStatus;
+    const isTimeExpired =
+      (baseLifecycle === 'ACTIVE' || r.status === 'active') &&
+      effectiveExpiryMs > 0 &&
+      effectiveExpiryMs < Date.now();
+    const effectiveLifecycle: ReferralLifecycleStatus = isTimeExpired ? 'EXPIRED' : baseLifecycle;
+    const legacyStatus: ProductReferralEvent['status'] =
+      effectiveLifecycle === 'EXPIRED' || effectiveLifecycle === 'WITHDRAWN' || effectiveLifecycle === 'RESTRICTED'
+        ? 'expired'
+        : r.status === 'converted' && r.channel !== 'EXTERNAL_LINK'
+          ? 'converted'
+          : 'active';
+
     return {
       id: r.id,
       productListingId: r.productListingId,
       senderScoutId: r.senderScoutId,
       senderHandle: sender?.username || 'scout',
       senderDisplayName: sender?.displayName || 'Scout',
-      recipientScoutId: r.recipientScoutId,
-      recipientHandle: recipient?.username || 'scout',
-      recipientDisplayName: recipient?.displayName || 'Scout',
+      recipientScoutId: r.recipientScoutId || '',
+      recipientHandle: r.recipientScoutId ? recipient?.username || 'scout' : 'external_link',
+      recipientDisplayName: r.recipientScoutId
+        ? recipient?.displayName || 'Scout'
+        : 'Shareable External Link',
       note: r.note,
       ancestryPathSignature: r.ancestryPathSignature,
       createdAt: safeIsoString(r.createdAt),
       expiresAt: safeIsoString(r.expiresAt),
       protectionExpiresAt: safeNullableIsoString(r.protectionExpiresAt),
-      status: (isExpired ? 'expired' : r.status) as ProductReferralEvent['status'],
+      status: legacyStatus,
+      channel: (r.channel === 'EXTERNAL_LINK' ? 'EXTERNAL_LINK' : 'IN_APP') as ReferralChannel,
+      referralToken: r.referralToken ?? null,
+      upstreamReferralEventId: r.upstreamReferralEventId ?? null,
+      ancestryChain: Array.isArray(r.ancestryChain) ? r.ancestryChain : [],
+      lifecycleStatus: effectiveLifecycle,
+      deliveryStatus: (r.deliveryStatus || 'DELIVERED') as ReferralDeliveryStatus,
+      viewingStatus: (
+        claim?.viewingStatus ||
+        r.viewingStatus ||
+        (r.openedAt ? 'VIEWED' : 'NOT_VIEWED')
+      ) as ReferralViewingStatus,
+      attributionStatus: (
+        claim?.attributionStatus ||
+        r.attributionStatus ||
+        (r.status === 'converted' ? 'CONFIRMED' : 'NOT_ESTABLISHED')
+      ) as ReferralAttributionStatus,
+      messageModerationStatus: (r.messageModerationStatus || 'APPROVED') as ReferralMessageModerationStatus,
+      archivedAt: safeNullableIsoString(claim ? claim.archivedAt : r.archivedAt),
+      withdrawnAt: safeNullableIsoString(r.withdrawnAt),
+      restrictedAt: safeNullableIsoString(r.restrictedAt),
+      restrictionReason: r.restrictionReason ?? null,
+      deliveredAt: safeNullableIsoString(r.deliveredAt),
+      openedAt: safeNullableIsoString(claim ? claim.firstOpenedAt : r.openedAt),
     };
   };
 
   if (!viewerUserId) {
     let guestRefInbox: ProductReferralEvent[] = [];
-    if (isUuid(referralEventQuery)) {
-      const rows = await db
-        .select()
-        .from(productReferralEvents)
-        .where(eq(productReferralEvents.id, referralEventQuery))
-        .limit(1);
-      guestRefInbox = rows.map(mapReferralEvent);
+    if (referralEventQuery?.trim()) {
+      const q = referralEventQuery.trim();
+      const rows = isUuid(q)
+        ? await db
+            .select()
+            .from(productReferralEvents)
+            .where(eq(productReferralEvents.id, q))
+            .limit(1)
+        : await db
+            .select()
+            .from(productReferralEvents)
+            .where(eq(productReferralEvents.referralToken, q))
+            .limit(1);
+      guestRefInbox = rows.map((row) => mapReferralEvent(row));
     }
 
     return {
@@ -3238,23 +3396,100 @@ export async function getNairaScoutSnapshot(
     };
   });
 
-  // Referral Events
-  const refRows = await db
-    .select()
-    .from(productReferralEvents)
-    .orderBy(desc(productReferralEvents.createdAt));
+  // Referral Events + external recipient claims + live view/forwarding/claim counters
+  const [refRows, myClaimRows] = await Promise.all([
+    db
+      .select()
+      .from(productReferralEvents)
+      .orderBy(desc(productReferralEvents.createdAt)),
+    db
+      .select()
+      .from(referralRecipients)
+      .where(eq(referralRecipients.recipientUserId, viewerUserId)),
+  ]);
+  const myClaimByEventId = new Map(myClaimRows.map((c) => [c.referralEventId, c]));
+  const queryRefTrimmed = referralEventQuery?.trim() || null;
+
+  const relevantRefIds = Array.from(
+    new Set(
+      refRows
+        .filter(
+          (r) =>
+            r.senderScoutId === viewerUserId ||
+            r.recipientScoutId === viewerUserId ||
+            myClaimByEventId.has(r.id) ||
+            (Boolean(queryRefTrimmed) &&
+              (r.id === queryRefTrimmed || r.referralToken === queryRefTrimmed))
+        )
+        .map((r) => r.id)
+    )
+  );
+
+  const viewCountMap = new Map<string, number>();
+  const forwardingCountMap = new Map<string, number>();
+  const claimCountMap = new Map<string, number>();
+  if (relevantRefIds.length > 0) {
+    try {
+      const [viewCounts, forwardCounts, claimCounts] = await Promise.all([
+        db
+          .select({
+            referralEventId: referralViews.referralEventId,
+            cnt: sql<number>`COUNT(*)::int`,
+          })
+          .from(referralViews)
+          .where(inArray(referralViews.referralEventId, relevantRefIds))
+          .groupBy(referralViews.referralEventId),
+        db
+          .select({
+            referralEventId: referralForwardingEvents.referralEventId,
+            cnt: sql<number>`COUNT(*)::int`,
+          })
+          .from(referralForwardingEvents)
+          .where(inArray(referralForwardingEvents.referralEventId, relevantRefIds))
+          .groupBy(referralForwardingEvents.referralEventId),
+        db
+          .select({
+            referralEventId: referralRecipients.referralEventId,
+            cnt: sql<number>`COUNT(*)::int`,
+          })
+          .from(referralRecipients)
+          .where(inArray(referralRecipients.referralEventId, relevantRefIds))
+          .groupBy(referralRecipients.referralEventId),
+      ]);
+      for (const vc of viewCounts) viewCountMap.set(vc.referralEventId, Number(vc.cnt || 0));
+      for (const fc of forwardCounts) forwardingCountMap.set(fc.referralEventId, Number(fc.cnt || 0));
+      for (const cc of claimCounts) claimCountMap.set(cc.referralEventId, Number(cc.cnt || 0));
+    } catch {
+      // Tables may still be initializing
+    }
+  }
+
+  const enrichCounts = (dto: ProductReferralEvent): ProductReferralEvent => ({
+    ...dto,
+    viewCount: viewCountMap.get(dto.id) ?? (dto.viewingStatus === 'VIEWED' ? 1 : 0),
+    forwardingCount: forwardingCountMap.get(dto.id) ?? 0,
+    recipientClaimCount:
+      dto.channel === 'EXTERNAL_LINK'
+        ? claimCountMap.get(dto.id) ?? 0
+        : dto.recipientScoutId
+          ? 1
+          : 0,
+  });
 
   const referralsInbox = refRows
     .filter(
       (r) =>
-        (r.recipientScoutId === viewerUserId || r.id === referralEventQuery) &&
+        (r.recipientScoutId === viewerUserId ||
+          myClaimByEventId.has(r.id) ||
+          (Boolean(queryRefTrimmed) &&
+            (r.id === queryRefTrimmed || r.referralToken === queryRefTrimmed))) &&
         !blockedSet.has(r.senderScoutId)
     )
-    .map(mapReferralEvent);
+    .map((r) => enrichCounts(mapReferralEvent(r, myClaimByEventId.get(r.id) ?? null)));
 
   const sentReferrals = refRows
     .filter((r) => r.senderScoutId === viewerUserId)
-    .map(mapReferralEvent);
+    .map((r) => enrichCounts(mapReferralEvent(r)));
 
   // Orders & Ledger (NS-BIZ-002 & 7.11.5.7: scope Seller business orders to sellerProfile.ownerUserId with least-privilege RBAC)
   const allOrders = await db
@@ -4042,55 +4277,127 @@ export async function createOrderFromCheckout(
 
     let validReferralEventId: string | null = null;
     if (input.referralEventId) {
-      if (!isUuid(input.referralEventId)) {
+      const refKey = input.referralEventId.trim();
+      const evRows = isUuid(refKey)
+        ? await tx
+            .select()
+            .from(productReferralEvents)
+            .where(eq(productReferralEvents.id, refKey))
+            .limit(1)
+        : await tx
+            .select()
+            .from(productReferralEvents)
+            .where(eq(productReferralEvents.referralToken, refKey))
+            .limit(1);
+      const refEvent = evRows[0];
+      const effectiveExpiryMs = refEvent
+        ? Math.max(
+            refEvent.expiresAt.getTime(),
+            refEvent.protectionExpiresAt ? refEvent.protectionExpiresAt.getTime() : 0
+          )
+        : 0;
+
+      let recipientMatch = Boolean(refEvent && refEvent.recipientScoutId === actorUserId);
+      if (refEvent && refEvent.channel === 'EXTERNAL_LINK' && refEvent.senderScoutId !== actorUserId) {
+        const [claimRow] = await tx
+          .select()
+          .from(referralRecipients)
+          .where(
+            and(
+              eq(referralRecipients.referralEventId, refEvent.id),
+              eq(referralRecipients.recipientUserId, actorUserId)
+            )
+          )
+          .limit(1);
+        const [blockRow] = await tx
+          .select({ blockerId: userBlocks.blockerId })
+          .from(userBlocks)
+          .where(
+            and(
+              eq(userBlocks.status, 'ACTIVE'),
+              or(
+                and(eq(userBlocks.blockerId, actorUserId), eq(userBlocks.blockedId, refEvent.senderScoutId)),
+                and(eq(userBlocks.blockerId, refEvent.senderScoutId), eq(userBlocks.blockedId, actorUserId))
+              )
+            )
+          )
+          .limit(1);
+        recipientMatch = Boolean(!blockRow && (claimRow || refEvent.recipientScoutId === null));
+      }
+
+      const hasProtectedCheckout = Boolean(
+        refEvent?.protectionExpiresAt && refEvent.protectionExpiresAt.getTime() >= Date.now()
+      );
+      const lifecycleUsable = Boolean(
+        refEvent &&
+          (refEvent.lifecycleStatus === 'ACTIVE' ||
+            (hasProtectedCheckout && refEvent.lifecycleStatus !== 'RESTRICTED')) &&
+          (refEvent.channel === 'EXTERNAL_LINK' || refEvent.status === 'active' || hasProtectedCheckout)
+      );
+      const isReferralUsable = Boolean(
+        refEvent &&
+          recipientMatch &&
+          refEvent.senderScoutId !== actorUserId &&
+          refEvent.productListingId === product.id &&
+          lifecycleUsable &&
+          effectiveExpiryMs >= Date.now()
+      );
+      if (!isReferralUsable) {
         if (!input.allowDirectFallback) {
           throw new AuthorizationError(
-            'Referral card is invalid. Switch to Direct Marketplace to complete your purchase.',
+            'Referral card is invalid, expired, or belongs to another Scout. Switch to Direct Marketplace to continue.',
             409,
             'REFERRAL_EXPIRED_CAN_SWITCH_DIRECT'
           );
         }
       } else {
-        const evRows = await tx
-          .select()
-          .from(productReferralEvents)
-          .where(eq(productReferralEvents.id, input.referralEventId))
-          .limit(1);
-        const refEvent = evRows[0];
-        const effectiveExpiryMs = refEvent
-          ? Math.max(
-              refEvent.expiresAt.getTime(),
-              refEvent.protectionExpiresAt ? refEvent.protectionExpiresAt.getTime() : 0
-            )
-          : 0;
-        const recipientMatch =
-          refEvent && refEvent.recipientScoutId === actorUserId;
-        const isReferralUsable = Boolean(
-          refEvent &&
-            recipientMatch &&
-            refEvent.productListingId === product.id &&
-            refEvent.status === 'active' &&
-            effectiveExpiryMs >= Date.now()
-        );
-        if (!isReferralUsable) {
-          if (!input.allowDirectFallback) {
-            throw new AuthorizationError(
-              'Referral card is invalid, expired, or belongs to another Scout. Switch to Direct Marketplace to continue.',
-              409,
-              'REFERRAL_EXPIRED_CAN_SWITCH_DIRECT'
-            );
-          }
+        validReferralEventId = refEvent!.id;
+        if (refEvent!.channel === 'EXTERNAL_LINK') {
+          await tx
+            .insert(referralRecipients)
+            .values({
+              referralEventId: refEvent!.id,
+              recipientUserId: actorUserId,
+              claimSource: 'CHECKOUT',
+              viewingStatus: 'VIEWED',
+              attributionStatus: 'CONFIRMED',
+            })
+            .onConflictDoUpdate({
+              target: [referralRecipients.referralEventId, referralRecipients.recipientUserId],
+              set: {
+                lastOpenedAt: new Date(),
+                viewingStatus: 'VIEWED',
+                attributionStatus: 'CONFIRMED',
+              },
+            });
+          await tx
+            .update(productReferralEvents)
+            .set({
+              viewingStatus: 'VIEWED',
+              attributionStatus: 'CONFIRMED',
+              openedAt: refEvent!.openedAt ?? new Date(),
+            })
+            .where(eq(productReferralEvents.id, refEvent!.id));
         } else {
-          validReferralEventId = refEvent!.id;
           await tx
             .update(productReferralEvents)
             .set({
               status: 'converted',
+              viewingStatus: 'VIEWED',
+              attributionStatus: 'CONFIRMED',
               deliveredAt: refEvent!.deliveredAt ?? refEvent!.createdAt,
               openedAt: refEvent!.openedAt ?? new Date(),
             })
             .where(eq(productReferralEvents.id, refEvent!.id));
         }
+        await tx.insert(referralStatusHistory).values({
+          referralEventId: refEvent!.id,
+          actorUserId,
+          dimension: 'ATTRIBUTION',
+          previousStatus: refEvent!.attributionStatus || 'NOT_ESTABLISHED',
+          newStatus: 'CONFIRMED',
+          reason: `Confirmed via checkout (${refEvent!.channel})`,
+        });
       }
     }
 
@@ -4621,13 +4928,267 @@ export async function advanceOrderStatus(
   });
 }
 
-// NS-REF-002: Batch product referral creation (1..20 Scouts List recipients, block/mute filtering)
+// Shared Module 12 buyer referral validation (supports UUID + referral_token, IN_APP + EXTERNAL_LINK claims, protection window)
+async function validateReferralEventForBuyerTx(
+  dbOrTx: NairaScoutDb | Parameters<Parameters<NairaScoutDb['transaction']>[0]>[0],
+  actorUserId: string,
+  productListingId: string,
+  refIdOrToken: string
+): Promise<{
+  valid: boolean;
+  event: typeof productReferralEvents.$inferSelect | null;
+  reason?: string;
+}> {
+  const key = refIdOrToken.trim();
+  if (!key) return { valid: false, event: null, reason: 'Missing referral identifier.' };
+
+  const rows = isUuid(key)
+    ? await dbOrTx
+        .select()
+        .from(productReferralEvents)
+        .where(eq(productReferralEvents.id, key))
+        .limit(1)
+    : await dbOrTx
+        .select()
+        .from(productReferralEvents)
+        .where(eq(productReferralEvents.referralToken, key))
+        .limit(1);
+
+  const ref = rows[0];
+  if (!ref || ref.productListingId !== productListingId || ref.senderScoutId === actorUserId) {
+    return { valid: false, event: ref ?? null, reason: 'Referral card is not valid for this listing.' };
+  }
+
+  const nowMs = Date.now();
+  const effectiveExpiryMs = Math.max(
+    ref.expiresAt.getTime(),
+    ref.protectionExpiresAt ? ref.protectionExpiresAt.getTime() : 0
+  );
+  if (effectiveExpiryMs < nowMs) {
+    return { valid: false, event: ref, reason: 'Referral link has expired.' };
+  }
+
+  const hasProtectedCheckout = Boolean(
+    ref.protectionExpiresAt && ref.protectionExpiresAt.getTime() >= nowMs
+  );
+  const lifecycleUsable =
+    ref.lifecycleStatus !== 'RESTRICTED' &&
+    (ref.lifecycleStatus === 'ACTIVE' || hasProtectedCheckout) &&
+    (ref.channel === 'EXTERNAL_LINK' || ref.status === 'active' || hasProtectedCheckout);
+
+  if (!lifecycleUsable) {
+    return { valid: false, event: ref, reason: 'Referral is no longer active.' };
+  }
+
+  if (ref.channel === 'EXTERNAL_LINK') {
+    const [claimRows, blockRows] = await Promise.all([
+      dbOrTx
+        .select({ id: referralRecipients.id })
+        .from(referralRecipients)
+        .where(
+          and(
+            eq(referralRecipients.referralEventId, ref.id),
+            eq(referralRecipients.recipientUserId, actorUserId)
+          )
+        )
+        .limit(1),
+      dbOrTx
+        .select({ blockerId: userBlocks.blockerId })
+        .from(userBlocks)
+        .where(
+          and(
+            eq(userBlocks.status, 'ACTIVE'),
+            or(
+              and(eq(userBlocks.blockerId, actorUserId), eq(userBlocks.blockedId, ref.senderScoutId)),
+              and(eq(userBlocks.blockerId, ref.senderScoutId), eq(userBlocks.blockedId, actorUserId))
+            )
+          )
+        )
+        .limit(1),
+    ]);
+    if (blockRows.length > 0) {
+      return { valid: false, event: ref, reason: 'Referral unavailable.' };
+    }
+    if (claimRows.length > 0 || ref.recipientScoutId === null) {
+      return { valid: true, event: ref };
+    }
+    return { valid: false, event: ref, reason: 'Referral claim unavailable.' };
+  }
+
+  if (ref.recipientScoutId !== actorUserId) {
+    return { valid: false, event: ref, reason: 'Referral card belongs to another Scout.' };
+  }
+  return { valid: true, event: ref };
+}
+
+async function resolveUpstreamAncestryForSender(
+  db: NairaScoutDb,
+  sender: { userId: string; username: string },
+  productListingId: string,
+  upstreamRefIdOrToken?: string | null
+): Promise<{
+  upstreamEventId: string | null;
+  ancestryChain: Array<{ scoutId: string; handle: string; eventId?: string | null }>;
+}> {
+  const trimmed = upstreamRefIdOrToken?.trim();
+  if (!trimmed) {
+    return { upstreamEventId: null, ancestryChain: [] };
+  }
+
+  const upstreamRows = isUuid(trimmed)
+    ? await db
+        .select()
+        .from(productReferralEvents)
+        .where(eq(productReferralEvents.id, trimmed))
+        .limit(1)
+    : await db
+        .select()
+        .from(productReferralEvents)
+        .where(eq(productReferralEvents.referralToken, trimmed))
+        .limit(1);
+
+  const upstream = upstreamRows[0];
+  if (!upstream || upstream.productListingId !== productListingId) {
+    return { upstreamEventId: null, ancestryChain: [] };
+  }
+
+  if (upstream.senderScoutId === sender.userId) {
+    throw new AuthorizationError('Circular product referral path rejected.', 400, 'CIRCULAR_PATH');
+  }
+
+  const existingChain = Array.isArray(upstream.ancestryChain)
+    ? upstream.ancestryChain.filter((c) => Boolean(c && c.scoutId))
+    : [];
+
+  if (existingChain.some((c) => c.scoutId === sender.userId)) {
+    throw new AuthorizationError('Circular product referral path rejected.', 400, 'CIRCULAR_PATH');
+  }
+
+  let nextChain = [...existingChain];
+  if (!nextChain.some((c) => c.scoutId === upstream.senderScoutId)) {
+    const [upSender] = await db
+      .select({ username: scoutProfiles.username })
+      .from(scoutProfiles)
+      .where(eq(scoutProfiles.userId, upstream.senderScoutId))
+      .limit(1);
+    nextChain = [
+      ...nextChain,
+      {
+        scoutId: upstream.senderScoutId,
+        handle: upSender?.username || 'scout',
+        eventId: upstream.id,
+      },
+    ];
+  }
+
+  return {
+    upstreamEventId: upstream.id,
+    ancestryChain: nextChain,
+  };
+}
+
+async function assertListingEligibleForReferral(
+  db: NairaScoutDb,
+  productListingId: string
+): Promise<typeof productListings.$inferSelect> {
+  const listingRows = await db
+    .select()
+    .from(productListings)
+    .where(
+      and(
+        eq(productListings.id, productListingId),
+        eq(productListings.status, 'PUBLISHED')
+      )
+    )
+    .limit(1);
+  const product = listingRows[0];
+  if (!product) {
+    throw new AuthorizationError('Published product listing not found.', 404, 'LISTING_NOT_FOUND');
+  }
+  if (product.moderationStatus && product.moderationStatus !== 'APPROVED') {
+    throw new AuthorizationError('This listing is not approved for sharing.', 403, 'LISTING_UNAVAILABLE');
+  }
+  if (product.expiresAt && product.expiresAt.getTime() <= Date.now()) {
+    throw new AuthorizationError('This listing has expired and cannot be shared.', 409, 'LISTING_EXPIRED');
+  }
+  // NS-PRD12-006 (12.21.5): Allow sharing OUT_OF_STOCK listings, block DISCONTINUED / TEMPORARILY_UNAVAILABLE
+  if (
+    product.availabilityStatus === 'DISCONTINUED' ||
+    product.availabilityStatus === 'TEMPORARILY_UNAVAILABLE'
+  ) {
+    throw new AuthorizationError(
+      'This product is discontinued or temporarily unavailable for referrals.',
+      409,
+      'LISTING_UNAVAILABLE'
+    );
+  }
+
+  const [sellerRow] = await db
+    .select({ sellerStatus: sellerProfiles.sellerStatus })
+    .from(sellerProfiles)
+    .where(eq(sellerProfiles.id, product.sellerProfileId))
+    .limit(1);
+  if (
+    !sellerRow ||
+    sellerRow.sellerStatus === 'SUSPENDED' ||
+    sellerRow.sellerStatus === 'CLOSURE_PENDING' ||
+    sellerRow.sellerStatus === 'CLOSED'
+  ) {
+    throw new AuthorizationError(
+      'This Seller storefront is not currently active for referrals.',
+      409,
+      'SELLER_UNAVAILABLE'
+    );
+  }
+  return product;
+}
+
+async function enforceSenderReferralRateLimits(
+  db: NairaScoutDb,
+  senderUserId: string,
+  newRecipientCount: number
+): Promise<void> {
+  const limits = getProductReferralRateLimits();
+  const now = Date.now();
+  const oneHourAgo = new Date(now - 60 * 60 * 1000);
+  const oneDayAgo = new Date(now - 24 * 60 * 60 * 1000);
+
+  const recentRows = await db
+    .select({ createdAt: productReferralEvents.createdAt })
+    .from(productReferralEvents)
+    .where(
+      and(
+        eq(productReferralEvents.senderScoutId, senderUserId),
+        gte(productReferralEvents.createdAt, oneDayAgo)
+      )
+    );
+
+  const hourlyCount = recentRows.filter((r) => r.createdAt.getTime() >= oneHourAgo.getTime()).length;
+  if (hourlyCount + 1 > limits.perHour) {
+    throw new AuthorizationError(
+      `Hourly product referral limit (${limits.perHour}) reached. Please wait before sharing again.`,
+      429,
+      'REFERRAL_HOURLY_LIMIT_EXCEEDED'
+    );
+  }
+  if (recentRows.length + newRecipientCount > limits.recipientsPerDay) {
+    throw new AuthorizationError(
+      `Daily product referral limit (${limits.recipientsPerDay} recipients/day) reached. Try again tomorrow.`,
+      429,
+      'REFERRAL_DAILY_LIMIT_EXCEEDED'
+    );
+  }
+}
+
+// NS-REF-002 & NS-PRD12-001..009: Batch product referral creation (1..20 active Scouts List recipients, rate limits, 30d validity, 250-char moderation, upstream ancestry)
 export async function createReferralBatchForActor(
   actorUserId: string,
   input: {
     productListingId: string;
     recipientScoutIds: string[];
     note: string;
+    upstreamReferralEventId?: string | null;
+    idempotencyKey?: string | null;
   }
 ): Promise<ProductReferralEvent[]> {
   const db = requireDb();
@@ -4644,20 +5205,18 @@ export async function createReferralBatchForActor(
     }
   }
 
-  const listingRows = await db
-    .select()
-    .from(productListings)
-    .where(
-      and(
-        eq(productListings.id, input.productListingId),
-        eq(productListings.status, 'PUBLISHED')
-      )
-    )
-    .limit(1);
-  const product = listingRows[0];
-  if (!product) {
-    throw new AuthorizationError('Published product listing not found.', 404, 'LISTING_NOT_FOUND');
+  let modResult;
+  try {
+    modResult = moderateAndSanitizeReferralMessage(input.note);
+  } catch (err) {
+    throw new AuthorizationError(
+      err instanceof Error ? err.message : 'Invalid personal referral message.',
+      400,
+      'INVALID_REFERRAL_MESSAGE'
+    );
   }
+
+  const product = await assertListingEligibleForReferral(db, input.productListingId);
 
   const scoutRows = await db
     .select()
@@ -4668,22 +5227,83 @@ export async function createReferralBatchForActor(
     throw new AuthorizationError('Sender Scout profile not found.', 404, 'SENDER_NOT_FOUND');
   }
 
-  const recipientUsers = await db
-    .select()
-    .from(users)
-    .where(inArray(users.id, requestedIds));
+  const idempotencyKeyTrimmed = input.idempotencyKey?.trim() || null;
+  if (idempotencyKeyTrimmed) {
+    const existingByKey = await db
+      .select()
+      .from(productReferralEvents)
+      .where(
+        and(
+          eq(productReferralEvents.senderScoutId, actorUserId),
+          eq(productReferralEvents.idempotencyKey, idempotencyKeyTrimmed)
+        )
+      );
+    if (existingByKey.length > 0) {
+      const recMap = new Map(scoutRows.map((s) => [s.userId, s]));
+      return existingByKey.map((ev) => {
+        const rec = ev.recipientScoutId ? recMap.get(ev.recipientScoutId) : undefined;
+        return {
+          id: ev.id,
+          productListingId: ev.productListingId,
+          senderScoutId: sender.userId,
+          senderHandle: sender.username,
+          senderDisplayName: sender.displayName,
+          recipientScoutId: ev.recipientScoutId || '',
+          recipientHandle: rec?.username || 'scout',
+          recipientDisplayName: rec?.displayName || 'Scout',
+          note: ev.note,
+          ancestryPathSignature: ev.ancestryPathSignature,
+          createdAt: ev.createdAt.toISOString(),
+          expiresAt: ev.expiresAt.toISOString(),
+          status: (ev.status as ProductReferralEvent['status']) || 'active',
+          channel: (ev.channel === 'EXTERNAL_LINK' ? 'EXTERNAL_LINK' : 'IN_APP') as ReferralChannel,
+          referralToken: ev.referralToken ?? null,
+          upstreamReferralEventId: ev.upstreamReferralEventId ?? null,
+          ancestryChain: Array.isArray(ev.ancestryChain) ? ev.ancestryChain : [],
+          lifecycleStatus: (ev.lifecycleStatus || 'ACTIVE') as ReferralLifecycleStatus,
+          deliveryStatus: (ev.deliveryStatus || 'DELIVERED') as ReferralDeliveryStatus,
+          viewingStatus: (ev.viewingStatus || 'NOT_VIEWED') as ReferralViewingStatus,
+          attributionStatus: (ev.attributionStatus || 'NOT_ESTABLISHED') as ReferralAttributionStatus,
+          messageModerationStatus: (ev.messageModerationStatus || 'APPROVED') as ReferralMessageModerationStatus,
+        };
+      });
+    }
+  }
+
+  const upstreamMeta = await resolveUpstreamAncestryForSender(
+    db,
+    { userId: sender.userId, username: sender.username },
+    product.id,
+    input.upstreamReferralEventId
+  );
+
+  const [recipientUsers, blockRows, contactRows] = await Promise.all([
+    db.select().from(users).where(inArray(users.id, requestedIds)),
+    db
+      .select()
+      .from(userBlocks)
+      .where(
+        and(
+          eq(userBlocks.status, 'ACTIVE'),
+          or(eq(userBlocks.blockerId, sender.userId), eq(userBlocks.blockedId, sender.userId))
+        )
+      ),
+    db
+      .select({ contactUserId: scoutsListContacts.contactUserId })
+      .from(scoutsListContacts)
+      .where(
+        and(
+          eq(scoutsListContacts.ownerUserId, sender.userId),
+          inArray(scoutsListContacts.contactUserId, requestedIds),
+          eq(scoutsListContacts.status, 'ACTIVE')
+        )
+      ),
+  ]);
+
   const recipientUserMap = new Map(recipientUsers.map((u) => [u.id, u]));
   const recipientScoutMap = new Map(scoutRows.map((s) => [s.userId, s]));
+  const activeContactSet = new Set(contactRows.map((c) => c.contactUserId));
 
-  const blockRows = await db
-    .select()
-    .from(userBlocks)
-    .where(
-      and(
-        eq(userBlocks.status, 'ACTIVE'),
-        or(eq(userBlocks.blockerId, sender.userId), eq(userBlocks.blockedId, sender.userId))
-      )
-    );
   const blockedPairUserIds = new Set<string>();
   for (const b of blockRows) {
     blockedPairUserIds.add(b.blockerId === sender.userId ? b.blockedId : b.blockerId);
@@ -4695,14 +5315,37 @@ export async function createReferralBatchForActor(
 
   const mutedRecipientIds = new Set<string>();
   for (const rid of requestedIds) {
+    if (!activeContactSet.has(rid)) {
+      if (requestedIds.length === 1) {
+        throw new AuthorizationError(
+          'In-app referrals can only be sent to active Scouts List contacts.',
+          403,
+          'NOT_IN_SCOUTS_LIST'
+        );
+      }
+      blockedPairUserIds.add(rid);
+      continue;
+    }
     const recUser = recipientUserMap.get(rid);
     const recScout = recipientScoutMap.get(rid);
-    if (!recUser || !recScout || recUser.accountStatus === 'CLOSED') {
+    if (
+      !recUser ||
+      !recScout ||
+      recUser.accountStatus === 'CLOSED' ||
+      recUser.accountStatus === 'CLOSURE_PENDING' ||
+      recUser.accountStatus === 'SUSPENDED' ||
+      recUser.accountStatus === 'PENDING_ACTIVATION'
+    ) {
       if (requestedIds.length === 1) {
-        throw new AuthorizationError('Recipient Scout not found.', 404, 'RECIPIENT_NOT_FOUND');
+        throw new AuthorizationError(
+          'This Scout account is not eligible to receive referrals right now.',
+          403,
+          'RECIPIENT_INELIGIBLE'
+        );
       }
       blockedPairUserIds.add(rid);
     } else if (recScout.muteReferrals) {
+      // A2: Preserve global recipient-controlled muteReferrals delivery opt-out
       mutedRecipientIds.add(rid);
     }
   }
@@ -4711,6 +5354,8 @@ export async function createReferralBatchForActor(
     blockedPairUserIds,
     mutedRecipientIds,
   });
+
+  await enforceSenderReferralRateLimits(db, sender.userId, validRecipientIds.length);
 
   const allAnc = await db.select().from(referralAncestry);
   const ancestryMap: Record<string, string | null> = {};
@@ -4722,30 +5367,47 @@ export async function createReferralBatchForActor(
     .where(
       and(
         eq(productReferralEvents.productListingId, product.id),
-        eq(productReferralEvents.status, 'active')
+        eq(productReferralEvents.lifecycleStatus, 'ACTIVE')
       )
     );
 
+  const now = new Date();
+  const expiryDays = getProductReferralExpiryDays();
+  const expiresAt = new Date(now.getTime() + expiryDays * 24 * 60 * 60 * 1000);
+  const noteText = modResult.note ?? '';
   const createdEvents: ProductReferralEvent[] = [];
-  const expiresAt = new Date(Date.now() + 10 * 24 * 60 * 60 * 1000);
-  const noteText = input.note.trim() || `Recommended ${product.title} on Nairascout.`;
 
   await db.transaction(async (tx) => {
-    for (const rid of validRecipientIds) {
+    for (let idx = 0; idx < validRecipientIds.length; idx++) {
+      const rid = validRecipientIds[idx]!;
       const recipient = recipientScoutMap.get(rid)!;
+
+      // Reject true referral cycle (recipient already in upstream chain or direct reverse cycle)
+      const recipientInUpstreamChain = upstreamMeta.ancestryChain.some(
+        (node) => node.scoutId === recipient.userId
+      );
       const ancestryCheck = validateAncestryRelationship(recipient.userId, sender.userId, ancestryMap);
       const hasReverse = existingListingRefs.some(
-        (r) => r.senderScoutId === recipient.userId && r.recipientScoutId === sender.userId
+        (r) =>
+          r.senderScoutId === recipient.userId &&
+          r.recipientScoutId === sender.userId &&
+          r.expiresAt.getTime() > now.getTime()
       );
-      if (hasReverse && !ancestryCheck.valid) {
+      if (recipientInUpstreamChain || (hasReverse && !ancestryCheck.valid)) {
         if (validRecipientIds.length === 1) {
           throw new AuthorizationError('Circular product referral path rejected.', 400, 'CIRCULAR_PATH');
         }
         continue;
       }
 
-      const pathSignature = `${sender.username}->${recipient.username}`;
-      const dup = existingListingRefs.find((r) => r.ancestryPathSignature === pathSignature);
+      // F6 / A9: Reject duplicate active referral scoped to same (listing, sender, recipient, upstreamEvent)
+      const dup = existingListingRefs.find(
+        (r) =>
+          r.senderScoutId === sender.userId &&
+          r.recipientScoutId === recipient.userId &&
+          (r.upstreamReferralEventId ?? null) === (upstreamMeta.upstreamEventId ?? null) &&
+          r.expiresAt.getTime() > now.getTime()
+      );
       if (dup) {
         if (validRecipientIds.length === 1) {
           throw new AuthorizationError(
@@ -4757,19 +5419,71 @@ export async function createReferralBatchForActor(
         continue;
       }
 
+      const pathSignature = `${sender.username}->${recipient.username}`;
+      const rowIdempotencyKey =
+        idempotencyKeyTrimmed && validRecipientIds.length === 1
+          ? idempotencyKeyTrimmed
+          : idempotencyKeyTrimmed
+            ? `${idempotencyKeyTrimmed}:${rid}`
+            : null;
+
       const [inserted] = await tx
         .insert(productReferralEvents)
         .values({
           productListingId: product.id,
           senderScoutId: sender.userId,
           recipientScoutId: recipient.userId,
+          channel: 'IN_APP',
+          idempotencyKey: rowIdempotencyKey,
+          upstreamReferralEventId: upstreamMeta.upstreamEventId,
+          ancestryChain: upstreamMeta.ancestryChain,
           note: noteText,
           ancestryPathSignature: pathSignature,
           status: 'active',
+          lifecycleStatus: 'ACTIVE',
+          deliveryStatus: 'DELIVERED',
+          viewingStatus: 'NOT_VIEWED',
+          attributionStatus: 'NOT_ESTABLISHED',
+          messageModerationStatus: modResult.moderationStatus,
           expiresAt,
-          deliveredAt: new Date(),
+          deliveredAt: now,
         })
         .returning();
+
+      await tx.insert(referralDeliveries).values({
+        referralEventId: inserted.id,
+        recipientUserId: recipient.userId,
+        channel: 'IN_APP',
+        idempotencyKey: `${inserted.id}:IN_APP:1`,
+        attemptNumber: 1,
+        maxAttempts: getProductReferralDeliveryRetryConfig().maxAttempts,
+        status: 'DELIVERED',
+        deliveredAt: now,
+      });
+
+      await tx.insert(referralStatusHistory).values({
+        referralEventId: inserted.id,
+        actorUserId: sender.userId,
+        dimension: 'LIFECYCLE',
+        previousStatus: null,
+        newStatus: 'ACTIVE',
+        reason: upstreamMeta.upstreamEventId
+          ? `Independent referral created from upstream event ${upstreamMeta.upstreamEventId}`
+          : 'In-app product referral created',
+      });
+
+      if (modResult.moderationStatus === 'REVIEW_REQUIRED') {
+        await tx.insert(abuseReports).values({
+          reporterId: sender.userId,
+          reportedUserId: sender.userId,
+          referralEventId: inserted.id,
+          category: 'Spam or unsolicited referrals',
+          reason: 'Automated Referral Message Screening',
+          description: modResult.flaggedReason || 'Flagged for Trust & Safety review.',
+          riskLevel: 'MEDIUM',
+          status: 'OPEN',
+        });
+      }
 
       createdEvents.push({
         id: inserted.id,
@@ -4785,6 +5499,16 @@ export async function createReferralBatchForActor(
         createdAt: inserted.createdAt.toISOString(),
         expiresAt: inserted.expiresAt.toISOString(),
         status: 'active',
+        channel: 'IN_APP',
+        referralToken: inserted.referralToken ?? null,
+        upstreamReferralEventId: inserted.upstreamReferralEventId ?? null,
+        ancestryChain: upstreamMeta.ancestryChain,
+        lifecycleStatus: 'ACTIVE',
+        deliveryStatus: 'DELIVERED',
+        viewingStatus: 'NOT_VIEWED',
+        attributionStatus: 'NOT_ESTABLISHED',
+        messageModerationStatus: modResult.moderationStatus,
+        deliveredAt: now.toISOString(),
       });
     }
 
@@ -4801,6 +5525,21 @@ export async function createReferralBatchForActor(
       .set({ referralShares: product.referralShares + createdEvents.length })
       .where(eq(productListings.id, product.id));
 
+    await tx.insert(auditLogs).values({
+      actorId: sender.userId,
+      affectedUserId: sender.userId,
+      action: 'PRODUCT_REFERRAL_CREATED',
+      entityType: 'product_referral_events',
+      entityId: createdEvents[0]!.id,
+      newValue: {
+        channel: 'IN_APP',
+        count: createdEvents.length,
+        productListingId: product.id,
+        upstreamReferralEventId: upstreamMeta.upstreamEventId,
+      },
+      reason: 'In-app referral batch dispatched',
+    });
+
     for (const ev of createdEvents) {
       await emitModule11Notification(tx, {
         userId: ev.recipientScoutId,
@@ -4816,18 +5555,218 @@ export async function createReferralBatchForActor(
   return createdEvents;
 }
 
+// NS-PRD12-009 (A4, A8, B2): Persistent shareable external referral link creation (/r/[token])
+export async function createExternalReferralLinkForActor(
+  actorUserId: string,
+  input: {
+    productListingId: string;
+    note?: string | null;
+    upstreamReferralEventId?: string | null;
+    idempotencyKey?: string | null;
+  }
+): Promise<{ event: ProductReferralEvent; sharePath: string }> {
+  const db = requireDb();
+  await ensureTablesReady(db);
+
+  const ctx = await loadDbAuthContext(actorUserId);
+  assertCanParticipateAsScout(ctx);
+
+  let modResult;
+  try {
+    modResult = moderateAndSanitizeReferralMessage(input.note ?? '');
+  } catch (err) {
+    throw new AuthorizationError(
+      err instanceof Error ? err.message : 'Invalid personal referral message.',
+      400,
+      'INVALID_REFERRAL_MESSAGE'
+    );
+  }
+
+  const product = await assertListingEligibleForReferral(db, input.productListingId);
+
+  const [sender] = await db
+    .select()
+    .from(scoutProfiles)
+    .where(eq(scoutProfiles.userId, actorUserId))
+    .limit(1);
+  if (!sender) {
+    throw new AuthorizationError('Sender Scout profile not found.', 404, 'SENDER_NOT_FOUND');
+  }
+
+  const idempotencyKeyTrimmed = input.idempotencyKey?.trim() || null;
+  if (idempotencyKeyTrimmed) {
+    const [existingByKey] = await db
+      .select()
+      .from(productReferralEvents)
+      .where(
+        and(
+          eq(productReferralEvents.senderScoutId, actorUserId),
+          eq(productReferralEvents.idempotencyKey, idempotencyKeyTrimmed)
+        )
+      )
+      .limit(1);
+    if (existingByKey) {
+      const sharePath = `/r/${existingByKey.referralToken || existingByKey.id}`;
+      return {
+        sharePath,
+        event: {
+          id: existingByKey.id,
+          productListingId: existingByKey.productListingId,
+          senderScoutId: sender.userId,
+          senderHandle: sender.username,
+          senderDisplayName: sender.displayName,
+          recipientScoutId: '',
+          recipientHandle: 'external_link',
+          recipientDisplayName: 'Shareable External Link',
+          note: existingByKey.note,
+          ancestryPathSignature: existingByKey.ancestryPathSignature,
+          createdAt: existingByKey.createdAt.toISOString(),
+          expiresAt: existingByKey.expiresAt.toISOString(),
+          status: (existingByKey.status as ProductReferralEvent['status']) || 'active',
+          channel: 'EXTERNAL_LINK',
+          referralToken: existingByKey.referralToken ?? null,
+          upstreamReferralEventId: existingByKey.upstreamReferralEventId ?? null,
+          ancestryChain: Array.isArray(existingByKey.ancestryChain)
+            ? existingByKey.ancestryChain
+            : [],
+          lifecycleStatus: (existingByKey.lifecycleStatus || 'ACTIVE') as ReferralLifecycleStatus,
+          deliveryStatus: 'NOT_APPLICABLE',
+          viewingStatus: (existingByKey.viewingStatus || 'NOT_VIEWED') as ReferralViewingStatus,
+          attributionStatus: (existingByKey.attributionStatus || 'NOT_ESTABLISHED') as ReferralAttributionStatus,
+          messageModerationStatus: (existingByKey.messageModerationStatus || 'APPROVED') as ReferralMessageModerationStatus,
+        },
+      };
+    }
+  }
+
+  const upstreamMeta = await resolveUpstreamAncestryForSender(
+    db,
+    { userId: sender.userId, username: sender.username },
+    product.id,
+    input.upstreamReferralEventId
+  );
+
+  await enforceSenderReferralRateLimits(db, sender.userId, 1);
+
+  const now = new Date();
+  const expiresAt = new Date(now.getTime() + getProductReferralExpiryDays() * 24 * 60 * 60 * 1000);
+  const referralToken = generateSecureReferralToken();
+  const noteText = modResult.note ?? '';
+
+  const [inserted] = await db.transaction(async (tx) => {
+    const [row] = await tx
+      .insert(productReferralEvents)
+      .values({
+        productListingId: product.id,
+        senderScoutId: sender.userId,
+        recipientScoutId: null,
+        channel: 'EXTERNAL_LINK',
+        referralToken,
+        idempotencyKey: idempotencyKeyTrimmed,
+        upstreamReferralEventId: upstreamMeta.upstreamEventId,
+        ancestryChain: upstreamMeta.ancestryChain,
+        note: noteText,
+        ancestryPathSignature: `${sender.username}->external_link`,
+        status: 'active',
+        lifecycleStatus: 'ACTIVE',
+        deliveryStatus: 'NOT_APPLICABLE',
+        viewingStatus: 'NOT_VIEWED',
+        attributionStatus: 'NOT_ESTABLISHED',
+        messageModerationStatus: modResult.moderationStatus,
+        expiresAt,
+      })
+      .returning();
+
+    await tx
+      .update(productListings)
+      .set({ referralShares: product.referralShares + 1 })
+      .where(eq(productListings.id, product.id));
+
+    await tx.insert(referralStatusHistory).values({
+      referralEventId: row.id,
+      actorUserId: sender.userId,
+      dimension: 'LIFECYCLE',
+      previousStatus: null,
+      newStatus: 'ACTIVE',
+      reason: 'External shareable referral link generated',
+    });
+
+    if (modResult.moderationStatus === 'REVIEW_REQUIRED') {
+      await tx.insert(abuseReports).values({
+        reporterId: sender.userId,
+        reportedUserId: sender.userId,
+        referralEventId: row.id,
+        category: 'Spam or unsolicited referrals',
+        reason: 'Automated Referral Message Screening',
+        description: modResult.flaggedReason || 'Flagged for Trust & Safety review.',
+        riskLevel: 'MEDIUM',
+        status: 'OPEN',
+      });
+    }
+
+    await tx.insert(auditLogs).values({
+      actorId: sender.userId,
+      affectedUserId: sender.userId,
+      action: 'EXTERNAL_REFERRAL_LINK_CREATED',
+      entityType: 'product_referral_events',
+      entityId: row.id,
+      newValue: {
+        channel: 'EXTERNAL_LINK',
+        productListingId: product.id,
+        upstreamReferralEventId: upstreamMeta.upstreamEventId,
+      },
+      reason: 'Generated persistent shareable external referral link',
+    });
+
+    return [row];
+  });
+
+  const sharePath = `/r/${inserted.referralToken || inserted.id}`;
+  return {
+    sharePath,
+    event: {
+      id: inserted.id,
+      productListingId: inserted.productListingId,
+      senderScoutId: sender.userId,
+      senderHandle: sender.username,
+      senderDisplayName: sender.displayName,
+      recipientScoutId: '',
+      recipientHandle: 'external_link',
+      recipientDisplayName: 'Shareable External Link',
+      note: inserted.note,
+      ancestryPathSignature: inserted.ancestryPathSignature,
+      createdAt: inserted.createdAt.toISOString(),
+      expiresAt: inserted.expiresAt.toISOString(),
+      status: 'active',
+      channel: 'EXTERNAL_LINK',
+      referralToken: inserted.referralToken ?? null,
+      upstreamReferralEventId: inserted.upstreamReferralEventId ?? null,
+      ancestryChain: upstreamMeta.ancestryChain,
+      lifecycleStatus: 'ACTIVE',
+      deliveryStatus: 'NOT_APPLICABLE',
+      viewingStatus: 'NOT_VIEWED',
+      attributionStatus: 'NOT_ESTABLISHED',
+      messageModerationStatus: modResult.moderationStatus,
+    },
+  };
+}
+
 export async function createReferralEventForActor(
   actorUserId: string,
   input: {
     productListingId: string;
     recipientScoutId: string;
     note: string;
+    upstreamReferralEventId?: string | null;
+    idempotencyKey?: string | null;
   }
 ): Promise<ProductReferralEvent> {
   const events = await createReferralBatchForActor(actorUserId, {
     productListingId: input.productListingId,
     recipientScoutIds: input.recipientScoutId ? [input.recipientScoutId] : [],
     note: input.note,
+    upstreamReferralEventId: input.upstreamReferralEventId,
+    idempotencyKey: input.idempotencyKey,
   });
   return events[0]!;
 }
@@ -10151,6 +11090,44 @@ export async function getAdminConsoleSnapshot(actorUserId: string) {
       createdAt: l.createdAt.toISOString(),
       updatedAt: l.updatedAt.toISOString(),
     })),
+    referralModerationEvents: await (async () => {
+      try {
+        const flaggedIds = new Set(
+          allAbuse.map((a) => a.referralEventId).filter((id): id is string => Boolean(id))
+        );
+        const recentRefs = await db
+          .select()
+          .from(productReferralEvents)
+          .orderBy(desc(productReferralEvents.createdAt))
+          .limit(60);
+        return recentRefs
+          .filter(
+            (r) =>
+              flaggedIds.has(r.id) ||
+              r.lifecycleStatus === 'RESTRICTED' ||
+              r.messageModerationStatus === 'REVIEW_REQUIRED' ||
+              r.messageModerationStatus === 'BLOCKED'
+          )
+          .map((r) => ({
+            id: r.id,
+            productListingId: r.productListingId,
+            senderScoutId: r.senderScoutId,
+            senderHandle: scoutMap.get(r.senderScoutId)?.username || 'scout',
+            recipientHandle: r.recipientScoutId
+              ? scoutMap.get(r.recipientScoutId)?.username || 'scout'
+              : 'external_link',
+            channel: r.channel,
+            note: r.note,
+            lifecycleStatus: r.lifecycleStatus,
+            messageModerationStatus: r.messageModerationStatus,
+            restrictionReason: r.restrictionReason ?? null,
+            restrictedAt: r.restrictedAt?.toISOString() ?? null,
+            createdAt: r.createdAt.toISOString(),
+          }));
+      } catch {
+        return [];
+      }
+    })(),
   };
 }
 
@@ -13826,72 +14803,834 @@ export async function getDataRetentionScheduleForAdmin(actorUserId: string) {
 // MODULE 5: SCOUT STATS, ACTIVITY FEED, CURSOR COMMISSIONS, NOTIF PREFS & WITHDRAWALS
 // ============================================================================
 
-// NS-SCT-056: Record first open of a referral event (deduplicated once per event)
+// NS-SCT-056 & NS-PRD12-012 (12.21.7): Bot-filtered, 30-min session-deduplicated referral view tracking & external link claim
 export async function markReferralEventOpenedForActor(
   actorUserId: string | null,
-  referralEventId: string
-): Promise<{ ok: boolean; openedAt: string | null }> {
+  referralEventIdOrToken: string,
+  options?: { userAgent?: string | null; sessionKey?: string | null; claimSource?: string }
+): Promise<{ ok: boolean; ignored?: boolean; openedAt: string | null; referralEventId?: string }> {
+  if (isBotOrPreviewUserAgent(options?.userAgent)) {
+    return { ok: true, ignored: true, openedAt: null };
+  }
+
   const db = requireDb();
   await ensureTablesReady(db);
-  if (!isUuid(referralEventId)) {
+  const key = referralEventIdOrToken.trim();
+  if (!key) {
     return { ok: false, openedAt: null };
   }
-  const rows = await db
-    .select()
-    .from(productReferralEvents)
-    .where(eq(productReferralEvents.id, referralEventId))
-    .limit(1);
+
+  const rows = isUuid(key)
+    ? await db
+        .select()
+        .from(productReferralEvents)
+        .where(eq(productReferralEvents.id, key))
+        .limit(1)
+    : await db
+        .select()
+        .from(productReferralEvents)
+        .where(eq(productReferralEvents.referralToken, key))
+        .limit(1);
+
   const ev = rows[0];
   if (!ev) return { ok: false, openedAt: null };
-  // Never count sender opening their own referral card as a recipient open
+
+  // Never count sender opening their own referral card or link as a recipient view
   if (actorUserId && ev.senderScoutId === actorUserId) {
-    return { ok: false, openedAt: ev.openedAt?.toISOString() ?? null };
+    return { ok: false, openedAt: ev.openedAt?.toISOString() ?? null, referralEventId: ev.id };
   }
-  if (ev.openedAt) {
-    return { ok: true, openedAt: ev.openedAt.toISOString() };
-  }
+
   const now = new Date();
+  const resolvedSessionKey =
+    options?.sessionKey?.trim() || (actorUserId ? `user:${actorUserId}` : 'guest:anon');
+  const dedupCutoff = new Date(now.getTime() - REFERRAL_VIEW_SESSION_WINDOW_MINUTES * 60 * 1000);
+
+  const recentViews = await db
+    .select({ id: referralViews.id })
+    .from(referralViews)
+    .where(
+      and(
+        eq(referralViews.referralEventId, ev.id),
+        eq(referralViews.sessionKey, resolvedSessionKey),
+        gte(referralViews.createdAt, dedupCutoff)
+      )
+    )
+    .limit(1);
+
+  if (recentViews.length === 0) {
+    await db.insert(referralViews).values({
+      referralEventId: ev.id,
+      viewerUserId: actorUserId,
+      sessionKey: resolvedSessionKey,
+      userAgent: options?.userAgent ? options.userAgent.slice(0, 240) : null,
+      isAuthenticated: Boolean(actorUserId),
+      isUniqueSessionView: true,
+      isUniqueEventView: !ev.openedAt,
+    });
+  }
+
+  const effectiveExpMs = Math.max(
+    ev.expiresAt.getTime(),
+    ev.protectionExpiresAt?.getTime() ?? 0
+  );
+  if (
+    actorUserId &&
+    ev.channel === 'EXTERNAL_LINK' &&
+    ev.lifecycleStatus === 'ACTIVE' &&
+    effectiveExpMs >= now.getTime()
+  ) {
+    const [blockRow] = await db
+      .select({ blockerId: userBlocks.blockerId })
+      .from(userBlocks)
+      .where(
+        and(
+          eq(userBlocks.status, 'ACTIVE'),
+          or(
+            and(eq(userBlocks.blockerId, actorUserId), eq(userBlocks.blockedId, ev.senderScoutId)),
+            and(eq(userBlocks.blockerId, ev.senderScoutId), eq(userBlocks.blockedId, actorUserId))
+          )
+        )
+      )
+      .limit(1);
+    if (!blockRow) {
+      await db
+        .insert(referralRecipients)
+        .values({
+          referralEventId: ev.id,
+          recipientUserId: actorUserId,
+          claimSource: options?.claimSource || 'LINK_VISIT',
+          viewingStatus: 'VIEWED',
+          lastOpenedAt: now,
+        })
+        .onConflictDoUpdate({
+          target: [referralRecipients.referralEventId, referralRecipients.recipientUserId],
+          set: {
+            lastOpenedAt: now,
+            viewingStatus: 'VIEWED',
+          },
+        });
+    }
+  }
+
+  if (ev.openedAt && ev.viewingStatus === 'VIEWED') {
+    return { ok: true, openedAt: ev.openedAt.toISOString(), referralEventId: ev.id };
+  }
+
   await db
     .update(productReferralEvents)
     .set({
       deliveredAt: ev.deliveredAt ?? ev.createdAt,
-      openedAt: now,
+      openedAt: ev.openedAt ?? now,
+      viewingStatus: 'VIEWED',
     })
-    .where(
-      and(
-        eq(productReferralEvents.id, referralEventId),
-        sql`${productReferralEvents.openedAt} IS NULL`
-      )
-    );
-  return { ok: true, openedAt: now.toISOString() };
+    .where(eq(productReferralEvents.id, ev.id));
+
+  if (ev.viewingStatus !== 'VIEWED') {
+    await db.insert(referralStatusHistory).values({
+      referralEventId: ev.id,
+      actorUserId,
+      dimension: 'VIEWING',
+      previousStatus: ev.viewingStatus || 'NOT_VIEWED',
+      newStatus: 'VIEWED',
+      reason: 'First valid non-bot view recorded',
+    });
+  }
+
+  return { ok: true, openedAt: (ev.openedAt ?? now).toISOString(), referralEventId: ev.id };
 }
 
-// NS-UI-023: Resolve a referral event ID to its target product listing ID for /r/[referralEventId] routing
-export async function getReferralEventDestinationById(
-  referralEventId: string
-): Promise<{ productListingId: string; senderHandle: string | null } | null> {
+// NS-UI-023 & NS-PRD12-009: Resolve UUID OR external referral_token to target PDP & actionability metadata
+export async function getReferralEventDestinationById(referralEventIdOrToken: string): Promise<{
+  id: string;
+  productListingId: string;
+  senderHandle: string | null;
+  channel: ReferralChannel;
+  referralToken: string | null;
+  lifecycleStatus: ReferralLifecycleStatus;
+  expiresAt: string;
+  note: string;
+  isActionable: boolean;
+  unavailableReason: string | null;
+} | null> {
   const db = getDb();
-  if (!db || !isUuid(referralEventId)) return null;
+  const key = referralEventIdOrToken.trim();
+  if (!db || !key) return null;
   await ensureTablesReady(db);
-  const rows = await db
-    .select({
-      productListingId: productReferralEvents.productListingId,
-      senderScoutId: productReferralEvents.senderScoutId,
-    })
+
+  const rows = isUuid(key)
+    ? await db
+        .select()
+        .from(productReferralEvents)
+        .where(eq(productReferralEvents.id, key))
+        .limit(1)
+    : await db
+        .select()
+        .from(productReferralEvents)
+        .where(eq(productReferralEvents.referralToken, key))
+        .limit(1);
+
+  const row = rows[0];
+  if (!row) return null;
+
+  const [senderRows, listingRows] = await Promise.all([
+    db
+      .select({ username: scoutProfiles.username })
+      .from(scoutProfiles)
+      .where(eq(scoutProfiles.userId, row.senderScoutId))
+      .limit(1),
+    db
+      .select({
+        status: productListings.status,
+        availabilityStatus: productListings.availabilityStatus,
+        expiresAt: productListings.expiresAt,
+      })
+      .from(productListings)
+      .where(eq(productListings.id, row.productListingId))
+      .limit(1),
+  ]);
+
+  const nowMs = Date.now();
+  const expiredByTime = row.expiresAt.getTime() <= nowMs;
+  const effectiveLifecycle: ReferralLifecycleStatus =
+    row.lifecycleStatus === 'ACTIVE' && expiredByTime
+      ? 'EXPIRED'
+      : ((row.lifecycleStatus || 'ACTIVE') as ReferralLifecycleStatus);
+  const listing = listingRows[0];
+
+  let unavailableReason: string | null = null;
+  if (effectiveLifecycle === 'WITHDRAWN') {
+    unavailableReason = 'This product referral was withdrawn by the Scout.';
+  } else if (effectiveLifecycle === 'RESTRICTED') {
+    unavailableReason = 'This product referral is no longer available.';
+  } else if (effectiveLifecycle === 'EXPIRED' || row.status === 'expired') {
+    unavailableReason = 'This referral link has expired after its 30-day window.';
+  } else if (!listing || listing.status !== 'PUBLISHED') {
+    unavailableReason = 'This product listing is no longer active.';
+  } else if (
+    listing.availabilityStatus === 'DISCONTINUED' ||
+    listing.availabilityStatus === 'TEMPORARILY_UNAVAILABLE'
+  ) {
+    unavailableReason = 'This product is temporarily unavailable or discontinued.';
+  }
+
+  return {
+    id: row.id,
+    productListingId: row.productListingId,
+    senderHandle: senderRows[0]?.username ?? null,
+    channel: (row.channel === 'EXTERNAL_LINK' ? 'EXTERNAL_LINK' : 'IN_APP') as ReferralChannel,
+    referralToken: row.referralToken ?? null,
+    lifecycleStatus: effectiveLifecycle,
+    expiresAt: row.expiresAt.toISOString(),
+    note: row.note,
+    isActionable: unavailableReason === null,
+    unavailableReason,
+  };
+}
+
+// NS-PRD12-014 (12.14.6): Record forwarding separately without mutating original sender or ancestry
+export async function recordReferralForwardingForActor(
+  actorUserId: string | null,
+  referralEventIdOrToken: string,
+  shareChannel = 'copy_link'
+): Promise<{ ok: boolean; referralEventId: string; sharePath: string }> {
+  const db = requireDb();
+  await ensureTablesReady(db);
+  const key = referralEventIdOrToken.trim();
+  if (!key) {
+    throw new AuthorizationError('Referral identifier is required.', 400, 'INVALID_REFERRAL');
+  }
+
+  const rows = isUuid(key)
+    ? await db
+        .select()
+        .from(productReferralEvents)
+        .where(eq(productReferralEvents.id, key))
+        .limit(1)
+    : await db
+        .select()
+        .from(productReferralEvents)
+        .where(eq(productReferralEvents.referralToken, key))
+        .limit(1);
+
+  const ev = rows[0];
+  if (!ev) {
+    throw new AuthorizationError('Referral event not found.', 404, 'REFERRAL_NOT_FOUND');
+  }
+  if (ev.lifecycleStatus !== 'ACTIVE' || ev.expiresAt.getTime() <= Date.now()) {
+    throw new AuthorizationError('Only active referrals can be forwarded.', 409, 'REFERRAL_INACTIVE');
+  }
+
+  await db.insert(referralForwardingEvents).values({
+    referralEventId: ev.id,
+    forwardedByUserId: actorUserId,
+    shareChannel: shareChannel.slice(0, 40) || 'copy_link',
+  });
+
+  const sharePath = `/r/${ev.referralToken || ev.id}`;
+  return { ok: true, referralEventId: ev.id, sharePath };
+}
+
+// NS-PRD12-011 (12.11): Recipient inbox archive/restore (never blocks attribution or checkout)
+export async function archiveReferralForActor(
+  actorUserId: string,
+  referralEventId: string,
+  archived = true
+): Promise<{ ok: boolean; archivedAt: string | null }> {
+  const db = requireDb();
+  await ensureTablesReady(db);
+  const ctx = await loadDbAuthContext(actorUserId);
+  assertAccountOperational(ctx);
+
+  if (!isUuid(referralEventId)) {
+    throw new AuthorizationError('Valid referral event ID is required.', 400, 'INVALID_REFERRAL');
+  }
+  const [ev] = await db
+    .select()
     .from(productReferralEvents)
     .where(eq(productReferralEvents.id, referralEventId))
     .limit(1);
-  const row = rows[0];
-  if (!row) return null;
-  const senderRows = await db
-    .select({ username: scoutProfiles.username })
-    .from(scoutProfiles)
-    .where(eq(scoutProfiles.userId, row.senderScoutId))
+  if (!ev) {
+    throw new AuthorizationError('Referral event not found.', 404, 'REFERRAL_NOT_FOUND');
+  }
+
+  const now = new Date();
+  const nextVal = archived ? now : null;
+
+  if (ev.channel === 'EXTERNAL_LINK') {
+    const [claim] = await db
+      .select()
+      .from(referralRecipients)
+      .where(
+        and(
+          eq(referralRecipients.referralEventId, ev.id),
+          eq(referralRecipients.recipientUserId, actorUserId)
+        )
+      )
+      .limit(1);
+    if (!claim) {
+      throw new AuthorizationError('You do not have this referral in your inbox.', 403, 'FORBIDDEN');
+    }
+    await db
+      .update(referralRecipients)
+      .set({ archivedAt: nextVal })
+      .where(eq(referralRecipients.id, claim.id));
+  } else {
+    if (ev.recipientScoutId !== actorUserId) {
+      throw new AuthorizationError('You can only archive referrals received by you.', 403, 'FORBIDDEN');
+    }
+    await db
+      .update(productReferralEvents)
+      .set({ archivedAt: nextVal })
+      .where(eq(productReferralEvents.id, ev.id));
+  }
+
+  await db.insert(referralStatusHistory).values({
+    referralEventId: ev.id,
+    actorUserId,
+    dimension: 'ARCHIVE',
+    previousStatus: archived ? 'UNARCHIVED' : 'ARCHIVED',
+    newStatus: archived ? 'ARCHIVED' : 'UNARCHIVED',
+    reason: archived ? 'Recipient archived referral card' : 'Recipient restored referral card',
+  });
+
+  return { ok: true, archivedAt: nextVal ? nextVal.toISOString() : null };
+}
+
+// NS-PRD12-016 (12.16 & 12.21.6): Sender withdraws referral (halts future attribution; preserves active 7d protection & confirmed orders)
+export async function withdrawReferralForActor(
+  actorUserId: string,
+  referralEventId: string
+): Promise<{ ok: boolean; lifecycleStatus: ReferralLifecycleStatus; withdrawnAt: string }> {
+  const db = requireDb();
+  await ensureTablesReady(db);
+  const ctx = await loadDbAuthContext(actorUserId);
+  assertAccountOperational(ctx);
+
+  if (!isUuid(referralEventId)) {
+    throw new AuthorizationError('Valid referral event ID is required.', 400, 'INVALID_REFERRAL');
+  }
+  const [ev] = await db
+    .select()
+    .from(productReferralEvents)
+    .where(eq(productReferralEvents.id, referralEventId))
     .limit(1);
+  if (!ev) {
+    throw new AuthorizationError('Referral event not found.', 404, 'REFERRAL_NOT_FOUND');
+  }
+  if (ev.senderScoutId !== actorUserId) {
+    throw new AuthorizationError('Only the referral sender can withdraw this referral.', 403, 'FORBIDDEN');
+  }
+  if (ev.lifecycleStatus === 'WITHDRAWN') {
+    return {
+      ok: true,
+      lifecycleStatus: 'WITHDRAWN',
+      withdrawnAt: (ev.withdrawnAt ?? new Date()).toISOString(),
+    };
+  }
+  if (ev.lifecycleStatus === 'RESTRICTED') {
+    throw new AuthorizationError('Restricted referrals cannot be withdrawn.', 409, 'REFERRAL_RESTRICTED');
+  }
+
+  const now = new Date();
+  await db.transaction(async (tx) => {
+    const keepStatusConverted = ev.status === 'converted';
+    await tx
+      .update(productReferralEvents)
+      .set({
+        lifecycleStatus: 'WITHDRAWN',
+        withdrawnAt: now,
+        status: keepStatusConverted ? 'converted' : 'expired',
+      })
+      .where(eq(productReferralEvents.id, ev.id));
+
+    await tx.insert(referralStatusHistory).values({
+      referralEventId: ev.id,
+      actorUserId,
+      dimension: 'LIFECYCLE',
+      previousStatus: ev.lifecycleStatus || 'ACTIVE',
+      newStatus: 'WITHDRAWN',
+      reason: 'Withdrawn by sender Scout (existing protected checkouts & confirmed commissions preserved)',
+    });
+
+    await tx.insert(auditLogs).values({
+      actorId: actorUserId,
+      affectedUserId: actorUserId,
+      action: 'PRODUCT_REFERRAL_WITHDRAWN',
+      entityType: 'product_referral_events',
+      entityId: ev.id,
+      previousValue: { lifecycleStatus: ev.lifecycleStatus },
+      newValue: { lifecycleStatus: 'WITHDRAWN', withdrawnAt: now.toISOString() },
+      reason: 'Sender withdrew referral',
+    });
+  });
+
+  return { ok: true, lifecycleStatus: 'WITHDRAWN', withdrawnAt: now.toISOString() };
+}
+
+// NS-PRD12-011: 20-record paginated Inbox endpoint with filter tabs
+export async function getPaginatedReferralInboxForActor(
+  actorUserId: string,
+  options?: {
+    filter?: 'all' | 'active_unviewed' | 'viewed' | 'archived' | 'expired';
+    page?: number;
+    pageSize?: number;
+  }
+): Promise<{
+  items: ProductReferralEvent[];
+  totalCount: number;
+  page: number;
+  pageSize: number;
+  hasMore: boolean;
+}> {
+  const db = requireDb();
+  await ensureTablesReady(db);
+  const ctx = await loadDbAuthContext(actorUserId);
+  assertAccountOperational(ctx);
+
+  const page = Math.max(1, Math.floor(options?.page ?? 1));
+  const pageSize = Math.min(50, Math.max(1, Math.floor(options?.pageSize ?? REFERRAL_INBOX_PAGE_SIZE)));
+  const filter = options?.filter || 'all';
+
+  const [myInAppRows, myClaims, blockRows] = await Promise.all([
+    db
+      .select()
+      .from(productReferralEvents)
+      .where(eq(productReferralEvents.recipientScoutId, actorUserId))
+      .orderBy(desc(productReferralEvents.createdAt)),
+    db
+      .select()
+      .from(referralRecipients)
+      .where(eq(referralRecipients.recipientUserId, actorUserId)),
+    db
+      .select()
+      .from(userBlocks)
+      .where(
+        and(
+          eq(userBlocks.status, 'ACTIVE'),
+          or(eq(userBlocks.blockerId, actorUserId), eq(userBlocks.blockedId, actorUserId))
+        )
+      ),
+  ]);
+
+  const blockedSenderIds = new Set<string>(
+    blockRows.map((b) => (b.blockerId === actorUserId ? b.blockedId : b.blockerId))
+  );
+  const claimByEventId = new Map(myClaims.map((c) => [c.referralEventId, c]));
+  const claimedIds = myClaims.map((c) => c.referralEventId).filter((id) => !myInAppRows.some((r) => r.id === id));
+  const claimedExtRows =
+    claimedIds.length > 0
+      ? await db
+          .select()
+          .from(productReferralEvents)
+          .where(inArray(productReferralEvents.id, claimedIds))
+      : [];
+
+  const combinedRows = [...myInAppRows, ...claimedExtRows]
+    .filter((r) => !blockedSenderIds.has(r.senderScoutId))
+    .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
+
+  const senderIds = Array.from(new Set(combinedRows.map((r) => r.senderScoutId)));
+  const senderScouts =
+    senderIds.length > 0
+      ? await db.select().from(scoutProfiles).where(inArray(scoutProfiles.userId, senderIds))
+      : [];
+  const senderMap = new Map(senderScouts.map((s) => [s.userId, s]));
+  const viewerScout = await db
+    .select()
+    .from(scoutProfiles)
+    .where(eq(scoutProfiles.userId, actorUserId))
+    .limit(1);
+
+  const nowMs = Date.now();
+  const mapped: ProductReferralEvent[] = combinedRows.map((r) => {
+    const claim = claimByEventId.get(r.id) ?? null;
+    const sender = senderMap.get(r.senderScoutId);
+    const effExpMs = Math.max(
+      r.expiresAt.getTime(),
+      r.protectionExpiresAt ? r.protectionExpiresAt.getTime() : 0
+    );
+    const baseLifecycle = (r.lifecycleStatus || 'ACTIVE') as ReferralLifecycleStatus;
+    const effectiveLifecycle: ReferralLifecycleStatus =
+      baseLifecycle === 'ACTIVE' && effExpMs < nowMs ? 'EXPIRED' : baseLifecycle;
+    const viewingStatus = (
+      claim?.viewingStatus ||
+      r.viewingStatus ||
+      (r.openedAt ? 'VIEWED' : 'NOT_VIEWED')
+    ) as ReferralViewingStatus;
+    const archivedAt = claim ? claim.archivedAt : r.archivedAt;
+
+    return {
+      id: r.id,
+      productListingId: r.productListingId,
+      senderScoutId: r.senderScoutId,
+      senderHandle: sender?.username || 'scout',
+      senderDisplayName: sender?.displayName || 'Scout',
+      recipientScoutId: r.recipientScoutId || actorUserId,
+      recipientHandle: viewerScout[0]?.username || 'you',
+      recipientDisplayName: viewerScout[0]?.displayName || 'You',
+      note: r.note,
+      ancestryPathSignature: r.ancestryPathSignature,
+      createdAt: r.createdAt.toISOString(),
+      expiresAt: r.expiresAt.toISOString(),
+      protectionExpiresAt: r.protectionExpiresAt?.toISOString() ?? null,
+      status:
+        effectiveLifecycle !== 'ACTIVE'
+          ? 'expired'
+          : r.status === 'converted' && r.channel !== 'EXTERNAL_LINK'
+            ? 'converted'
+            : 'active',
+      channel: (r.channel === 'EXTERNAL_LINK' ? 'EXTERNAL_LINK' : 'IN_APP') as ReferralChannel,
+      referralToken: r.referralToken ?? null,
+      upstreamReferralEventId: r.upstreamReferralEventId ?? null,
+      ancestryChain: Array.isArray(r.ancestryChain) ? r.ancestryChain : [],
+      lifecycleStatus: effectiveLifecycle,
+      deliveryStatus: (r.deliveryStatus || 'DELIVERED') as ReferralDeliveryStatus,
+      viewingStatus,
+      attributionStatus: (claim?.attributionStatus || r.attributionStatus || 'NOT_ESTABLISHED') as ReferralAttributionStatus,
+      messageModerationStatus: (r.messageModerationStatus || 'APPROVED') as ReferralMessageModerationStatus,
+      archivedAt: archivedAt?.toISOString() ?? null,
+      withdrawnAt: r.withdrawnAt?.toISOString() ?? null,
+      restrictedAt: r.restrictedAt?.toISOString() ?? null,
+      restrictionReason: r.restrictionReason ?? null,
+      deliveredAt: r.deliveredAt?.toISOString() ?? null,
+      openedAt: (claim ? claim.firstOpenedAt : r.openedAt)?.toISOString() ?? null,
+    };
+  });
+
+  const filtered = mapped.filter((item) => {
+    const isArchived = Boolean(item.archivedAt);
+    const isInactive = item.lifecycleStatus !== 'ACTIVE' || item.status === 'expired';
+    if (filter === 'archived') return isArchived;
+    if (filter === 'expired') return !isArchived && isInactive;
+    if (filter === 'active_unviewed') {
+      return !isArchived && !isInactive && item.viewingStatus === 'NOT_VIEWED';
+    }
+    if (filter === 'viewed') {
+      return !isArchived && !isInactive && item.viewingStatus === 'VIEWED';
+    }
+    return !isArchived;
+  });
+
+  const totalCount = filtered.length;
+  const start = (page - 1) * pageSize;
+  const items = filtered.slice(start, start + pageSize);
   return {
-    productListingId: row.productListingId,
-    senderHandle: senderRows[0]?.username ?? null,
+    items,
+    totalCount,
+    page,
+    pageSize,
+    hasMore: start + items.length < totalCount,
   };
+}
+
+// NS-PRD12-015 (12.20): Scout Referral Analytics powered by Africa/Lagos boundaries & authoritative ledger
+export async function getReferralAnalyticsForActor(
+  actorUserId: string,
+  options?: {
+    period?: ReferralAnalyticsPeriod;
+    startDate?: string | null;
+    endDate?: string | null;
+  }
+): Promise<ReferralAnalyticsSummaryDTO> {
+  const db = requireDb();
+  await ensureTablesReady(db);
+  const ctx = await loadDbAuthContext(actorUserId);
+  assertAccountOperational(ctx);
+
+  const period: ReferralAnalyticsPeriod = options?.period || '30d';
+  const bounds = getLagosDateRangeBounds(period, options?.startDate, options?.endDate);
+
+  const [sentRows, allOrders, ledgerRows] = await Promise.all([
+    db
+      .select()
+      .from(productReferralEvents)
+      .where(
+        and(
+          eq(productReferralEvents.senderScoutId, actorUserId),
+          gte(productReferralEvents.createdAt, bounds.start),
+          lte(productReferralEvents.createdAt, bounds.end)
+        )
+      ),
+    db
+      .select()
+      .from(marketplaceOrders)
+      .where(
+        and(
+          gte(marketplaceOrders.createdAt, bounds.start),
+          lte(marketplaceOrders.createdAt, bounds.end)
+        )
+      ),
+    db
+      .select()
+      .from(commissionLedgerEntries)
+      .where(
+        and(
+          eq(commissionLedgerEntries.beneficiaryScoutId, actorUserId),
+          gte(commissionLedgerEntries.createdAt, bounds.start),
+          lte(commissionLedgerEntries.createdAt, bounds.end)
+        )
+      ),
+  ]);
+
+  const sentIds = sentRows.map((r) => r.id);
+  const [deliveryRows, viewRows, claimRows] =
+    sentIds.length > 0
+      ? await Promise.all([
+          db
+            .select()
+            .from(referralDeliveries)
+            .where(inArray(referralDeliveries.referralEventId, sentIds)),
+          db
+            .select()
+            .from(referralViews)
+            .where(inArray(referralViews.referralEventId, sentIds)),
+          db
+            .select()
+            .from(referralRecipients)
+            .where(inArray(referralRecipients.referralEventId, sentIds)),
+        ])
+      : [[], [], []];
+
+  const inAppEventsCreated = sentRows.filter((r) => r.channel !== 'EXTERNAL_LINK').length;
+  const externalLinksCreated = sentRows.filter((r) => r.channel === 'EXTERNAL_LINK').length;
+  const distinctRecipientIds = new Set<string>();
+  for (const r of sentRows) {
+    if (r.recipientScoutId) distinctRecipientIds.add(r.recipientScoutId);
+  }
+  for (const c of claimRows) distinctRecipientIds.add(c.recipientUserId);
+
+  const successfulDeliveries =
+    deliveryRows.length > 0
+      ? deliveryRows.filter((d) => d.status === 'DELIVERED').length
+      : sentRows.filter((r) => r.deliveryStatus === 'DELIVERED').length;
+  const failedDeliveries =
+    deliveryRows.length > 0
+      ? deliveryRows.filter((d) => d.status === 'FAILED').length
+      : sentRows.filter((r) => r.deliveryStatus === 'FAILED').length;
+
+  const viewedEventSet = new Set<string>();
+  const viewerKeys = new Set<string>();
+  for (const r of sentRows) {
+    if (r.viewingStatus === 'VIEWED' || r.openedAt) viewedEventSet.add(r.id);
+  }
+  for (const v of viewRows) {
+    viewedEventSet.add(v.referralEventId);
+    viewerKeys.add(v.viewerUserId || v.sessionKey);
+  }
+  const viewedEvents = viewedEventSet.size;
+  const distinctViewers = Math.max(viewerKeys.size, viewedEvents);
+  const referralOpenRatePct =
+    sentRows.length > 0 ? Math.round((viewedEvents / sentRows.length) * 1000) / 10 : 0;
+
+  const sentIdSet = new Set(sentIds);
+  const attributedOrders = allOrders.filter(
+    (o) =>
+      (o.referralEventId && sentIdSet.has(o.referralEventId)) ||
+      (o.commissionSnapshot?.allocations ?? []).some(
+        (a) => a.scoutId === actorUserId && a.eligible && Number(a.amountKobo) > 0
+      )
+  );
+  const nonRefundedOrders = attributedOrders.filter((o) => o.fulfilmentStatus !== 'Refunded');
+  const refundedPurchasesCount = attributedOrders.filter(
+    (o) => o.fulfilmentStatus === 'Refunded'
+  ).length;
+
+  const eligibleMerchandiseSalesKobo = attributedOrders.reduce(
+    (sum, o) => sum + Number(o.eligibleMerchandiseKobo || 0),
+    0
+  );
+  const netEligibleMerchandiseSalesKobo = nonRefundedOrders.reduce(
+    (sum, o) => sum + Number(o.eligibleMerchandiseKobo || 0),
+    0
+  );
+
+  let pendingCommissionKobo = 0;
+  let confirmedCommissionKobo = 0;
+  for (const l of ledgerRows) {
+    if (l.status === 'Pending' || l.status === 'On Hold') {
+      pendingCommissionKobo += Number(l.amountKobo || 0);
+    } else if (l.status === 'Available' || l.status === 'Paid') {
+      confirmedCommissionKobo += Number(l.amountKobo || 0);
+    }
+  }
+
+  const workingWithListings = new Set<string>(sentRows.map((r) => r.productListingId));
+  let totalSoldUnits = 0;
+  for (const o of nonRefundedOrders) {
+    workingWithListings.add(o.productListingId);
+    totalSoldUnits += Math.max(0, Number(o.quantity || 0));
+  }
+
+  const referralConversionRatePct =
+    sentRows.length > 0
+      ? Math.round((nonRefundedOrders.length / sentRows.length) * 1000) / 10
+      : 0;
+
+  return {
+    period,
+    startDateLagos: bounds.startLabel,
+    endDateLagos: bounds.endLabel,
+    timezone: 'Africa/Lagos',
+    lastUpdatedAt: new Date().toISOString(),
+    totalEventsCreated: sentRows.length,
+    inAppEventsCreated,
+    externalLinksCreated,
+    distinctRecipientsReached: distinctRecipientIds.size,
+    successfulDeliveries,
+    failedDeliveries,
+    viewedEvents,
+    distinctViewers,
+    referralOpenRatePct,
+    referralGeneratedPurchases: nonRefundedOrders.length,
+    referralConversionRatePct,
+    eligibleMerchandiseSalesKobo,
+    netEligibleMerchandiseSalesKobo,
+    refundedPurchasesCount,
+    pendingCommissionKobo,
+    confirmedCommissionKobo,
+    workingWithCount: workingWithListings.size,
+    totalSoldUnits,
+  };
+}
+
+// NS-PRD12-018: Admin Trust & Safety referral restriction / restoration
+export async function adminRestrictReferral(
+  actorUserId: string,
+  input: {
+    referralEventId: string;
+    action: 'RESTRICT' | 'RESTORE';
+    reason: string;
+  }
+): Promise<{ ok: boolean; lifecycleStatus: ReferralLifecycleStatus }> {
+  const db = requireDb();
+  await ensureTablesReady(db);
+  const ctx = await loadDbAuthContext(actorUserId);
+  assertAdminRole(ctx, ['TRUST_AND_SAFETY', 'PLATFORM_ADMIN', 'SUPER_ADMIN', 'OPERATIONS_MANAGER']);
+
+  if (!isUuid(input.referralEventId)) {
+    throw new AuthorizationError('Valid referral event ID is required.', 400, 'INVALID_REFERRAL');
+  }
+  const reason = (input.reason || '').trim();
+  if (!reason) {
+    throw new AuthorizationError('Reason is required for referral moderation.', 400, 'REASON_REQUIRED');
+  }
+
+  const [ev] = await db
+    .select()
+    .from(productReferralEvents)
+    .where(eq(productReferralEvents.id, input.referralEventId))
+    .limit(1);
+  if (!ev) {
+    throw new AuthorizationError('Referral event not found.', 404, 'REFERRAL_NOT_FOUND');
+  }
+
+  const now = new Date();
+  const nextLifecycle: ReferralLifecycleStatus =
+    input.action === 'RESTRICT'
+      ? 'RESTRICTED'
+      : ev.expiresAt.getTime() <= now.getTime()
+        ? 'EXPIRED'
+        : 'ACTIVE';
+
+  await db.transaction(async (tx) => {
+    await tx
+      .update(productReferralEvents)
+      .set({
+        lifecycleStatus: nextLifecycle,
+        restrictedAt: input.action === 'RESTRICT' ? now : null,
+        restrictedBy: input.action === 'RESTRICT' ? actorUserId : null,
+        restrictionReason: input.action === 'RESTRICT' ? reason : null,
+        status:
+          input.action === 'RESTRICT'
+            ? ev.status === 'converted'
+              ? 'converted'
+              : 'expired'
+            : nextLifecycle === 'ACTIVE'
+              ? 'active'
+              : ev.status,
+      })
+      .where(eq(productReferralEvents.id, ev.id));
+
+    await tx.insert(referralStatusHistory).values({
+      referralEventId: ev.id,
+      actorUserId,
+      dimension: 'MODERATION',
+      previousStatus: ev.lifecycleStatus,
+      newStatus: nextLifecycle,
+      reason,
+    });
+
+    await tx.insert(auditLogs).values({
+      actorId: actorUserId,
+      affectedUserId: ev.senderScoutId,
+      action:
+        input.action === 'RESTRICT'
+          ? 'ADMIN_REFERRAL_RESTRICTED'
+          : 'ADMIN_REFERRAL_RESTORED',
+      entityType: 'product_referral_events',
+      entityId: ev.id,
+      previousValue: { lifecycleStatus: ev.lifecycleStatus },
+      newValue: { lifecycleStatus: nextLifecycle, reason },
+      reason,
+    });
+
+    await tx.insert(notifications).values({
+      userId: ev.senderScoutId,
+      category: 'SCOUT_SAFETY_SECURITY',
+      title:
+        input.action === 'RESTRICT'
+          ? 'Product referral restricted by Trust & Safety'
+          : 'Product referral restored by Trust & Safety',
+      body:
+        input.action === 'RESTRICT'
+          ? `A product referral you sent was restricted: ${reason}`
+          : `Your product referral was restored after review: ${reason}`,
+      actionUrl: '/referrals/sent',
+      isRead: false,
+    });
+  });
+
+  return { ok: true, lifecycleStatus: nextLifecycle };
 }
 
 // NS-SCT-075 & NS-UI-319: Authoritative server-side withdrawal request (minimum ₦5,000, 15th monthly schedule)
@@ -14707,22 +16446,13 @@ export async function getCartForActor(actorUserId: string): Promise<CartSummaryD
     if (row.attributionType === 'referral_card') {
       const ref = row.referralEventId ? refById.get(row.referralEventId) : undefined;
       referralSenderHandle = ref ? senderHandleByUserId.get(ref.senderScoutId) ?? null : null;
-      const effectiveExpiryMs = ref
-        ? Math.max(
-            ref.expiresAt.getTime(),
-            ref.protectionExpiresAt ? ref.protectionExpiresAt.getTime() : 0
-          )
-        : 0;
-      if (
-        !ref ||
-        ref.recipientScoutId !== actorUserId ||
-        ref.productListingId !== listing.id ||
-        ref.status !== 'active' ||
-        effectiveExpiryMs < now.getTime()
-      ) {
+      const validation = ref
+        ? await validateReferralEventForBuyerTx(db, actorUserId, listing.id, ref.id)
+        : { valid: false, event: null, reason: 'Referral card not found.' };
+      if (!validation.valid) {
         referralValid = false;
         referralInvalidReason =
-          'This referral link has expired or been converted. Switch item to Direct Marketplace to check out.';
+          'This referral link has expired, been withdrawn, or is unavailable. Switch item to Direct Marketplace to check out.';
         hasExpiredReferrals = true;
       }
     }
@@ -14842,27 +16572,16 @@ export async function upsertCartItemForActor(
   if (!input.switchToDirect) {
     const candidateRefId =
       input.referralEventId !== undefined ? input.referralEventId : existing?.referralEventId ?? null;
-    if (candidateRefId && isUuid(candidateRefId)) {
-      const [ref] = await db
-        .select()
-        .from(productReferralEvents)
-        .where(eq(productReferralEvents.id, candidateRefId))
-        .limit(1);
-      const effectiveExpiryMs = ref
-        ? Math.max(
-            ref.expiresAt.getTime(),
-            ref.protectionExpiresAt ? ref.protectionExpiresAt.getTime() : 0
-          )
-        : 0;
-      if (
-        ref &&
-        ref.recipientScoutId === actorUserId &&
-        ref.productListingId === listing.id &&
-        ref.status === 'active' &&
-        effectiveExpiryMs >= Date.now()
-      ) {
+    if (candidateRefId) {
+      const validation = await validateReferralEventForBuyerTx(
+        db,
+        actorUserId,
+        listing.id,
+        candidateRefId
+      );
+      if (validation.valid && validation.event) {
         nextAttribution = 'referral_card';
-        nextReferralEventId = ref.id;
+        nextReferralEventId = validation.event.id;
       }
     }
   }
@@ -15083,18 +16802,16 @@ export async function createOrRefreshCheckoutSessionForActor(
     const qty = Math.max(1, Math.min(listing.stock, Math.floor(input.quantity ?? 1)));
     let attrType: 'direct' | 'referral_card' = 'direct';
     let refId: string | null = null;
-    if (input.referralEventId && isUuid(input.referralEventId)) {
-      const [ref] = await db
-        .select()
-        .from(productReferralEvents)
-        .where(eq(productReferralEvents.id, input.referralEventId))
-        .limit(1);
-      const effExp = ref
-        ? Math.max(ref.expiresAt.getTime(), ref.protectionExpiresAt?.getTime() ?? 0)
-        : 0;
-      if (ref && ref.recipientScoutId === actorUserId && ref.productListingId === listing.id && ref.status === 'active' && effExp >= now.getTime()) {
+    if (input.referralEventId) {
+      const validation = await validateReferralEventForBuyerTx(
+        db,
+        actorUserId,
+        listing.id,
+        input.referralEventId
+      );
+      if (validation.valid && validation.event) {
         attrType = 'referral_card';
-        refId = ref.id;
+        refId = validation.event.id;
       } else if (!input.allowDirectFallback) {
         throw new AuthorizationError(
           'Referral card is invalid or expired. Switch to Direct Marketplace to continue.',
@@ -15153,9 +16870,20 @@ export async function createOrRefreshCheckoutSessionForActor(
       .where(
         and(
           inArray(productReferralEvents.id, activeRefIds),
-          eq(productReferralEvents.status, 'active')
+          eq(productReferralEvents.lifecycleStatus, 'ACTIVE')
         )
       );
+    for (const activeRefId of activeRefIds) {
+      await db
+        .update(productReferralEvents)
+        .set({ attributionStatus: 'PROTECTED' })
+        .where(
+          and(
+            eq(productReferralEvents.id, activeRefId),
+            inArray(productReferralEvents.attributionStatus, ['NOT_ESTABLISHED', 'CANDIDATE'])
+          )
+        );
+    }
   }
 
   const merchandiseSubtotalKobo = itemsSnapshot.reduce((s, i) => s + i.merchandiseSubtotalKobo, 0);
@@ -17066,6 +18794,219 @@ export async function runScoutsInvitationsCronSweep(): Promise<{
           nextRetryAt: getNextDeliveryRetryAt(nextAttempt, now),
         })
         .where(eq(invitationDeliveryAttempts.id, attempt.id));
+    }
+  }
+
+  return {
+    expiredCount: expiredRows.length,
+    remindersSentCount,
+    retriesProcessedCount,
+    retriesDeliveredCount,
+    retriesFailedCount,
+  };
+}
+
+// NS-PRD12-010 & NS-PRD12-016 (B3, B7): Cron sweeper for 30d product referral expiry, 72h pre-expiry reminders & 3-attempt delivery retries
+export async function runProductReferralsCronSweep(): Promise<{
+  expiredCount: number;
+  remindersSentCount: number;
+  retriesProcessedCount: number;
+  retriesDeliveredCount: number;
+  retriesFailedCount: number;
+}> {
+  const db = requireDb();
+  await ensureTablesReady(db);
+
+  const now = new Date();
+  const reminderCutoff = new Date(
+    now.getTime() + PRODUCT_REFERRAL_REMINDER_HOURS_BEFORE_EXPIRY * 60 * 60 * 1000
+  );
+
+  // 1. Atomic expiry sweep (respecting abandoned-checkout protection window when active)
+  const dueExpiryRows = await db
+    .select()
+    .from(productReferralEvents)
+    .where(
+      and(
+        eq(productReferralEvents.lifecycleStatus, 'ACTIVE'),
+        lte(productReferralEvents.expiresAt, now)
+      )
+    );
+
+  const expiredRows: typeof dueExpiryRows = [];
+  for (const row of dueExpiryRows) {
+    if (row.protectionExpiresAt && row.protectionExpiresAt.getTime() > now.getTime()) {
+      continue;
+    }
+    const [updated] = await db
+      .update(productReferralEvents)
+      .set({
+        lifecycleStatus: 'EXPIRED',
+        status: row.status === 'converted' ? 'converted' : 'expired',
+      })
+      .where(
+        and(
+          eq(productReferralEvents.id, row.id),
+          eq(productReferralEvents.lifecycleStatus, 'ACTIVE')
+        )
+      )
+      .returning();
+    if (updated) {
+      expiredRows.push(updated);
+      await db.insert(referralStatusHistory).values({
+        referralEventId: updated.id,
+        dimension: 'LIFECYCLE',
+        previousStatus: 'ACTIVE',
+        newStatus: 'EXPIRED',
+        reason: 'Automated 30-day product referral expiry sweep',
+      });
+    }
+  }
+
+  // 2. Idempotent 72h pre-expiry reminder sweep (respecting per-Scout mutes & notification prefs)
+  const dueReminders = await db
+    .update(productReferralEvents)
+    .set({ expiryReminderSentAt: now })
+    .where(
+      and(
+        eq(productReferralEvents.lifecycleStatus, 'ACTIVE'),
+        sql`${productReferralEvents.expiresAt} > ${now}`,
+        lte(productReferralEvents.expiresAt, reminderCutoff),
+        sql`${productReferralEvents.expiryReminderSentAt} IS NULL`
+      )
+    )
+    .returning();
+
+  let remindersSentCount = 0;
+  if (dueReminders.length > 0) {
+    const listingIds = Array.from(new Set(dueReminders.map((r) => r.productListingId)));
+    const listings =
+      listingIds.length > 0
+        ? await db.select().from(productListings).where(inArray(productListings.id, listingIds))
+        : [];
+    const listingTitleMap = new Map(listings.map((l) => [l.id, l.title]));
+
+    for (const ref of dueReminders) {
+      const title = listingTitleMap.get(ref.productListingId) || 'a product';
+      await emitModule11Notification(db, {
+        userId: ref.senderScoutId,
+        categoryCode: 'SCOUT_REFERRAL_ACTIVITY',
+        title: 'Product referral expires within 72 hours',
+        body: `Your shared referral for "${title}" expires soon.`,
+        actionUrl: '/referrals/sent',
+      });
+      if (ref.recipientScoutId) {
+        await emitModule11Notification(db, {
+          userId: ref.recipientScoutId,
+          categoryCode: 'SCOUT_REFERRAL_ACTIVITY',
+          actorScoutId: ref.senderScoutId,
+          title: 'Shared product referral expires in 72 hours',
+          body: `A product shared with you ("${title}") expires soon.`,
+          actionUrl: `/products/${ref.productListingId}?ref=${ref.id}`,
+        });
+      }
+      remindersSentCount += 1;
+    }
+  }
+
+  // 3. Process due 3-attempt delivery retries (immediate -> +30m -> +6h -> FAILED)
+  const retryCfg = getProductReferralDeliveryRetryConfig();
+  const dueRetries = await db
+    .select()
+    .from(referralDeliveries)
+    .where(
+      and(
+        eq(referralDeliveries.status, 'RETRY_SCHEDULED'),
+        lte(referralDeliveries.nextRetryAt, now)
+      )
+    )
+    .limit(50);
+
+  let retriesProcessedCount = 0;
+  let retriesDeliveredCount = 0;
+  let retriesFailedCount = 0;
+
+  for (const attempt of dueRetries) {
+    retriesProcessedCount += 1;
+    const [refRow] = await db
+      .select()
+      .from(productReferralEvents)
+      .where(eq(productReferralEvents.id, attempt.referralEventId))
+      .limit(1);
+
+    if (!refRow || refRow.lifecycleStatus !== 'ACTIVE' || refRow.expiresAt.getTime() <= now.getTime()) {
+      await db
+        .update(referralDeliveries)
+        .set({
+          status: 'CANCELLED',
+          failureReason: 'REFERRAL_INACTIVE',
+          nextRetryAt: null,
+          updatedAt: now,
+        })
+        .where(eq(referralDeliveries.id, attempt.id));
+      retriesFailedCount += 1;
+      continue;
+    }
+
+    const nextAttempt = attempt.attemptNumber + 1;
+    let delivered = Boolean(attempt.recipientUserId);
+    if (attempt.recipientUserId) {
+      const [recUser] = await db
+        .select({ accountStatus: users.accountStatus })
+        .from(users)
+        .where(eq(users.id, attempt.recipientUserId))
+        .limit(1);
+      delivered = Boolean(
+        recUser && (recUser.accountStatus === 'ACTIVE' || recUser.accountStatus === 'RESTRICTED')
+      );
+    }
+
+    if (delivered) {
+      await db
+        .update(referralDeliveries)
+        .set({
+          attemptNumber: nextAttempt,
+          status: 'DELIVERED',
+          failureReason: null,
+          nextRetryAt: null,
+          deliveredAt: now,
+          updatedAt: now,
+        })
+        .where(eq(referralDeliveries.id, attempt.id));
+      await db
+        .update(productReferralEvents)
+        .set({ deliveryStatus: 'DELIVERED', deliveredAt: refRow.deliveredAt ?? now })
+        .where(eq(productReferralEvents.id, refRow.id));
+      retriesDeliveredCount += 1;
+    } else if (nextAttempt >= retryCfg.maxAttempts) {
+      await db
+        .update(referralDeliveries)
+        .set({
+          attemptNumber: nextAttempt,
+          status: 'FAILED',
+          failureClassification: 'PERMANENT',
+          failureReason: 'MAX_RETRY_ATTEMPTS_EXHAUSTED',
+          nextRetryAt: null,
+          updatedAt: now,
+        })
+        .where(eq(referralDeliveries.id, attempt.id));
+      await db
+        .update(productReferralEvents)
+        .set({ deliveryStatus: 'FAILED' })
+        .where(eq(productReferralEvents.id, refRow.id));
+      retriesFailedCount += 1;
+    } else {
+      await db
+        .update(referralDeliveries)
+        .set({
+          attemptNumber: nextAttempt,
+          status: 'RETRY_SCHEDULED',
+          failureClassification: 'TRANSIENT',
+          failureReason: 'RECIPIENT_UNAVAILABLE_RETRY',
+          nextRetryAt: getNextReferralDeliveryRetryAt(nextAttempt, now),
+          updatedAt: now,
+        })
+        .where(eq(referralDeliveries.id, attempt.id));
     }
   }
 

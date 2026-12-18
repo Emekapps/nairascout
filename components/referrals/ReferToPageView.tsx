@@ -28,6 +28,10 @@ import { NIGERIAN_STATES_SEED } from '@/lib/constants/nigeria-and-categories';
 import { createSupabaseBrowserClient } from '@/lib/supabase/client';
 import { playShareNotificationChime } from '@/lib/media/sound';
 import { getUnavailableLabel, isListingUnavailable } from '@/lib/search-filters';
+import {
+  PRODUCT_REFERRAL_MESSAGE_MAX_LENGTH,
+  unicodeLength,
+} from '@/lib/referral-governance';
 import { AppShell } from '@/components/layout/AppShell';
 import ProductImage from '@/components/ProductImage';
 import { UserAvatar } from '@/components/shared/UserAvatar';
@@ -39,11 +43,13 @@ const MAX_SHARE_RECIPIENTS = 20;
 interface ReferToPageViewProps {
   initialSnapshot: NairaScoutSnapshot;
   product: ProductListing;
+  upstreamReferralEventId?: string | null;
 }
 
 export default function ReferToPageView({
   initialSnapshot,
   product,
+  upstreamReferralEventId = null,
 }: ReferToPageViewProps) {
   const router = useRouter();
   const queryClient = useQueryClient();
@@ -157,10 +163,25 @@ export default function ReferToPageView({
   const remainingQuota = Math.max(0, MAX_SHARE_RECIPIENTS - sharedIds.length);
   const unavailable = isListingUnavailable(liveProduct);
 
+  const noteCharCount = unicodeLength(note.trim());
+  const noteOverLimit = noteCharCount > PRODUCT_REFERRAL_MESSAGE_MAX_LENGTH;
+  const noteHasMarkupOrUrl =
+    /<\/?[a-z][\s\S]*>/i.test(note) || /(?:https?:\/\/|www\.)\S+/i.test(note);
+  const noteInvalid = noteOverLimit || noteHasMarkupOrUrl;
+
   const dispatchReferrals = async (
     recipientScoutIds: string[],
-    customNote: string
+    customNote: string,
+    overrideUpstreamId?: string | null
   ): Promise<ProductReferralEvent[] | null> => {
+    const trimmedNote = customNote.trim();
+    if (unicodeLength(trimmedNote) > PRODUCT_REFERRAL_MESSAGE_MAX_LENGTH) {
+      showFeedback(
+        'err',
+        `Personal referral note cannot exceed ${PRODUCT_REFERRAL_MESSAGE_MAX_LENGTH} Unicode characters.`
+      );
+      return null;
+    }
     const res = await fetch('/api/nairascout', {
       method: 'POST',
       headers: {
@@ -171,7 +192,9 @@ export default function ReferToPageView({
         action: 'refer_product',
         productListingId: liveProduct.id,
         recipientScoutIds,
-        note: customNote,
+        note: trimmedNote,
+        upstreamReferralEventId:
+          overrideUpstreamId !== undefined ? overrideUpstreamId : upstreamReferralEventId,
       }),
     });
     const data = await res.json();
@@ -224,7 +247,8 @@ export default function ReferToPageView({
       sharedIds.includes(scoutId) ||
       remainingQuota <= 0 ||
       Boolean(referralRestriction) ||
-      pendingActivation
+      pendingActivation ||
+      noteInvalid
     ) {
       return;
     }
@@ -234,7 +258,13 @@ export default function ReferToPageView({
   };
 
   const handleSendSelectedBatch = async () => {
-    if (selectedIds.length === 0 || submittingBatch || Boolean(referralRestriction) || pendingActivation) {
+    if (
+      selectedIds.length === 0 ||
+      submittingBatch ||
+      Boolean(referralRestriction) ||
+      pendingActivation ||
+      noteInvalid
+    ) {
       return;
     }
     setSubmittingBatch(true);
@@ -438,7 +468,7 @@ export default function ReferToPageView({
                   </span>
                 </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div className="grid grid-cols-1 gap-3">
                   <div className="relative">
                     <Search
                       className="w-4 h-4 text-muted-foreground absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
@@ -453,16 +483,52 @@ export default function ReferToPageView({
                       className="w-full h-10 pl-9 pr-3 text-xs bg-background border border-input rounded-xl text-foreground"
                     />
                   </div>
-                  <input
-                    type="text"
-                    maxLength={200}
-                    value={note}
-                    onChange={(e) => setNote(e.target.value)}
-                    placeholder="Optional personal note for recipients..."
-                    aria-label="Personal referral note"
-                    className="w-full h-10 px-3 text-xs bg-background border border-input rounded-xl text-foreground"
-                  />
+                  <div className="space-y-1">
+                    <div className="flex items-center justify-between gap-2">
+                      <label
+                        htmlFor="refer-to-note"
+                        className="text-[11px] font-semibold text-muted-foreground"
+                      >
+                        Optional Personal Note (Plain text only, max {PRODUCT_REFERRAL_MESSAGE_MAX_LENGTH} Unicode chars)
+                      </label>
+                      <span
+                        className={`font-numeric text-[11px] tabular-nums ${
+                          noteInvalid ? 'text-destructive font-bold' : 'text-muted-foreground'
+                        }`}
+                      >
+                        {noteCharCount} / {PRODUCT_REFERRAL_MESSAGE_MAX_LENGTH}
+                      </span>
+                    </div>
+                    <textarea
+                      id="refer-to-note"
+                      rows={2}
+                      value={note}
+                      onChange={(e) => setNote(e.target.value)}
+                      placeholder="Optional personal note for recipients (no URLs or HTML)..."
+                      aria-label="Personal referral note"
+                      className={`w-full px-3 py-2 text-xs bg-background border rounded-xl text-foreground focus:outline-none ${
+                        noteInvalid
+                          ? 'border-destructive focus:border-destructive'
+                          : 'border-input focus:border-ring'
+                      }`}
+                    />
+                    {noteOverLimit && (
+                      <p className="text-[11px] text-destructive">
+                        Note exceeds the {PRODUCT_REFERRAL_MESSAGE_MAX_LENGTH}-character limit.
+                      </p>
+                    )}
+                    {noteHasMarkupOrUrl && (
+                      <p className="text-[11px] text-destructive">
+                        Plain text only — links and HTML markup are not permitted in personal notes.
+                      </p>
+                    )}
+                  </div>
                 </div>
+                {upstreamReferralEventId && (
+                  <p className="text-[11px] font-medium text-[#2E5339] dark:text-[#6E9470]">
+                    Continuing verified referral chain from upstream event ({upstreamReferralEventId}).
+                  </p>
+                )}
               </div>
 
               {/* Contacts List */}
@@ -598,7 +664,13 @@ export default function ReferToPageView({
                           ) : (
                             <button
                               type="button"
-                              disabled={isBusy || submittingBatch || remainingQuota <= 0 || pendingActivation}
+                              disabled={
+                                isBusy ||
+                                submittingBatch ||
+                                remainingQuota <= 0 ||
+                                pendingActivation ||
+                                noteInvalid
+                              }
                               onClick={() => handleInstantShare(contact.scoutId)}
                               className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#2E5339] hover:bg-[#23412C] dark:bg-[#3A6B49] dark:hover:bg-[#305A3D] text-white text-xs font-bold disabled:opacity-45 cursor-pointer"
                             >
@@ -617,38 +689,58 @@ export default function ReferToPageView({
                 </div>
               )}
 
-              {/* Batch Send Sticky Bar */}
+              {/* NS-PRD12-004 (12.4.5): Pre-Submit Review Summary & Sticky Batch Dispatch Bar */}
               {selectedIds.length > 0 && (
-                <div className="sticky bottom-20 md:bottom-4 z-20 rounded-2xl border border-[#2E5339]/40 bg-card/95 backdrop-blur-md shadow-xl p-3.5 flex items-center justify-between gap-3">
-                  <div className="text-xs">
-                    <p className="font-bold text-foreground">
-                      {selectedIds.length} recipient{selectedIds.length > 1 ? 's' : ''} selected
+                <div className="sticky bottom-20 md:bottom-4 z-20 rounded-2xl border border-[#2E5339]/40 bg-card/95 backdrop-blur-md shadow-xl p-4 space-y-3">
+                  <div className="rounded-xl bg-muted/50 border border-border px-3 py-2 text-[11px] space-y-1">
+                    <p className="font-bold text-foreground uppercase tracking-wider text-[10px]">
+                      Pre-Submit Referral Summary
                     </p>
                     <p className="text-muted-foreground">
-                      Up to {MAX_SHARE_RECIPIENTS} recipients per dispatch
+                      <span className="font-semibold text-foreground">{selectedIds.length}</span>{' '}
+                      recipient{selectedIds.length > 1 ? 's' : ''} ·{' '}
+                      <span className="font-semibold text-foreground">30-calendar-day</span>{' '}
+                      referral attribution window · In-App Referral Cards
+                    </p>
+                    <p className="text-muted-foreground truncate">
+                      Note:{' '}
+                      <span className="text-foreground italic">
+                        {note.trim() ? `"${note.trim()}"` : 'None (standard referral card)'}
+                      </span>
                     </p>
                   </div>
-                  <div className="flex items-center gap-2">
-                    <button
-                      type="button"
-                      onClick={() => setSelectedIds([])}
-                      className="px-3 py-2 rounded-xl border border-border bg-background text-xs font-semibold text-foreground hover:bg-muted cursor-pointer"
-                    >
-                      Clear
-                    </button>
-                    <button
-                      type="button"
-                      disabled={submittingBatch || pendingActivation}
-                      onClick={handleSendSelectedBatch}
-                      className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#2E5339] hover:bg-[#23412C] dark:bg-[#3A6B49] text-white text-xs font-bold uppercase tracking-wider disabled:opacity-50 cursor-pointer"
-                    >
-                      {submittingBatch ? (
-                        <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
-                      ) : (
-                        <ShareArrow className="w-3.5 h-3.5" aria-hidden="true" />
-                      )}
-                      Send ({selectedIds.length})
-                    </button>
+
+                  <div className="flex items-center justify-between gap-3">
+                    <div className="text-xs">
+                      <p className="font-bold text-foreground">
+                        {selectedIds.length} of {MAX_SHARE_RECIPIENTS} max recipients
+                      </p>
+                      <p className="text-muted-foreground">
+                        Ready for atomic dispatch
+                      </p>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setSelectedIds([])}
+                        className="px-3 py-2 rounded-xl border border-border bg-background text-xs font-semibold text-foreground hover:bg-muted cursor-pointer"
+                      >
+                        Clear
+                      </button>
+                      <button
+                        type="button"
+                        disabled={submittingBatch || pendingActivation || noteInvalid}
+                        onClick={handleSendSelectedBatch}
+                        className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#2E5339] hover:bg-[#23412C] dark:bg-[#3A6B49] text-white text-xs font-bold uppercase tracking-wider disabled:opacity-50 cursor-pointer"
+                      >
+                        {submittingBatch ? (
+                          <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
+                        ) : (
+                          <ShareArrow className="w-3.5 h-3.5" aria-hidden="true" />
+                        )}
+                        Confirm &amp; Send ({selectedIds.length})
+                      </button>
+                    </div>
                   </div>
                 </div>
               )}
@@ -661,10 +753,13 @@ export default function ReferToPageView({
         key={shareModalOpen ? `refer-to-modal-${liveProduct.id}` : 'refer-to-modal-closed'}
         product={shareModalOpen ? liveProduct : null}
         snapshot={snapshot}
+        upstreamReferralEventId={upstreamReferralEventId}
         onClose={() => setShareModalOpen(false)}
-        onSendReferral={({ recipientScoutIds, note: modalNote }) =>
-          dispatchReferrals(recipientScoutIds, modalNote)
-        }
+        onSendReferral={({
+          recipientScoutIds,
+          note: modalNote,
+          upstreamReferralEventId: modalUpstreamId,
+        }) => dispatchReferrals(recipientScoutIds, modalNote, modalUpstreamId)}
       />
 
       <LocationPickerSheet

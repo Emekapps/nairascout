@@ -3,6 +3,8 @@ import type { HTMLAttributes } from 'react';
 export {
   AlertCircle,
   AlertTriangle,
+  Archive,
+  ArchiveRestore,
   ArrowLeft,
   ArrowRight,
   BadgePercent,

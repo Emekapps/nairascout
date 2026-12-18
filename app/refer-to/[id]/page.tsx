@@ -7,11 +7,13 @@ export const dynamic = 'force-dynamic';
 
 interface ReferToPageProps {
   params: Promise<{ id: string }>;
+  searchParams: Promise<{ upstreamRef?: string }>;
 }
 
-// NS-UI-346 / NS-PRD9-013: Dedicated "Refer To" page opened from PDP / Seller Profile SHARE button
-export default async function ReferToPage({ params }: ReferToPageProps) {
+// NS-UI-346 / NS-PRD9-013 & NS-PRD12: Dedicated "Refer To" page opened from PDP / Seller Profile SHARE button
+export default async function ReferToPage({ params, searchParams }: ReferToPageProps) {
   const { id } = await params;
+  const query = await searchParams;
   const decodedId = decodeURIComponent(id);
   const snapshot = await loadServerPageSnapshot();
   const product =
@@ -42,5 +44,11 @@ export default async function ReferToPage({ params }: ReferToPageProps) {
     );
   }
 
-  return <ReferToPageView initialSnapshot={snapshot} product={product} />;
+  return (
+    <ReferToPageView
+      initialSnapshot={snapshot}
+      product={product}
+      upstreamReferralEventId={query.upstreamRef?.trim() || null}
+    />
+  );
 }

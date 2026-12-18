@@ -51,7 +51,9 @@ export default async function ProductDetailPage({ params, searchParams }: Produc
 
   const activeReferralEvent = refEvent
     ? (snapshot.referralsInbox.find(
-        (r) => r.id === refEvent && r.productListingId === product.id
+        (r) =>
+          (r.id === refEvent || r.referralToken === refEvent) &&
+          r.productListingId === product.id
       ) ?? null)
     : null;
 
