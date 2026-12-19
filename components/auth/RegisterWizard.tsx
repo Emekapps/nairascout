@@ -32,6 +32,7 @@ export async function provisionPostgreSqlProfile(
     locationState?: string;
     referralEventId?: string | null;
     referralScoutUsername?: string | null;
+    referralCode?: string | null;
     termsAcceptedAt?: string | null;
     privacyAcknowledgedAt?: string | null;
   },
@@ -60,6 +61,7 @@ export async function provisionPostgreSqlProfile(
 interface RegisterWizardProps {
   capturedRefEvent: string | null;
   capturedRefScout: string | null;
+  capturedRefCode?: string | null;
   initialStates?: NigerianStateSeed[];
   nextPath?: string | null;
 }
@@ -79,6 +81,7 @@ const USERNAME_REGEX = /^[a-z0-9_]{3,24}$/;
 export function RegisterWizard({
   capturedRefEvent,
   capturedRefScout,
+  capturedRefCode = null,
   initialStates,
   nextPath = null,
 }: RegisterWizardProps) {
@@ -96,6 +99,7 @@ export function RegisterWizard({
   const [password, setPassword] = useState('');
   const [refScout, setRefScout] = useState(capturedRefScout || '');
   const [refEvent, setRefEvent] = useState(capturedRefEvent || '');
+  const [refCode, setRefCode] = useState((capturedRefCode || '').toUpperCase());
   const [termsAccepted, setTermsAccepted] = useState(false);
 
   const [states, setStates] = useState<NigerianStateSeed[]>(
@@ -330,6 +334,7 @@ export function RegisterWizard({
             locationState,
             referralEventId: refEvent.trim() || null,
             referralScoutUsername: refScout.trim() || null,
+            referralCode: refCode.trim().toUpperCase() || null,
             termsAcceptedAt: nowIso,
             privacyAcknowledgedAt: nowIso,
           },
@@ -498,6 +503,7 @@ export function RegisterWizard({
           locationState,
           referralEventId: refEvent.trim() || null,
           referralScoutUsername: refScout.trim() || null,
+          referralCode: refCode.trim().toUpperCase() || null,
           termsAcceptedAt: consentTimestamps?.termsAcceptedAt ?? new Date().toISOString(),
           privacyAcknowledgedAt:
             consentTimestamps?.privacyAcknowledgedAt ?? new Date().toISOString(),
@@ -556,12 +562,13 @@ export function RegisterWizard({
             </div>
           )}
 
-          {(capturedRefEvent || capturedRefScout) && (
+          {(capturedRefEvent || capturedRefScout || capturedRefCode) && (
             <div className="p-3 bg-accent border border-border rounded-xl text-xs text-accent-foreground flex items-start gap-2">
               <ShieldCheck className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" />
               <div>
                 <p className="font-semibold">Referral Attribution Captured</p>
                 <p>
+                  {capturedRefCode ? `Code ${capturedRefCode}` : ''}{' '}
                   {capturedRefEvent ? `Event ${capturedRefEvent}` : ''}{' '}
                   {capturedRefScout ? `Referrer @${capturedRefScout}` : ''} — will be permanently
                   locked in your PostgreSQL ancestry record upon signup.
@@ -822,38 +829,57 @@ export function RegisterWizard({
                         <p className="text-xs text-muted-foreground">
                           Optional: enter who referred you if it was not captured automatically.
                         </p>
-                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        <div className="space-y-3">
                           <div>
                             <label
-                              htmlFor="reg-ref"
+                              htmlFor="reg-ref-code"
                               className="block text-xs font-medium text-muted-foreground mb-1"
                             >
-                              Referrer Handle (Optional)
+                              Scout Referral Code (Optional)
                             </label>
                             <input
-                              id="reg-ref"
+                              id="reg-ref-code"
                               type="text"
-                              value={refScout}
-                              onChange={(e) => setRefScout(e.target.value)}
-                              placeholder="amara_okafor"
-                              className="w-full px-3 py-2 font-sans text-xs bg-background text-foreground border border-input rounded-xl focus:outline-none focus:border-ring"
+                              maxLength={24}
+                              value={refCode}
+                              onChange={(e) => setRefCode(e.target.value.toUpperCase())}
+                              placeholder="NS-XXXXXX"
+                              className="w-full px-3 py-2 font-numeric text-xs uppercase tracking-wider bg-background text-foreground border border-input rounded-xl focus:outline-none focus:border-ring"
                             />
                           </div>
-                          <div>
-                            <label
-                              htmlFor="reg-ev"
-                              className="block text-xs font-medium text-muted-foreground mb-1"
-                            >
-                              Referral Event ID (Optional)
-                            </label>
-                            <input
-                              id="reg-ev"
-                              type="text"
-                              value={refEvent}
-                              onChange={(e) => setRefEvent(e.target.value)}
-                              placeholder="UUID"
-                              className="w-full px-3 py-2 font-sans text-xs bg-background text-foreground border border-input rounded-xl focus:outline-none focus:border-ring"
-                            />
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                            <div>
+                              <label
+                                htmlFor="reg-ref"
+                                className="block text-xs font-medium text-muted-foreground mb-1"
+                              >
+                                Referrer Handle (Optional)
+                              </label>
+                              <input
+                                id="reg-ref"
+                                type="text"
+                                value={refScout}
+                                onChange={(e) => setRefScout(e.target.value)}
+                                placeholder="amara_okafor"
+                                className="w-full px-3 py-2 font-sans text-xs bg-background text-foreground border border-input rounded-xl focus:outline-none focus:border-ring"
+                              />
+                            </div>
+                            <div>
+                              <label
+                                htmlFor="reg-ev"
+                                className="block text-xs font-medium text-muted-foreground mb-1"
+                              >
+                                Referral Event ID (Optional)
+                              </label>
+                              <input
+                                id="reg-ev"
+                                type="text"
+                                value={refEvent}
+                                onChange={(e) => setRefEvent(e.target.value)}
+                                placeholder="UUID"
+                                className="w-full px-3 py-2 font-sans text-xs bg-background text-foreground border border-input rounded-xl focus:outline-none focus:border-ring"
+                              />
+                            </div>
                           </div>
                         </div>
 

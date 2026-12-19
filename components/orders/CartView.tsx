@@ -62,6 +62,11 @@ export default function CartView({
     orderGroupId: string;
     orders: MarketplaceOrder[];
   } | null>(null);
+  const [conflictingCheckout, setConflictingCheckout] = useState<{
+    sessionId: string;
+    status: string;
+    protectionExpiresAt: string;
+  } | null>(null);
 
   const [deliveryMethod, setDeliveryMethod] = useState<DeliveryMethod>(() =>
     initialCheckoutSession?.deliveryMethod === 'PICKUP' ? 'PICKUP' : 'DELIVERY'
@@ -398,12 +403,52 @@ export default function CartView({
       });
       const data = await res.json();
       if (!res.ok) {
+        if (data.code === 'ABANDONED_CHECKOUT_EXISTS' && data.conflictingSession?.sessionId) {
+          setConflictingCheckout({
+            sessionId: String(data.conflictingSession.sessionId),
+            status: String(data.conflictingSession.status || 'ABANDONED'),
+            protectionExpiresAt: String(data.conflictingSession.protectionExpiresAt || ''),
+          });
+        }
         setFeedback({ type: 'err', text: data.error || 'Could not initiate checkout session.' });
       } else if (data.session) {
+        setConflictingCheckout(null);
         setCheckoutSession(data.session);
         setFeedback({
           type: 'ok',
           text: 'Checkout summary locked for 30 minutes with 7-day referral attribution protection.',
+        });
+      }
+    } finally {
+      setBusyKey(null);
+    }
+  };
+
+  const handleResolveConflictingCheckout = async (action: 'resume' | 'cancel') => {
+    if (!conflictingCheckout) return;
+    setBusyKey(`conflict-${action}`);
+    setFeedback(null);
+    try {
+      const res = await fetch('/api/checkout/session', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'NairaScout' },
+        body: JSON.stringify({
+          action,
+          sessionId: conflictingCheckout.sessionId,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setFeedback({ type: 'err', text: data.error || `Could not ${action} existing checkout.` });
+      } else if (action === 'resume' && data.session) {
+        setConflictingCheckout(null);
+        setCheckoutSession(data.session);
+        setFeedback({ type: 'ok', text: 'Existing protected checkout resumed.' });
+      } else {
+        setConflictingCheckout(null);
+        setFeedback({
+          type: 'ok',
+          text: 'Previous checkout cancelled and attribution lock released. You can start a new checkout now.',
         });
       }
     } finally {
@@ -535,6 +580,39 @@ export default function CartView({
             }`}
           >
             {feedback.text}
+          </div>
+        )}
+
+        {conflictingCheckout && (
+          <div className="p-4 rounded-xl border border-amber-500/35 bg-amber-500/10 space-y-2.5 text-xs">
+            <p className="font-bold text-foreground">
+              Unexpired Checkout Found for This Product
+            </p>
+            <p className="text-muted-foreground">
+              You have a protected checkout session ({conflictingCheckout.status})
+              {conflictingCheckout.protectionExpiresAt
+                ? ` protected until ${new Date(conflictingCheckout.protectionExpiresAt).toLocaleString()}`
+                : ''}
+              . Choose to resume it or cancel it before starting a new checkout.
+            </p>
+            <div className="flex flex-wrap gap-2">
+              <button
+                type="button"
+                disabled={busyKey === 'conflict-resume'}
+                onClick={() => handleResolveConflictingCheckout('resume')}
+                className="px-3.5 py-2 text-xs font-semibold rounded-xl bg-[#2E5339] text-[#FFFFFF] dark:bg-[#3A6B49] hover:opacity-90 disabled:opacity-50 cursor-pointer"
+              >
+                {busyKey === 'conflict-resume' ? 'Resuming...' : 'Resume Existing Checkout'}
+              </button>
+              <button
+                type="button"
+                disabled={busyKey === 'conflict-cancel'}
+                onClick={() => handleResolveConflictingCheckout('cancel')}
+                className="px-3.5 py-2 text-xs font-semibold rounded-xl border border-border bg-card text-foreground hover:bg-muted disabled:opacity-50 cursor-pointer"
+              >
+                {busyKey === 'conflict-cancel' ? 'Cancelling...' : 'Cancel Previous Checkout'}
+              </button>
+            </div>
           </div>
         )}
 

@@ -43,6 +43,7 @@ import {
   NAIRASCOUT_TAGLINE,
 } from '@/lib/constants/foundation-content';
 import { DismissibleNoticePanel } from './shared/DismissibleNoticePanel';
+import { ScoutReferralCodeCard } from './network/ScoutReferralCodeCard';
 import { UserIdentityRow } from './shared/UserIdentityRow';
 
 export type NetworkSubTab = 'explorer' | 'scouts_list' | 'simulator';
@@ -743,6 +744,7 @@ export default function NetworkView({
           >
             {/* Active Contacts & Sanitized Scout Directory Search */}
             <div className={viewMode === 'scouts' ? 'space-y-6' : 'lg:col-span-7 space-y-8'}>
+              <ScoutReferralCodeCard authenticated={snapshot.authenticated} />
               <section className="space-y-4">
                 <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-1">
                   <h2 className="font-sans text-lg font-bold text-foreground">

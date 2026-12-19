@@ -18,6 +18,7 @@ import type {
 } from '@/lib/listing-governance';
 import type { DeliveryAddressSnapshot } from '@/lib/buyer-commerce';
 import { users, sellerProfiles, subscriptionPlanEnum } from './schema';
+import { ensureAttributionAndCommissionTables } from './attribution-commission-schema';
 
 // NS-PRD8-001: Canonical Seller Product Catalogue entity decoupled from time-bounded listing instances
 export const products = pgTable('products', {
@@ -1711,6 +1712,7 @@ export async function ensureCommerceTables(
           END IF;
         END $$;
       `);
+      await ensureAttributionAndCommissionTables(executeSql);
     })().catch((err) => {
       globalForDdl.__nsCommerceTablesReady = undefined;
       throw err;

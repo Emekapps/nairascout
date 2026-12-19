@@ -59,6 +59,7 @@ import type {
 import type { AbuseReportRiskLevel } from '@/lib/scouts-list-governance';
 import { AdminContentManager } from './admin/AdminContentManager';
 import { AdminMfaGate } from './admin/AdminMfaGate';
+import { AttributionCommissionAdminPanel } from './admin/AttributionCommissionAdminPanel';
 import { UserIdentityRow } from './shared/UserIdentityRow';
 import { ThemeToggle } from './layout/ThemeToggle';
 import { SiteFooter } from './layout/SiteFooter';
@@ -178,6 +179,7 @@ export type AdminSection =
   | 'recoveries'
   | 'categories'
   | 'content'
+  | 'attribution'
   | 'audit_logs';
 
 interface AdminConsoleViewProps {
@@ -1138,6 +1140,11 @@ export default function AdminConsoleView({
                   href: '/admin/content',
                   id: 'content',
                   label: `Policies & Help (${(adminData.policies?.length ?? 0) + (adminData.helpArticles?.length ?? 0)})`,
+                },
+                {
+                  href: '/admin/attribution',
+                  id: 'attribution',
+                  label: 'Attribution & Commissions',
                 },
                 { href: '/admin/audit-logs', id: 'audit_logs', label: 'Audit Logs' },
               ] as const
@@ -3493,6 +3500,10 @@ export default function AdminConsoleView({
             onFeedback={setFeedback}
             onAdminUpdated={setAdminData}
           />
+        )}
+
+        {(initialSection === 'overview' || initialSection === 'attribution') && (
+          <AttributionCommissionAdminPanel />
         )}
 
         {(initialSection === 'overview' || initialSection === 'audit_logs') && (

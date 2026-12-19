@@ -40,12 +40,19 @@ export async function POST(req: NextRequest) {
         ? body.referralScoutUsername.trim()
         : refScoutCookie;
 
+    const refCodeCookie = req.cookies.get('ns_ref_code')?.value || null;
+    const referralCode =
+      typeof body?.referralCode === 'string' && body.referralCode.trim()
+        ? body.referralCode.trim()
+        : refCodeCookie;
+
     const { createdNew, userId, accountStatus } = await ensureUserProvisionedInDb(identity, {
       displayName: typeof body?.displayName === 'string' ? body.displayName : undefined,
       username: typeof body?.username === 'string' ? body.username : undefined,
       locationState: typeof body?.locationState === 'string' ? body.locationState : undefined,
       referralEventId,
       referralScoutUsername,
+      referralCode,
       termsAccepted: body?.termsAccepted === true,
       termsAcceptedAt: typeof body?.termsAcceptedAt === 'string' ? body.termsAcceptedAt : undefined,
       privacyAcknowledgedAt:

@@ -2,8 +2,14 @@
 
 export const MAX_BUYER_ADDRESSES = 5;
 export const CART_ITEM_TTL_DAYS = 30;
-export const CHECKOUT_SESSION_TTL_MINUTES = 30;
-export const ABANDONED_CHECKOUT_PROTECTION_DAYS = 7;
+export const CHECKOUT_SESSION_TTL_MINUTES = (() => {
+  const n = Number(process.env.CHECKOUT_SESSION_TTL_MINUTES || '30');
+  return Number.isFinite(n) && n > 0 ? Math.floor(n) : 30;
+})();
+export const ABANDONED_CHECKOUT_PROTECTION_DAYS = (() => {
+  const n = Number(process.env.ABANDONED_CHECKOUT_PROTECTION_DAYS || '7');
+  return Number.isFinite(n) && n > 0 ? Math.floor(n) : 7;
+})();
 export const BUYER_CONFIRMATION_WINDOW_HOURS = 72;
 export const MAX_SUPPORT_ATTACHMENTS = 5;
 export const MAX_SUPPORT_ATTACHMENT_BYTES = 10 * 1024 * 1024; // 10 MB

@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import {
   AlertTriangle,
   CheckCircle2,
@@ -86,6 +87,7 @@ export default function CheckoutDrawer({
   onCartUpdated,
   onConfirmOrder,
 }: CheckoutDrawerProps) {
+  const router = useRouter();
   const [quantity, setQuantity] = useState(() =>
     Math.max(1, Math.min(session?.product.stock ?? 1, session?.initialQuantity ?? 1))
   );
@@ -128,6 +130,18 @@ export default function CheckoutDrawer({
   const [otpInfo, setOtpInfo] = useState<string | null>(null);
   const [otpError, setOtpError] = useState<string | null>(null);
   const [otpBusy, setOtpBusy] = useState(false);
+
+  const [conflictingCheckout, setConflictingCheckout] = useState<{
+    sessionId: string;
+    status: string;
+    protectionExpiresAt: string;
+    productListingId: string;
+  } | null>(null);
+  const [conflictBusy, setConflictBusy] = useState<'resume' | 'cancel' | null>(null);
+  const [conflictFeedback, setConflictFeedback] = useState<{
+    type: 'ok' | 'err';
+    text: string;
+  } | null>(null);
 
   const sessionProductId = session?.product.id ?? null;
 
@@ -187,6 +201,43 @@ export default function CheckoutDrawer({
       cancelled = true;
     };
   }, [sessionProductId]);
+
+  // NS-G8.9 & Approved Decision A4: Check for unexpired active or 7-day protected abandoned checkout for this product
+  useEffect(() => {
+    if (!authenticated || !sessionProductId) return;
+    let cancelled = false;
+
+    void fetch('/api/attribution', { cache: 'no-store' })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data: {
+        abandonedCheckouts?: Array<{
+          sessionId: string;
+          status: string;
+          protectionExpiresAt: string;
+          productListingIds: string[];
+        }>;
+      } | null) => {
+        if (cancelled || !data) return;
+        const match = (data.abandonedCheckouts || []).find((c) =>
+          Array.isArray(c.productListingIds) && c.productListingIds.includes(sessionProductId)
+        );
+        setConflictingCheckout(
+          match
+            ? {
+                sessionId: String(match.sessionId),
+                status: String(match.status || 'ABANDONED_PROTECTED'),
+                protectionExpiresAt: String(match.protectionExpiresAt || ''),
+                productListingId: sessionProductId,
+              }
+            : null
+        );
+      })
+      .catch(() => undefined);
+
+    return () => {
+      cancelled = true;
+    };
+  }, [authenticated, sessionProductId]);
 
   if (!session) return null;
 
@@ -433,6 +484,40 @@ export default function CheckoutDrawer({
       // Server checkout endpoint still executes authoritative transactional stock check
     }
 
+    // Re-check for unexpired active/abandoned checkout conflict right before placing order (Decision A4 / G8.9)
+    try {
+      const attrRes = await fetch('/api/attribution', { cache: 'no-store' });
+      if (attrRes.ok) {
+        const attrData = (await attrRes.json()) as {
+          abandonedCheckouts?: Array<{
+            sessionId: string;
+            status: string;
+            protectionExpiresAt: string;
+            productListingIds: string[];
+          }>;
+        };
+        const match = (attrData.abandonedCheckouts || []).find(
+          (c) => Array.isArray(c.productListingIds) && c.productListingIds.includes(product.id)
+        );
+        if (match) {
+          setConflictingCheckout({
+            sessionId: String(match.sessionId),
+            status: String(match.status || 'ABANDONED_PROTECTED'),
+            protectionExpiresAt: String(match.protectionExpiresAt || ''),
+            productListingId: product.id,
+          });
+          setConflictFeedback({
+            type: 'err',
+            text: `You have an unexpired checkout session (${match.sessionId}) for this product. Resume or cancel it before placing a new order.`,
+          });
+          setSubmitting(false);
+          return;
+        }
+      }
+    } catch {
+      // Proceed to server check if attribution read fails
+    }
+
     const order = await onConfirmOrder({
       productListingId: product.id,
       quantity,
@@ -473,7 +558,57 @@ export default function CheckoutDrawer({
     setAddedToCartMsg(null);
     setCartErrorMsg(null);
     setFormValidationError(null);
+    setConflictFeedback(null);
     onClose();
+  };
+
+  const activeConflict =
+    conflictingCheckout && conflictingCheckout.productListingId === product.id
+      ? conflictingCheckout
+      : null;
+
+  const handleResolveConflictingCheckout = async (action: 'resume' | 'cancel') => {
+    if (!activeConflict) return;
+    setConflictBusy(action);
+    setConflictFeedback(null);
+    try {
+      const res = await fetch('/api/checkout/session', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Requested-With': 'NairaScout',
+        },
+        body: JSON.stringify({
+          action,
+          sessionId: activeConflict.sessionId,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setConflictFeedback({
+          type: 'err',
+          text: data.error || `Could not ${action} existing checkout.`,
+        });
+        return;
+      }
+      setConflictingCheckout(null);
+      if (action === 'resume') {
+        handleResetAndClose();
+        router.push('/cart');
+      } else {
+        setConflictFeedback({
+          type: 'ok',
+          text: 'Previous checkout cancelled and attribution lock released. You can place a new order now.',
+        });
+      }
+    } catch {
+      setConflictFeedback({
+        type: 'err',
+        text: `Network error while trying to ${action} the existing checkout.`,
+      });
+    } finally {
+      setConflictBusy(null);
+    }
   };
 
   return (
@@ -647,6 +782,64 @@ export default function CheckoutDrawer({
                   </button>
                 )}
               </div>
+
+              {/* NS-G8.9 & Decision A4: Unexpired Active / Abandoned Checkout Conflict Prompt */}
+              {activeConflict && (
+                <div
+                  role="alert"
+                  className="p-4 rounded-2xl border border-amber-500/40 bg-amber-500/10 text-xs text-amber-900 dark:text-amber-200 space-y-3"
+                >
+                  <div className="flex items-start gap-2.5">
+                    <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" />
+                    <div className="space-y-1">
+                      <p className="font-semibold">
+                        Unexpired Checkout Session Found ({activeConflict.sessionId})
+                      </p>
+                      <p className="leading-relaxed">
+                        You already have an active or 7-day protected abandoned checkout for this
+                        product
+                        {activeConflict.protectionExpiresAt
+                          ? ` (protected until ${new Date(
+                              activeConflict.protectionExpiresAt
+                            ).toLocaleDateString('en-NG')})`
+                          : ''}
+                        . Resume it or cancel it before starting a new checkout.
+                      </p>
+                    </div>
+                  </div>
+                  <div className="flex flex-wrap gap-2">
+                    <button
+                      type="button"
+                      disabled={conflictBusy !== null}
+                      onClick={() => handleResolveConflictingCheckout('resume')}
+                      className="px-3.5 py-2 rounded-xl text-xs font-semibold bg-[#2E5339] text-[#FFFFFF] dark:bg-[#3A6B49] hover:opacity-90 disabled:opacity-50 cursor-pointer"
+                    >
+                      {conflictBusy === 'resume' ? 'Resuming...' : 'Resume Existing Checkout'}
+                    </button>
+                    <button
+                      type="button"
+                      disabled={conflictBusy !== null}
+                      onClick={() => handleResolveConflictingCheckout('cancel')}
+                      className="px-3.5 py-2 rounded-xl text-xs font-semibold bg-card text-foreground border border-border hover:bg-muted disabled:opacity-50 cursor-pointer"
+                    >
+                      {conflictBusy === 'cancel' ? 'Cancelling...' : 'Cancel Previous Checkout'}
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {conflictFeedback && (
+                <div
+                  role="status"
+                  className={`p-3 rounded-2xl border text-xs font-medium ${
+                    conflictFeedback.type === 'ok'
+                      ? 'bg-[#F2F6F2] dark:bg-[#1F2E24] border-[#5C7C5D]/40 text-[#2E5339] dark:text-[#6E9470]'
+                      : 'bg-destructive/10 border-destructive/30 text-destructive'
+                  }`}
+                >
+                  {conflictFeedback.text}
+                </div>
+              )}
 
               {/* Live Availability / Price Revalidation Warning */}
               {(availabilityError ||
@@ -1071,19 +1264,27 @@ export default function CheckoutDrawer({
               </div>
               <button
                 type="button"
-                disabled={submitting || !authenticated || checkoutBlockedByAvailability || stateOutsideCoverage}
+                disabled={
+                  submitting ||
+                  !authenticated ||
+                  checkoutBlockedByAvailability ||
+                  stateOutsideCoverage ||
+                  Boolean(activeConflict)
+                }
                 onClick={handleCheckout}
                 className="w-full h-11 px-4 text-xs sm:text-sm font-bold uppercase tracking-wider text-commerce-foreground bg-commerce rounded-xl hover:bg-commerce/90 disabled:opacity-45 cursor-pointer"
               >
                 {!authenticated
                   ? 'Verify Email OTP Above to Place Order'
-                  : checkoutBlockedByAvailability
-                    ? 'Listing Currently Unavailable'
-                    : stateOutsideCoverage
-                      ? 'Address Outside Delivery Coverage'
-                      : submitting
-                        ? 'Processing Order...'
-                        : `Complete Order · ${formatKoboToNaira(totalChargedKobo)}`}
+                  : activeConflict
+                    ? 'Resume or Cancel Existing Checkout Above'
+                    : checkoutBlockedByAvailability
+                      ? 'Listing Currently Unavailable'
+                      : stateOutsideCoverage
+                        ? 'Address Outside Delivery Coverage'
+                        : submitting
+                          ? 'Processing Order...'
+                          : `Complete Order · ${formatKoboToNaira(totalChargedKobo)}`}
               </button>
               <button
                 type="button"

@@ -25,6 +25,7 @@ import {
   NAIRASCOUT_EARNINGS_DISCLAIMER,
 } from '@/lib/constants/foundation-content';
 import { WalletHeroCard } from './wallet/WalletHeroCard';
+import { CommissionAppealsPanel } from './wallet/CommissionAppealsPanel';
 import { DismissibleNoticePanel } from './shared/DismissibleNoticePanel';
 
 interface WalletViewProps {
@@ -485,6 +486,12 @@ export default function WalletView({
               </form>
             </div>
           </section>
+
+          <CommissionAppealsPanel
+            authenticated={snapshot.authenticated}
+            currentMonthAvailableKobo={wallet.currentMonthAvailableKobo ?? 0}
+            activeOffsetKobo={wallet.activeOffsetKobo ?? 0}
+          />
 
           {/* NS-FND-001 & NS-FND-002: Platform Accounting Boundary & Earnings Disclosure */}
           <section className="bg-card border border-border rounded-2xl p-5 space-y-2 text-xs text-muted-foreground">

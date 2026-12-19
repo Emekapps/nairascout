@@ -3,8 +3,9 @@ import postgres from 'postgres';
 import { AuthorizationError } from '@/lib/auth/rbac';
 import * as schema from './schema';
 import * as commerceSchema from './commerce-schema';
+import * as attributionCommissionSchema from './attribution-commission-schema';
 
-const combinedSchema = { ...schema, ...commerceSchema };
+const combinedSchema = { ...schema, ...commerceSchema, ...attributionCommissionSchema };
 
 const globalForDb = globalThis as unknown as {
   __pgClient?: ReturnType<typeof postgres>;

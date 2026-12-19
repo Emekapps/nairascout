@@ -208,6 +208,33 @@ import {
   getScoutsInvitationRateLimits,
   sanitizeInvitationPersonalMessage,
 } from './scouts-list-governance';
+import {
+  commissionPayoutOffsets,
+  referralCommissionCalculations,
+} from './db/attribution-commission-schema';
+import {
+  buildProductReferralChainNodes,
+  getLagosCurrentMonthStartUtc,
+  getLagosNextPayoutBusinessDate,
+  getProductReferralAttributionDays,
+  type OrderedChainNode,
+} from './attribution-governance';
+import {
+  attachProtectedAttributionsToCheckout,
+  ensureScoutReferralCode,
+  establishOrderItemAttributionTx,
+  evaluateReferralFraudSignalsTx,
+  findConflictingCheckoutForProducts,
+  markOrderAttributionReleasedTx,
+  recordCandidateAttributionForUser,
+  resolveScoutByReferralCode,
+  sweepExpiredAttributionsAndCheckouts,
+} from './attribution-service';
+import {
+  assessProductReferralChainEligibilityTx,
+  loadActiveScheduleForDepth,
+  persistCommissionCalculationAndAssessmentsTx,
+} from './commission-governance';
 
 const SCOUT_BIO_MAX_LENGTH = 250;
 const RESERVED_IMPERSONATION_TERMS = [
@@ -988,6 +1015,8 @@ export interface WalletSummary {
   eligibleForNextPayout: boolean;
   pendingWithdrawalKobo?: number;
   withdrawableNowKobo?: number;
+  currentMonthAvailableKobo?: number;
+  activeOffsetKobo?: number;
 }
 
 export interface ActiveScoutDTO {
@@ -1501,25 +1530,40 @@ async function computeWalletFromDb(
     .where(eq(commissionLedgerEntries.beneficiaryScoutId, scoutId))
     .orderBy(desc(commissionLedgerEntries.createdAt));
 
-  const rootStates = new Map<string, { status: LedgerEntryStatus; amountKobo: number }>();
+  const rootStates = new Map<
+    string,
+    { status: LedgerEntryStatus; amountKobo: number; statusAt: Date }
+  >();
   for (const entry of [...entries].reverse()) {
     const key = entry.linkedToReference || entry.reference;
     rootStates.set(key, {
       status: entry.status as LedgerEntryStatus,
-      amountKobo: entry.amountKobo,
+      amountKobo: Number(entry.amountKobo),
+      statusAt: entry.createdAt instanceof Date ? entry.createdAt : new Date(entry.createdAt),
     });
   }
 
+  // Approved Decision A5 (PRD Module 13 Section 3.10): Preceding calendar month cutoff in Africa/Lagos
+  const lagosMonthStart = getLagosCurrentMonthStartUtc();
+
   let pendingKobo = 0;
   let availableKobo = 0;
+  let precedingMonthAvailableKobo = 0;
+  let currentMonthAvailableKobo = 0;
   let onHoldKobo = 0;
   let paidKobo = 0;
   let reversedKobo = 0;
 
   for (const state of rootStates.values()) {
     if (state.status === 'Pending') pendingKobo += state.amountKobo;
-    else if (state.status === 'Available') availableKobo += state.amountKobo;
-    else if (state.status === 'On Hold') onHoldKobo += state.amountKobo;
+    else if (state.status === 'Available') {
+      availableKobo += state.amountKobo;
+      if (state.statusAt.getTime() < lagosMonthStart.getTime()) {
+        precedingMonthAvailableKobo += state.amountKobo;
+      } else {
+        currentMonthAvailableKobo += state.amountKobo;
+      }
+    } else if (state.status === 'On Hold') onHoldKobo += state.amountKobo;
     else if (state.status === 'Paid') paidKobo += state.amountKobo;
     else if (state.status === 'Reversed') reversedKobo += state.amountKobo;
   }
@@ -1547,7 +1591,28 @@ async function computeWalletFromDb(
   } catch {
     pendingWithdrawalKobo = 0;
   }
-  const withdrawableNowKobo = Math.max(0, availableKobo - pendingWithdrawalKobo);
+
+  // Approved Decision B10: Deduct active post-payout recovery obligations rather than negative wallet balance
+  let activeOffsetKobo = 0;
+  try {
+    const offRows = await db
+      .select({ remainingAmountKobo: commissionPayoutOffsets.remainingAmountKobo })
+      .from(commissionPayoutOffsets)
+      .where(
+        and(
+          eq(commissionPayoutOffsets.beneficiaryScoutId, scoutId),
+          inArray(commissionPayoutOffsets.status, ['PAYOUT_OFFSET_PENDING', 'PARTIALLY_SETTLED'])
+        )
+      );
+    activeOffsetKobo = offRows.reduce((s, r) => s + Number(r.remainingAmountKobo), 0);
+  } catch {
+    activeOffsetKobo = 0;
+  }
+
+  const withdrawableNowKobo = Math.max(
+    0,
+    precedingMonthAvailableKobo - pendingWithdrawalKobo - activeOffsetKobo
+  );
 
   return {
     pendingKobo,
@@ -1556,11 +1621,13 @@ async function computeWalletFromDb(
     paidKobo,
     reversedKobo,
     minimumPayoutKobo,
-    nextPayoutDate: '2026-12-15',
-    precedingMonthAvailableKobo: availableKobo,
+    nextPayoutDate: getLagosNextPayoutBusinessDate(),
+    precedingMonthAvailableKobo,
     eligibleForNextPayout: withdrawableNowKobo >= minimumPayoutKobo && kycOk && bankOk,
     pendingWithdrawalKobo,
     withdrawableNowKobo,
+    currentMonthAvailableKobo,
+    activeOffsetKobo,
   };
 }
 
@@ -1842,6 +1909,7 @@ export async function ensureUserProvisionedInDb(
     locationState?: string;
     referralEventId?: string | null;
     referralScoutUsername?: string | null;
+    referralCode?: string | null;
     termsAccepted?: boolean;
     termsAcceptedAt?: string;
     privacyAcknowledgedAt?: string;
@@ -2146,6 +2214,14 @@ export async function ensureUserProvisionedInDb(
           }
         }
 
+        if (!directReferrerId && input?.referralCode?.trim()) {
+          const codeMatch = await resolveScoutByReferralCode(tx, input.referralCode);
+          if (codeMatch && codeMatch.userId !== identity.userId) {
+            directReferrerId = codeMatch.userId;
+            attributionSource = 'REFERRAL_LINK';
+          }
+        }
+
         if (!directReferrerId && input?.referralScoutUsername?.trim()) {
           const refSlug = input.referralScoutUsername.trim().toLowerCase();
           const refRows = await tx
@@ -2170,6 +2246,16 @@ export async function ensureUserProvisionedInDb(
           .onConflictDoNothing();
 
         anyCreated = true;
+      }
+
+      // Auto-provision unique immutable Scout recruitment referral code (NS-XXXXXX, PRD 13 2.4.B)
+      await ensureScoutReferralCode(tx, identity.userId).catch(() => undefined);
+
+      // Preserve cross-device CANDIDATE attribution from referral event cookie/param (Part G G6.2-G6.5 & B1)
+      if (input?.referralEventId?.trim()) {
+        await recordCandidateAttributionForUser(tx, identity.userId, input.referralEventId).catch(
+          () => undefined
+        );
       }
 
       // Preserve external referral link recipient claim across registration / Email OTP / login (Module 12.9.5 & 12.21.1)
@@ -4424,18 +4510,90 @@ export async function createOrderFromCheckout(
     const totalChargedKobo = eligibleMerchandiseKobo + deliveryFeeKobo + taxKobo;
     const isReferral = Boolean(validReferralEventId);
 
-    const sellerAncestry = isReferral
-      ? await buildAncestryChainFromDb(db, product.sellerScoutId)
-      : [];
-    const breakdown = calculateThirteenGenerationCommissions(
-      eligibleMerchandiseKobo,
-      sellerAncestry,
-      isReferral
-    );
+    // Approved Conflict A1 (Option 1): Use the selected product-referral chain (Tier 1 = senderScoutId, Tiers 2..13 = ancestryChain reversed)
+    // Preserve full unlimited ancestry chain in referral_ancestry_snapshots; cap commission distribution at 13 generations.
+    let fullProductChain: OrderedChainNode[] = [];
+    let matchedRefEvent: typeof productReferralEvents.$inferSelect | null = null;
+    if (isReferral && validReferralEventId) {
+      const [ev] = await tx
+        .select()
+        .from(productReferralEvents)
+        .where(eq(productReferralEvents.id, validReferralEventId))
+        .limit(1);
+      if (ev) {
+        matchedRefEvent = ev;
+        const [senderScout] = await tx
+          .select({ username: scoutProfiles.username })
+          .from(scoutProfiles)
+          .where(eq(scoutProfiles.userId, ev.senderScoutId))
+          .limit(1);
+        fullProductChain = buildProductReferralChainNodes({
+          senderScoutId: ev.senderScoutId,
+          senderHandle: senderScout?.username || 'scout',
+          senderEventId: ev.id,
+          upstreamChain: Array.isArray(ev.ancestryChain) ? ev.ancestryChain : [],
+        });
+      }
+    }
 
     const orderId = `ORD-${Date.now().toString().slice(-6)}${Math.floor(10 + Math.random() * 89)}`;
     const now = new Date();
     const deadline = new Date(now.getTime() + 10 * 24 * 60 * 60 * 1000);
+
+    // Pre-check self-referral & related-account fraud signals before eligibility assessment (Decision B8)
+    // Alert rows are persisted after marketplaceOrders insert so the order_id FK succeeds atomically.
+    const activeSchedule = await loadActiveScheduleForDepth(
+      tx,
+      Math.min(fullProductChain.length, 13)
+    );
+    const flaggedPreviewIds = new Set<string>();
+    if (isReferral && fullProductChain.some((n) => n.scoutId === actorUserId)) {
+      flaggedPreviewIds.add(actorUserId);
+    }
+    const directRefId = fullProductChain[0]?.scoutId;
+    if (isReferral && directRefId) {
+      const [bu, ru] = await Promise.all([
+        tx.select({ phone: users.phone }).from(users).where(eq(users.id, actorUserId)).limit(1),
+        tx.select({ phone: users.phone }).from(users).where(eq(users.id, directRefId)).limit(1),
+      ]);
+      if (bu[0]?.phone && ru[0]?.phone && bu[0].phone === ru[0].phone) {
+        flaggedPreviewIds.add(directRefId);
+      }
+      const bankRows = await tx
+        .select({ userId: verificationRecords.userId, notes: verificationRecords.reviewerNotes })
+        .from(verificationRecords)
+        .where(
+          and(
+            inArray(verificationRecords.userId, [actorUserId, directRefId]),
+            eq(verificationRecords.category, 'PAYOUT_BANK'),
+            eq(verificationRecords.status, 'VERIFIED')
+          )
+        );
+      const bBank = bankRows.find((b) => b.userId === actorUserId)?.notes?.trim();
+      const rBank = bankRows.find((b) => b.userId === directRefId)?.notes?.trim();
+      if (bBank && rBank && bBank.toLowerCase() === rBank.toLowerCase()) {
+        flaggedPreviewIds.add(directRefId);
+      }
+    }
+
+    // Approved Conflict A3: Assess each ancestor independently (RESTRICTED without referral restriction = Eligible, SUSPENDED/fraud = On Hold, CLOSED/disqualified = ₦0)
+    const assessedNodes = isReferral
+      ? await assessProductReferralChainEligibilityTx(
+          tx,
+          fullProductChain,
+          flaggedPreviewIds,
+          activeSchedule.maxDepth
+        )
+      : [];
+
+    const breakdown = calculateThirteenGenerationCommissions(
+      eligibleMerchandiseKobo,
+      assessedNodes,
+      isReferral
+    );
+    const outcomeByGeneration = new Map(
+      assessedNodes.map((n) => [n.generation, n.outcome] as const)
+    );
 
     const termsSnapshot: ListingTermsSnapshot = {
       priceKobo: Number(product.priceKobo),
@@ -4478,6 +4636,38 @@ export async function createOrderFromCheckout(
       termsSnapshot,
     });
 
+    // Establish immutable Part G attribution record & unlimited-depth Module 13 ancestry snapshot
+    const attrExpiresAt = matchedRefEvent
+      ? new Date(
+          matchedRefEvent.createdAt.getTime() +
+            getProductReferralAttributionDays() * 24 * 60 * 60 * 1000
+        )
+      : null;
+    const { attributionId, ancestrySnapshotId } = await establishOrderItemAttributionTx(tx, {
+      orderId,
+      checkoutSessionId: input.checkoutSessionId ?? null,
+      productId: product.productId,
+      productListingId: product.id,
+      buyerUserId: actorUserId,
+      referralEventId: validReferralEventId,
+      directReferrerId: matchedRefEvent?.senderScoutId ?? null,
+      chainNodes: fullProductChain,
+      scheduleVersion: activeSchedule.version,
+      attributionExpiresAt: attrExpiresAt,
+    });
+
+    // Persist fraud signal alerts now that marketplace_orders & purchase_attributions rows exist (Decision B8)
+    if (isReferral) {
+      await evaluateReferralFraudSignalsTx(tx, {
+        orderId,
+        attributionId,
+        referralEventId: validReferralEventId,
+        buyerUserId: actorUserId,
+        sellerUserId: product.sellerScoutId,
+        chainNodes: fullProductChain,
+      });
+    }
+
     await tx.insert(inventoryLedger).values({
       listingId: product.id,
       sellerProfileId: product.sellerProfileId,
@@ -4490,9 +4680,13 @@ export async function createOrderFromCheckout(
       reason: `Immediate stock deduction for order ${orderId}`,
     });
 
+    const ledgerRefByGeneration = new Map<number, string>();
     for (const alloc of breakdown.allocations) {
       if (!alloc.eligible || alloc.amountKobo <= 0) continue;
       const refCode = `LED-${orderId}-G${alloc.generation}`;
+      const outcome = outcomeByGeneration.get(alloc.generation);
+      const entryStatus: LedgerEntryStatus = outcome === 'ON_HOLD' ? 'On Hold' : 'Pending';
+      ledgerRefByGeneration.set(alloc.generation, refCode);
       await tx.insert(commissionLedgerEntries).values({
         reference: refCode,
         orderId,
@@ -4501,11 +4695,25 @@ export async function createOrderFromCheckout(
         generation: alloc.generation,
         fractionLabel: alloc.fractionLabel,
         amountKobo: alloc.amountKobo,
-        status: 'Pending',
-        ruleVersion: COMMISSION_RULE_VERSION,
-        description: `Gen ${alloc.generation} (${alloc.fractionLabel}) pending on ${orderId} (${product.title})`,
+        status: entryStatus,
+        ruleVersion: activeSchedule.version,
+        description:
+          entryStatus === 'On Hold'
+            ? `Gen ${alloc.generation} (${alloc.fractionLabel}) held On Hold pending review on ${orderId} (${product.title})`
+            : `Gen ${alloc.generation} (${alloc.fractionLabel}) pending on ${orderId} (${product.title})`,
       });
     }
+
+    // Persist idempotent Module 13 calculation, allocation, and eligibility assessment audit records
+    await persistCommissionCalculationAndAssessmentsTx(tx, {
+      orderId,
+      attributionId,
+      ancestrySnapshotId,
+      anchorScoutId: matchedRefEvent?.senderScoutId ?? null,
+      breakdown,
+      assessedNodes,
+      ledgerRefByGeneration,
+    });
 
     await tx.insert(notifications).values({
       userId: actorUserId,
@@ -4621,6 +4829,7 @@ export async function autoCompleteExpiredDeliveredOrders(db: NairaScoutDb): Prom
 
       for (const root of rootEntries) {
         if (alreadyReleasedRefs.has(root.reference)) continue;
+        if (root.status === 'On Hold') continue;
         await tx.insert(commissionLedgerEntries).values({
           reference: `${root.reference}-AVA`,
           orderId: ord.id,
@@ -4647,6 +4856,8 @@ export async function autoCompleteExpiredDeliveredOrders(db: NairaScoutDb): Prom
           isRead: false,
         });
       }
+
+      await markOrderAttributionReleasedTx(tx, ord.id, null).catch(() => undefined);
 
       await tx.insert(notifications).values({
         userId: ord.buyerScoutId,
@@ -4803,6 +5014,7 @@ export async function advanceOrderStatus(
       for (const root of rootEntries) {
         const targetRef = `${root.reference}-${newLedgerStatus.slice(0, 3).toUpperCase()}`;
         if (existingRefs.has(targetRef)) continue;
+        if (newLedgerStatus === 'Available' && root.status === 'On Hold') continue;
         await tx.insert(commissionLedgerEntries).values({
           reference: targetRef,
           orderId: order.id,
@@ -4835,6 +5047,10 @@ export async function advanceOrderStatus(
           actionUrl: '/wallet',
           isRead: false,
         });
+      }
+
+      if (input.nextStatus === 'Completed') {
+        await markOrderAttributionReleasedTx(tx, order.id, actorUserId).catch(() => undefined);
       }
     }
 
@@ -16886,15 +17102,24 @@ export async function createOrRefreshCheckoutSessionForActor(
     }
   }
 
+  // Approved Decision A4 (Part G G8.9): Prevent bypassing an unexpired active or 7-day protected abandoned checkout for the same product
+  const conflictingSession = await findConflictingCheckoutForProducts(
+    db,
+    actorUserId,
+    itemsSnapshot.map((i) => i.productListingId)
+  );
+  if (conflictingSession) {
+    throw new AuthorizationError(
+      `You already have an unexpired checkout session (${conflictingSession.sessionId}) for this product. Resume or cancel it before starting a new checkout.`,
+      409,
+      'ABANDONED_CHECKOUT_EXISTS'
+    );
+  }
+
   const merchandiseSubtotalKobo = itemsSnapshot.reduce((s, i) => s + i.merchandiseSubtotalKobo, 0);
   const deliveryTotalKobo = itemsSnapshot.reduce((s, i) => s + i.deliveryFeeKobo, 0);
   const taxKobo = 0;
   const totalKobo = merchandiseSubtotalKobo + deliveryTotalKobo + taxKobo;
-
-  await db
-    .update(checkoutSessions)
-    .set({ status: 'CANCELLED', updatedAt: now })
-    .where(and(eq(checkoutSessions.userId, actorUserId), eq(checkoutSessions.status, 'ACTIVE')));
 
   const sessionId = `CHK-${Date.now().toString().slice(-6)}${Math.floor(10 + Math.random() * 89)}`;
   const [created] = await db
@@ -16916,6 +17141,17 @@ export async function createOrRefreshCheckoutSessionForActor(
       expiresAt,
     })
     .returning();
+
+  await attachProtectedAttributionsToCheckout(db, {
+    buyerUserId: actorUserId,
+    checkoutSessionId: sessionId,
+    protectionExpiresAt: protectionUntil,
+    items: itemsSnapshot.map((i) => ({
+      productListingId: i.productListingId,
+      referralEventId: i.referralEventId ?? null,
+      attributionType: i.attributionType,
+    })),
+  }).catch(() => undefined);
 
   return mapCheckoutSessionRow(created);
 }
@@ -18796,6 +19032,8 @@ export async function runScoutsInvitationsCronSweep(): Promise<{
         .where(eq(invitationDeliveryAttempts.id, attempt.id));
     }
   }
+
+  await sweepExpiredAttributionsAndCheckouts(db).catch(() => undefined);
 
   return {
     expiredCount: expiredRows.length,
