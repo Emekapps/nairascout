@@ -9,6 +9,7 @@ import {
   Banknote,
   CheckCircle2,
   Clock,
+  Gavel,
   Loader2,
   RotateCcw,
   ShieldCheck,
@@ -26,6 +27,7 @@ import {
 } from '@/lib/constants/foundation-content';
 import { WalletHeroCard } from './wallet/WalletHeroCard';
 import { CommissionAppealsPanel } from './wallet/CommissionAppealsPanel';
+import { CommissionAppealModal } from './wallet/CommissionAppealModal';
 import { DismissibleNoticePanel } from './shared/DismissibleNoticePanel';
 
 interface WalletViewProps {
@@ -104,6 +106,20 @@ export default function WalletView({
     message: string;
   } | null>(null);
 
+  // Per-row appeal modal target inside /wallet/ledger
+  const [appealTarget, setAppealTarget] = useState<{
+    id: string;
+    orderId: string;
+    reference: string;
+    generation: number;
+    status: LedgerEntryStatus;
+    amountKobo: number;
+  } | null>(null);
+  const [ledgerAppealFeedback, setLedgerAppealFeedback] = useState<{
+    type: 'ok' | 'err';
+    text: string;
+  } | null>(null);
+
   const showWalletOverview = viewMode === 'all' || viewMode === 'wallet';
   const showLedger = viewMode === 'all' || viewMode === 'ledger';
 
@@ -138,6 +154,29 @@ export default function WalletView({
     },
     staleTime: 60_000,
   });
+
+  const { data: appealsData } = useQuery<{
+    appeals: Array<{ ledgerReference: string | null; status: string }>;
+  }>({
+    queryKey: ['commissions-appeals'],
+    enabled: Boolean(snapshot.authenticated && showLedger),
+    staleTime: 60_000,
+    queryFn: async () => {
+      const res = await fetch('/api/commissions/appeals', { cache: 'no-store' });
+      if (!res.ok) throw new Error('Could not load appeals.');
+      return res.json();
+    },
+  });
+
+  const openAppealRefs = useMemo(() => {
+    const refs = new Set<string>();
+    for (const appeal of appealsData?.appeals ?? []) {
+      if (appeal.status === 'OPEN' && appeal.ledgerReference) {
+        refs.add(appeal.ledgerReference.trim());
+      }
+    }
+    return refs;
+  }, [appealsData]);
 
   const filteredSnapshotLedger = useMemo(() => {
     if (statusFilter === 'All') return snapshot.ledgerEntries;
@@ -602,6 +641,34 @@ export default function WalletView({
             </div>
           )}
 
+          {ledgerAppealFeedback && (
+            <div
+              role="status"
+              className={`p-3 rounded-xl border text-xs font-medium flex flex-wrap items-center justify-between gap-2 ${
+                ledgerAppealFeedback.type === 'ok'
+                  ? 'bg-[#F2F6F2] dark:bg-[#1F2E24] border-[#5C7C5D]/40 text-foreground'
+                  : 'bg-destructive/10 border-destructive/30 text-destructive'
+              }`}
+            >
+              <div className="flex items-center gap-2">
+                {ledgerAppealFeedback.type === 'ok' ? (
+                  <CheckCircle2 className="w-4 h-4 shrink-0 text-[#5C7C5D]" aria-hidden="true" />
+                ) : (
+                  <AlertTriangle className="w-4 h-4 shrink-0" aria-hidden="true" />
+                )}
+                <span>{ledgerAppealFeedback.text}</span>
+              </div>
+              {ledgerAppealFeedback.type === 'ok' && viewMode === 'ledger' && (
+                <Link
+                  href="/wallet"
+                  className="font-semibold text-[#2E5339] dark:text-[#6E9470] hover:underline whitespace-nowrap"
+                >
+                  Track in Wallet →
+                </Link>
+              )}
+            </div>
+          )}
+
           <div className="bg-card border border-border rounded-2xl overflow-x-auto">
             {viewMode === 'ledger' && ledgerLoading ? (
               <div className="p-10 flex items-center justify-center gap-2 text-sm text-muted-foreground">
@@ -613,7 +680,7 @@ export default function WalletView({
                 No ledger entries match the selected filter.
               </div>
             ) : (
-              <table className="w-full min-w-[640px] text-left border-collapse text-sm">
+              <table className="w-full min-w-[740px] text-left border-collapse text-sm">
                 <thead>
                   <tr className="border-b border-border text-xs text-muted-foreground">
                     <th className="py-3 px-4 font-medium">Reference</th>
@@ -621,43 +688,82 @@ export default function WalletView({
                     <th className="py-3 px-4 font-medium">Tier</th>
                     <th className="py-3 px-4 font-medium">Status &amp; Notes</th>
                     <th className="py-3 px-4 font-medium text-right">Amount</th>
+                    <th className="py-3 px-4 font-medium text-right">Action</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-border">
-                  {ledgerRows.map((entry) => (
-                    <tr key={entry.id} className="hover:bg-muted/40">
-                      <td className="py-3 px-4 font-numeric text-xs text-foreground whitespace-nowrap">
-                        {entry.reference}
-                        {entry.linkedToReference && (
+                  {ledgerRows.map((entry) => {
+                    const hasOpenAppeal = openAppealRefs.has(entry.reference.trim());
+                    const highlightAppeal =
+                      entry.status === 'On Hold' || entry.status === 'Reversed';
+
+                    return (
+                      <tr key={entry.id} className="hover:bg-muted/40">
+                        <td className="py-3 px-4 font-numeric text-xs text-foreground whitespace-nowrap">
+                          {entry.reference}
+                          {entry.linkedToReference && (
+                            <p className="text-[11px] text-muted-foreground">
+                              Linked: {entry.linkedToReference}
+                            </p>
+                          )}
                           <p className="text-[11px] text-muted-foreground">
-                            Linked: {entry.linkedToReference}
+                            {entry.createdAt.slice(0, 10)}
                           </p>
-                        )}
-                        <p className="text-[11px] text-muted-foreground">
-                          {entry.createdAt.slice(0, 10)}
-                        </p>
-                      </td>
-                      <td className="py-3 px-4 font-numeric text-xs text-muted-foreground whitespace-nowrap">
-                        <p className="text-foreground font-medium">{entry.orderId}</p>
-                        {'productTitle' in entry && Boolean(entry.productTitle) && (
-                          <p className="font-sans text-[11px] text-muted-foreground truncate max-w-[180px]">
-                            {String(entry.productTitle)}
-                          </p>
-                        )}
-                        {entry.referralEventId && <p>{entry.referralEventId.slice(0, 8)}…</p>}
-                      </td>
-                      <td className="py-3 px-4 font-numeric text-xs text-muted-foreground whitespace-nowrap tabular-nums">
-                        Gen {entry.generation} ({entry.fractionLabel})
-                      </td>
-                      <td className="py-3 px-4 text-xs max-w-xs">
-                        <StatusLabel status={entry.status} />
-                        <p className="mt-1 text-muted-foreground">{entry.description}</p>
-                      </td>
-                      <td className="py-3 px-4 font-numeric text-right tabular-nums font-bold text-foreground whitespace-nowrap">
-                        {formatKoboToNaira(entry.amountKobo)}
-                      </td>
-                    </tr>
-                  ))}
+                        </td>
+                        <td className="py-3 px-4 font-numeric text-xs text-muted-foreground whitespace-nowrap">
+                          <p className="text-foreground font-medium">{entry.orderId}</p>
+                          {'productTitle' in entry && Boolean(entry.productTitle) && (
+                            <p className="font-sans text-[11px] text-muted-foreground truncate max-w-[180px]">
+                              {String(entry.productTitle)}
+                            </p>
+                          )}
+                          {entry.referralEventId && <p>{entry.referralEventId.slice(0, 8)}…</p>}
+                        </td>
+                        <td className="py-3 px-4 font-numeric text-xs text-muted-foreground whitespace-nowrap tabular-nums">
+                          Gen {entry.generation} ({entry.fractionLabel})
+                        </td>
+                        <td className="py-3 px-4 text-xs max-w-xs">
+                          <StatusLabel status={entry.status} />
+                          <p className="mt-1 text-muted-foreground">{entry.description}</p>
+                        </td>
+                        <td className="py-3 px-4 font-numeric text-right tabular-nums font-bold text-foreground whitespace-nowrap">
+                          {formatKoboToNaira(entry.amountKobo)}
+                        </td>
+                        <td className="py-3 px-4 text-right whitespace-nowrap">
+                          {hasOpenAppeal ? (
+                            <span className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-[#5C7C5D]/40 bg-[#F2F6F2] dark:bg-[#1F2E24] text-[11px] font-semibold text-[#2E5339] dark:text-[#6E9470]">
+                              <Gavel className="w-3 h-3" aria-hidden="true" />
+                              Appealed
+                            </span>
+                          ) : (
+                            <button
+                              type="button"
+                              aria-label={`Appeal or dispute entry ${entry.reference}`}
+                              onClick={() => {
+                                setLedgerAppealFeedback(null);
+                                setAppealTarget({
+                                  id: entry.id,
+                                  orderId: entry.orderId,
+                                  reference: entry.reference,
+                                  generation: entry.generation,
+                                  status: entry.status,
+                                  amountKobo: entry.amountKobo,
+                                });
+                              }}
+                              className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border text-[11px] font-semibold cursor-pointer transition-colors ${
+                                highlightAppeal
+                                  ? 'border-amber-500/50 bg-amber-500/10 text-amber-800 dark:text-amber-200 hover:bg-amber-500/20'
+                                  : 'border-border bg-background text-foreground hover:bg-[#F2F6F2] dark:hover:bg-[#1F2E24] hover:border-[#5C7C5D]/60'
+                              }`}
+                            >
+                              <Gavel className="w-3 h-3" aria-hidden="true" />
+                              Appeal
+                            </button>
+                          )}
+                        </td>
+                      </tr>
+                    );
+                  })}
                 </tbody>
               </table>
             )}
@@ -702,6 +808,18 @@ export default function WalletView({
             </div>
           )}
         </section>
+      )}
+
+      {appealTarget && (
+        <CommissionAppealModal
+          key={appealTarget.id}
+          initialOrderId={appealTarget.orderId}
+          initialLedgerReference={appealTarget.reference}
+          contextSummary={`${appealTarget.reference} · ${appealTarget.orderId} · Gen ${appealTarget.generation} · ${appealTarget.status} · ${formatKoboToNaira(appealTarget.amountKobo)}`}
+          onClose={() => setAppealTarget(null)}
+          onSubmitted={(text) => setLedgerAppealFeedback({ type: 'ok', text })}
+          onError={(text) => setLedgerAppealFeedback({ type: 'err', text })}
+        />
       )}
     </div>
   );

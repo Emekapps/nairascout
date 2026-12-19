@@ -1,7 +1,8 @@
 'use client';
 
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
+import type { ColumnDef } from '@tanstack/react-table';
 import {
   AlertTriangle,
   CheckCircle2,
@@ -12,6 +13,7 @@ import {
   ShieldAlert,
 } from '@/components/icons';
 import { formatKoboToNaira } from '@/lib/commission-engine';
+import { GovernanceDataTable } from './GovernanceDataTable';
 
 type AdminGovOverview = {
   attributions: Array<{
@@ -119,6 +121,9 @@ type SubView =
 export function AttributionCommissionAdminPanel() {
   const queryClient = useQueryClient();
   const [subView, setSubView] = useState<SubView>('overview');
+  const [overviewTable, setOverviewTable] = useState<'calculations' | 'attributions' | 'assessments'>(
+    'calculations'
+  );
   const [busy, setBusy] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
 
@@ -175,6 +180,235 @@ export function AttributionCommissionAdminPanel() {
   const pendingCorrectionsCount = (data?.corrections ?? []).filter(
     (c) => c.status === 'PENDING_CHECKER'
   ).length;
+
+  const calculationColumns = useMemo<ColumnDef<AdminGovOverview['calculations'][number]>[]>(
+    () => [
+      {
+        accessorKey: 'orderId',
+        header: 'Order',
+        cell: ({ getValue }) => <span className="font-numeric">{String(getValue() ?? '')}</span>,
+      },
+      {
+        accessorFn: (row) => Number(row.eligibleMerchandiseKobo),
+        id: 'eligibleMerchandiseKobo',
+        header: 'Merchandise',
+        cell: ({ getValue }) => (
+          <span className="font-numeric tabular-nums">
+            {formatKoboToNaira(Number(getValue() ?? 0))}
+          </span>
+        ),
+      },
+      {
+        accessorFn: (row) => Number(row.referralPoolKobo),
+        id: 'referralPoolKobo',
+        header: 'Pool (2%)',
+        cell: ({ getValue }) => (
+          <span className="font-numeric tabular-nums">
+            {formatKoboToNaira(Number(getValue() ?? 0))}
+          </span>
+        ),
+      },
+      {
+        accessorFn: (row) => Number(row.activeGenerations),
+        id: 'activeGenerations',
+        header: 'Tiers',
+        cell: ({ getValue }) => (
+          <span className="font-numeric tabular-nums">{String(getValue() ?? 0)}</span>
+        ),
+      },
+      {
+        accessorKey: 'scheduleVersion',
+        header: 'Schedule',
+        cell: ({ getValue }) => (
+          <span className="text-muted-foreground">{String(getValue() ?? '')}</span>
+        ),
+      },
+      {
+        accessorKey: 'calculatedAt',
+        header: 'Calculated',
+        cell: ({ getValue }) => {
+          const val = String(getValue() ?? '');
+          return (
+            <span className="font-numeric text-muted-foreground tabular-nums">
+              {val ? new Date(val).toLocaleDateString() : '—'}
+            </span>
+          );
+        },
+      },
+    ],
+    []
+  );
+
+  const attributionColumns = useMemo<ColumnDef<AdminGovOverview['attributions'][number]>[]>(
+    () => [
+      {
+        accessorFn: (row) => row.orderId ?? '—',
+        id: 'orderId',
+        header: 'Order',
+        cell: ({ getValue }) => <span className="font-numeric">{String(getValue())}</span>,
+      },
+      {
+        accessorKey: 'originType',
+        header: 'Origin',
+        cell: ({ getValue }) => <span className="font-semibold">{String(getValue() ?? '')}</span>,
+      },
+      {
+        accessorKey: 'status',
+        header: 'Status',
+        cell: ({ getValue }) => (
+          <span className="text-[#2E5339] dark:text-[#6E9470] font-semibold">
+            {String(getValue() ?? '')}
+          </span>
+        ),
+      },
+      {
+        accessorKey: 'productListingId',
+        header: 'Listing',
+        cell: ({ getValue }) => {
+          const id = String(getValue() ?? '');
+          return <span className="font-numeric text-muted-foreground">{id.slice(0, 12)}</span>;
+        },
+      },
+      {
+        accessorKey: 'ruleVersion',
+        header: 'Rule Version',
+        cell: ({ getValue }) => (
+          <span className="text-muted-foreground">{String(getValue() ?? '')}</span>
+        ),
+      },
+      {
+        accessorKey: 'createdAt',
+        header: 'Created',
+        cell: ({ getValue }) => {
+          const val = String(getValue() ?? '');
+          return (
+            <span className="font-numeric text-muted-foreground tabular-nums">
+              {val ? new Date(val).toLocaleDateString() : '—'}
+            </span>
+          );
+        },
+      },
+    ],
+    []
+  );
+
+  const assessmentColumns = useMemo<ColumnDef<AdminGovOverview['assessments'][number]>[]>(
+    () => [
+      {
+        accessorKey: 'orderId',
+        header: 'Order',
+        cell: ({ getValue }) => <span className="font-numeric">{String(getValue() ?? '')}</span>,
+      },
+      {
+        accessorFn: (row) => Number(row.tier),
+        id: 'tier',
+        header: 'Tier',
+        cell: ({ getValue }) => (
+          <span className="font-numeric tabular-nums">Gen {String(getValue() ?? 0)}</span>
+        ),
+      },
+      {
+        accessorKey: 'outcome',
+        header: 'Outcome',
+        cell: ({ getValue }) => <span className="font-semibold">{String(getValue() ?? '')}</span>,
+      },
+      {
+        accessorKey: 'reasonCode',
+        header: 'Reason',
+        cell: ({ getValue }) => (
+          <span className="text-muted-foreground">{String(getValue() ?? '')}</span>
+        ),
+      },
+      {
+        accessorFn: (row) => Number(row.allocatedKobo),
+        id: 'allocatedKobo',
+        header: 'Allocated',
+        cell: ({ getValue }) => (
+          <span className="font-numeric tabular-nums">
+            {formatKoboToNaira(Number(getValue() ?? 0))}
+          </span>
+        ),
+      },
+      {
+        accessorKey: 'assessedAt',
+        header: 'Assessed',
+        cell: ({ getValue }) => {
+          const val = String(getValue() ?? '');
+          return (
+            <span className="font-numeric text-muted-foreground tabular-nums">
+              {val ? new Date(val).toLocaleDateString() : '—'}
+            </span>
+          );
+        },
+      },
+    ],
+    []
+  );
+
+  const reconciliationColumns = useMemo<ColumnDef<AdminGovOverview['reconciliations'][number]>[]>(
+    () => [
+      {
+        accessorKey: 'reportType',
+        header: 'Period',
+        cell: ({ getValue }) => <span className="font-semibold">{String(getValue() ?? '')}</span>,
+      },
+      {
+        accessorFn: (row) => Number(row.totalCalculatedPoolKobo),
+        id: 'totalCalculatedPoolKobo',
+        header: 'Calculated Pool',
+        cell: ({ getValue }) => (
+          <span className="font-numeric tabular-nums">
+            {formatKoboToNaira(Number(getValue() ?? 0))}
+          </span>
+        ),
+      },
+      {
+        accessorFn: (row) => Number(row.totalLedgerAllocatedKobo),
+        id: 'totalLedgerAllocatedKobo',
+        header: 'Ledger Allocated',
+        cell: ({ getValue }) => (
+          <span className="font-numeric tabular-nums">
+            {formatKoboToNaira(Number(getValue() ?? 0))}
+          </span>
+        ),
+      },
+      {
+        accessorFn: (row) => Number(row.discrepancyKobo),
+        id: 'discrepancyKobo',
+        header: 'Discrepancy',
+        cell: ({ getValue }) => {
+          const val = Number(getValue() ?? 0);
+          return (
+            <span
+              className={`font-numeric tabular-nums ${
+                val !== 0 ? 'font-bold text-destructive' : ''
+              }`}
+            >
+              {formatKoboToNaira(val)}
+            </span>
+          );
+        },
+      },
+      {
+        accessorKey: 'status',
+        header: 'Status',
+        cell: ({ getValue }) => <span className="font-semibold">{String(getValue() ?? '')}</span>,
+      },
+      {
+        accessorKey: 'createdAt',
+        header: 'Run Date',
+        cell: ({ getValue }) => {
+          const val = String(getValue() ?? '');
+          return (
+            <span className="font-numeric text-muted-foreground tabular-nums">
+              {val ? new Date(val).toLocaleDateString() : '—'}
+            </span>
+          );
+        },
+      },
+    ],
+    []
+  );
 
   return (
     <section className="space-y-4 bg-card border border-border rounded-2xl p-5 sm:p-6">
@@ -281,40 +515,66 @@ export function AttributionCommissionAdminPanel() {
                 </div>
               </div>
 
-              <div className="overflow-x-auto border border-border rounded-xl">
-                <table className="w-full text-xs text-left">
-                  <thead className="bg-[#F7F5F0] dark:bg-[#222925] text-muted-foreground">
-                    <tr>
-                      <th className="px-3 py-2 font-semibold">Order</th>
-                      <th className="px-3 py-2 font-semibold">Merchandise</th>
-                      <th className="px-3 py-2 font-semibold">Pool (2%)</th>
-                      <th className="px-3 py-2 font-semibold">Tiers</th>
-                      <th className="px-3 py-2 font-semibold">Schedule</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-border">
-                    {(data?.calculations ?? []).slice(0, 10).map((calc) => (
-                      <tr key={calc.id}>
-                        <td className="px-3 py-2 font-numeric">{calc.orderId}</td>
-                        <td className="px-3 py-2 font-numeric tabular-nums">
-                          {formatKoboToNaira(Number(calc.eligibleMerchandiseKobo))}
-                        </td>
-                        <td className="px-3 py-2 font-numeric tabular-nums">
-                          {formatKoboToNaira(Number(calc.referralPoolKobo))}
-                        </td>
-                        <td className="px-3 py-2 font-numeric">{calc.activeGenerations}</td>
-                        <td className="px-3 py-2 text-muted-foreground">{calc.scheduleVersion}</td>
-                      </tr>
-                    ))}
-                    {(data?.calculations ?? []).length === 0 && (
-                      <tr>
-                        <td colSpan={5} className="px-3 py-6 text-center text-muted-foreground">
-                          No commission calculations recorded yet.
-                        </td>
-                      </tr>
-                    )}
-                  </tbody>
-                </table>
+              <div className="space-y-3">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {(
+                    [
+                      {
+                        id: 'calculations',
+                        label: `Calculations (${data?.calculations.length ?? 0})`,
+                      },
+                      {
+                        id: 'attributions',
+                        label: `Attributions (${data?.attributions.length ?? 0})`,
+                      },
+                      {
+                        id: 'assessments',
+                        label: `13-Tier Assessments (${data?.assessments.length ?? 0})`,
+                      },
+                    ] as const
+                  ).map((t) => (
+                    <button
+                      key={t.id}
+                      type="button"
+                      onClick={() => setOverviewTable(t.id)}
+                      className={`px-3 py-1.5 text-[11px] font-semibold rounded-lg border cursor-pointer transition-colors ${
+                        overviewTable === t.id
+                          ? 'bg-[#2E5339] text-[#FFFFFF] border-[#2E5339] dark:bg-[#3A6B49] dark:border-[#3A6B49]'
+                          : 'bg-card text-foreground border-border hover:bg-muted'
+                      }`}
+                    >
+                      {t.label}
+                    </button>
+                  ))}
+                </div>
+
+                {overviewTable === 'calculations' && (
+                  <GovernanceDataTable
+                    data={data?.calculations ?? []}
+                    columns={calculationColumns}
+                    searchPlaceholder="Search by order ID or schedule..."
+                    emptyMessage="No commission calculations recorded yet."
+                    initialSorting={[{ id: 'calculatedAt', desc: true }]}
+                  />
+                )}
+                {overviewTable === 'attributions' && (
+                  <GovernanceDataTable
+                    data={data?.attributions ?? []}
+                    columns={attributionColumns}
+                    searchPlaceholder="Search by order, origin, or status..."
+                    emptyMessage="No attribution snapshots recorded yet."
+                    initialSorting={[{ id: 'createdAt', desc: true }]}
+                  />
+                )}
+                {overviewTable === 'assessments' && (
+                  <GovernanceDataTable
+                    data={data?.assessments ?? []}
+                    columns={assessmentColumns}
+                    searchPlaceholder="Search by order, outcome, or reason..."
+                    emptyMessage="No tier eligibility assessments recorded yet."
+                    initialSorting={[{ id: 'assessedAt', desc: true }]}
+                  />
+                )}
               </div>
             </div>
           )}
@@ -722,43 +982,13 @@ export function AttributionCommissionAdminPanel() {
                 </div>
               </div>
 
-              <div className="overflow-x-auto border border-border rounded-xl">
-                <table className="w-full text-xs text-left">
-                  <thead className="bg-[#F7F5F0] dark:bg-[#222925] text-muted-foreground">
-                    <tr>
-                      <th className="px-3 py-2 font-semibold">Period</th>
-                      <th className="px-3 py-2 font-semibold">Calculated Pool</th>
-                      <th className="px-3 py-2 font-semibold">Ledger Allocated</th>
-                      <th className="px-3 py-2 font-semibold">Discrepancy</th>
-                      <th className="px-3 py-2 font-semibold">Status</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-border">
-                    {(data?.reconciliations ?? []).slice(0, 10).map((rec) => (
-                      <tr key={rec.id}>
-                        <td className="px-3 py-2">{rec.reportType}</td>
-                        <td className="px-3 py-2 font-numeric tabular-nums">
-                          {formatKoboToNaira(Number(rec.totalCalculatedPoolKobo))}
-                        </td>
-                        <td className="px-3 py-2 font-numeric tabular-nums">
-                          {formatKoboToNaira(Number(rec.totalLedgerAllocatedKobo))}
-                        </td>
-                        <td className="px-3 py-2 font-numeric tabular-nums">
-                          {formatKoboToNaira(Number(rec.discrepancyKobo))}
-                        </td>
-                        <td className="px-3 py-2 font-semibold">{rec.status}</td>
-                      </tr>
-                    ))}
-                    {(data?.reconciliations ?? []).length === 0 && (
-                      <tr>
-                        <td colSpan={5} className="px-3 py-6 text-center text-muted-foreground">
-                          No reconciliation reports generated yet.
-                        </td>
-                      </tr>
-                    )}
-                  </tbody>
-                </table>
-              </div>
+              <GovernanceDataTable
+                data={data?.reconciliations ?? []}
+                columns={reconciliationColumns}
+                searchPlaceholder="Search by period or status..."
+                emptyMessage="No reconciliation reports generated yet."
+                initialSorting={[{ id: 'createdAt', desc: true }]}
+              />
             </div>
           )}
         </>
