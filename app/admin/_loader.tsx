@@ -47,8 +47,13 @@ export async function renderAdminPage(section: AdminSection) {
     }
   }
 
+  const viewKey = `${section}:${identity?.userId ?? 'anon'}:${
+    mfaRequired ? 'mfa-locked' : initialAdminData ? 'admin-ready' : 'admin-denied'
+  }`;
+
   return (
     <AdminConsoleView
+      key={viewKey}
       initialSection={section}
       authenticated={snapshot.authenticated}
       initialAdminData={initialAdminData}
