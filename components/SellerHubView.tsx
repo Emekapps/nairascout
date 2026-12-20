@@ -129,7 +129,18 @@ interface SellerHubViewProps {
   activeSubTab?: SellerHubTab;
   onSubTabChange?: (tab: SellerHubTab) => void;
   onAdvanceOrder: (orderId: string, nextStatus: OrderFulfilmentStatus) => Promise<void>;
-  onPublishListing: (listingId: string) => Promise<void>;
+  onPublishListing: (
+    listingId: string
+  ) => Promise<
+    | {
+        ok: boolean;
+        error?: string;
+        status?: string;
+        moderationStatus?: string;
+        message?: string;
+      }
+    | void
+  >;
   onWithdrawListing?: (listingId: string) => Promise<void>;
   onUpdateListing?: (
     listingId: string,
@@ -254,6 +265,10 @@ export default function SellerHubView({
     type: 'ok' | 'err';
     text: string;
   } | null>(null);
+  const [publishingListingId, setPublishingListingId] = useState<string | null>(null);
+  const [publishFeedbackByListingId, setPublishFeedbackByListingId] = useState<
+    Record<string, { type: 'ok' | 'err'; text: string }>
+  >({});
 
   const activeCategoryNames =
     snapshot.categories && snapshot.categories.length > 0
@@ -1790,29 +1805,82 @@ export default function SellerHubView({
                       lst.status === 'SUSPENDED') && (
                       <button
                         type="button"
-                        disabled={!canPublishNow}
+                        disabled={!canPublishNow || publishingListingId === lst.id}
                         title={
                           canPublishNow
                             ? 'Publish listing to Marketplace (consumes 1 monthly publication)'
                             : 'SELLER verification must be VERIFIED and Seller status ACTIVE before publishing'
                         }
-                        onClick={() => onPublishListing(lst.id)}
+                        onClick={async () => {
+                          setPublishingListingId(lst.id);
+                          setPublishFeedbackByListingId((prev) => {
+                            if (!prev[lst.id]) return prev;
+                            const next = { ...prev };
+                            delete next[lst.id];
+                            return next;
+                          });
+                          try {
+                            const result = await onPublishListing(lst.id);
+                            if (result && !result.ok) {
+                              setPublishFeedbackByListingId((prev) => ({
+                                ...prev,
+                                [lst.id]: {
+                                  type: 'err',
+                                  text:
+                                    result.error ||
+                                    'Listing could not be published. Check eligibility and try again.',
+                                },
+                              }));
+                            } else if (result?.ok) {
+                              setPublishFeedbackByListingId((prev) => ({
+                                ...prev,
+                                [lst.id]: {
+                                  type: 'ok',
+                                  text: result.message || 'Listing published to Marketplace.',
+                                },
+                              }));
+                            }
+                          } finally {
+                            setPublishingListingId((curr) => (curr === lst.id ? null : curr));
+                          }
+                        }}
                         className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-primary-foreground bg-primary border border-primary-border rounded-xl hover:bg-primary/90 disabled:opacity-45 cursor-pointer"
                       >
-                        {canPublishNow ? (
+                        {publishingListingId === lst.id ? (
+                          <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
+                        ) : canPublishNow ? (
                           <ShieldCheck className="w-3.5 h-3.5" aria-hidden="true" />
                         ) : (
                           <Lock className="w-3.5 h-3.5" aria-hidden="true" />
                         )}
-                        {lst.status === 'DRAFT'
-                          ? 'Publish Listing'
-                          : lst.status === 'SUSPENDED'
-                            ? 'Reactivate'
-                            : 'Republish'}
+                        {publishingListingId === lst.id
+                          ? lst.status === 'DRAFT'
+                            ? 'Publishing...'
+                            : lst.status === 'SUSPENDED'
+                              ? 'Reactivating...'
+                              : 'Republishing...'
+                          : lst.status === 'DRAFT'
+                            ? 'Publish Listing'
+                            : lst.status === 'SUSPENDED'
+                              ? 'Reactivate'
+                              : 'Republish'}
                       </button>
                     )}
                   </div>
                 </div>
+
+                {publishFeedbackByListingId[lst.id] && (
+                  <div
+                    role="alert"
+                    className={`rounded-xl border px-3 py-2 text-xs font-medium ${
+                      publishFeedbackByListingId[lst.id].type === 'ok'
+                        ? 'bg-[#F2F6F2] border-[#5C7C5D]/35 text-[#2E5339] dark:bg-[#1F2E24] dark:text-[#6E9470]'
+                        : 'bg-destructive/10 border-destructive/30 text-destructive'
+                    }`}
+                  >
+                    {publishFeedbackByListingId[lst.id].text}
+                  </div>
+                )}
 
                 {historyOpenListingId === lst.id && (
                   <div className="p-4 rounded-xl border border-border bg-muted/30 space-y-3 text-xs">

@@ -8557,10 +8557,22 @@ export async function publishSellerListingById(
       .from(sellerProfiles)
       .where(eq(sellerProfiles.id, listing.sellerProfileId))
       .limit(1);
-    if (sellerRow) {
-      await reconcileSellerSubscriptionLifecycleTx(tx, sellerRow);
-    }
-    const ctx = await loadDbAuthContext(actorUserId);
+    const activeSellerRow = sellerRow
+      ? await reconcileSellerSubscriptionLifecycleTx(tx, sellerRow)
+      : null;
+    const rawCtx = await loadDbAuthContext(actorUserId);
+    const ctx =
+      rawCtx && rawCtx.seller && activeSellerRow
+        ? {
+            ...rawCtx,
+            seller: {
+              ...rawCtx.seller,
+              sellerStatus: normalizeSellerStatus(activeSellerRow.sellerStatus),
+              subscriptionPlan: activeSellerRow.subscriptionPlan as SubscriptionPlan,
+              subscriptionStatus: normalizeSubscriptionStatus(activeSellerRow.subscriptionStatus),
+            },
+          }
+        : rawCtx;
 
     const sellerListings = await tx
       .select()
@@ -8569,10 +8581,10 @@ export async function publishSellerListingById(
 
     const lagosMonth = getLagosBillingMonth();
     const cycleWindow = getSellerPublicationCycleWindow({
-      subscriptionPlan: (sellerRow?.subscriptionPlan as SubscriptionPlan) ?? 'STARTER',
-      subscriptionStartedAt: sellerRow?.subscriptionStartedAt ?? null,
-      subscriptionExpiresAt: sellerRow?.subscriptionExpiresAt ?? null,
-      createdAt: sellerRow?.createdAt ?? null,
+      subscriptionPlan: (activeSellerRow?.subscriptionPlan as SubscriptionPlan) ?? 'STARTER',
+      subscriptionStartedAt: activeSellerRow?.subscriptionStartedAt ?? null,
+      subscriptionExpiresAt: activeSellerRow?.subscriptionExpiresAt ?? null,
+      createdAt: activeSellerRow?.createdAt ?? null,
     });
     const pubEvents = await tx
       .select({ id: listingPublicationEvents.id })
@@ -8597,18 +8609,24 @@ export async function publishSellerListingById(
 
     if (listing.status === 'PUBLISHED') {
       return mapListingRowToDto(listing, {
-        sellerLogoUrl: sellerRow?.logoUrl ?? null,
+        sellerLogoUrl: activeSellerRow?.logoUrl ?? null,
         hasActiveSellerBadge: true,
         isSellerVerified: true,
-        isStorePaused: Boolean(sellerRow?.isStorePaused),
-        storePauseReason: sellerRow?.storePauseReason ?? null,
-        storeReopenAt: sellerRow?.storeReopenAt?.toISOString() ?? null,
-        fallbackSellerLga: sellerRow?.sellerLga ?? null,
+        isStorePaused: Boolean(activeSellerRow?.isStorePaused),
+        storePauseReason: activeSellerRow?.storePauseReason ?? null,
+        storeReopenAt: activeSellerRow?.storeReopenAt?.toISOString() ?? null,
+        fallbackSellerLga: activeSellerRow?.sellerLga ?? null,
       });
     }
 
     // NS-PRD8-003: Require at least 1 real uploaded product image before publishing
-    const realImages = sanitizeListingImageUrls(listing.imageUrls).filter(
+    const rawCandidateImages =
+      Array.isArray(listing.imageUrls) && listing.imageUrls.length > 0
+        ? listing.imageUrls
+        : listing.imageUrl
+          ? [listing.imageUrl]
+          : [];
+    const realImages = sanitizeListingImageUrls(rawCandidateImages).filter(
       (u) => !u.includes('picsum.photos')
     );
     if (realImages.length === 0) {

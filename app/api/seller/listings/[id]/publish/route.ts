@@ -4,6 +4,7 @@ import {
   extractSessionIdentityFromRequest,
   verifyMutationOrigin,
 } from '@/lib/auth/session';
+import { formatPostgresError } from '@/lib/db';
 import {
   getNairaScoutSnapshot,
   publishSellerListingById,
@@ -35,6 +36,11 @@ export async function POST(
     if (err instanceof AuthorizationError) {
       return NextResponse.json({ error: err.message, code: err.code }, { status: err.statusCode });
     }
-    return NextResponse.json({ error: 'Failed to publish listing.' }, { status: 400 });
+    const formatted = formatPostgresError(err);
+    console.error('[POST /api/seller/listings/[id]/publish] Failed:', formatted.summary, err);
+    return NextResponse.json(
+      { error: formatted.message || 'Failed to publish listing.' },
+      { status: 400 }
+    );
   }
 }

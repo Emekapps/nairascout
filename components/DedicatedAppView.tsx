@@ -122,7 +122,15 @@ export default function DedicatedAppView({
       },
       body: method === 'DELETE' ? undefined : JSON.stringify(body ?? {}),
     });
-    const data = await res.json();
+    const rawText = await res.text();
+    let data: Record<string, any> = {};
+    if (rawText) {
+      try {
+        data = JSON.parse(rawText);
+      } catch {
+        data = { error: res.ok ? undefined : `Request failed (HTTP ${res.status}).` };
+      }
+    }
     if (!res.ok) {
       showFeedback('err', data.error || 'Action could not be completed.');
       return null;
@@ -216,10 +224,61 @@ export default function DedicatedAppView({
   };
 
   const handlePublishListing = async (listingId: string) => {
-    const data = await callJsonApi(`/api/seller/listings/${encodeURIComponent(listingId)}/publish`, {});
-    if (data?.listing) {
+    try {
+      const res = await fetch(`/api/seller/listings/${encodeURIComponent(listingId)}/publish`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Requested-With': 'NairaScout',
+        },
+        body: JSON.stringify({}),
+      });
+      const rawText = await res.text();
+      let data: Record<string, any> = {};
+      if (rawText) {
+        try {
+          data = JSON.parse(rawText);
+        } catch {
+          data = {};
+        }
+      }
+      if (!res.ok) {
+        const message = data.error || `Could not publish listing (HTTP ${res.status}).`;
+        showFeedback('err', message);
+        return { ok: false, error: message };
+      }
+      if (data.snapshot) {
+        setSnapshot(data.snapshot);
+      }
+      if (!data.listing) {
+        const message = 'Listing could not be published. Please try again.';
+        showFeedback('err', message);
+        return { ok: false, error: message };
+      }
       invalidateScoutQueries();
-      showFeedback('ok', `Listing "${data.listing.title}" published to Marketplace.`);
+      if (data.listing.status !== 'PUBLISHED') {
+        const message =
+          data.listing.moderationStatus === 'PENDING_REVIEW'
+            ? `Listing "${data.listing.title}" was submitted for moderation review and is not live yet.`
+            : `Listing "${data.listing.title}" remained ${data.listing.status}.`;
+        showFeedback('err', message);
+        return {
+          ok: false,
+          error: message,
+          status: data.listing.status,
+          moderationStatus: data.listing.moderationStatus,
+        };
+      }
+      const message = `Listing "${data.listing.title}" published to Marketplace.`;
+      showFeedback('ok', message);
+      return { ok: true, status: data.listing.status, message };
+    } catch (err) {
+      const message =
+        err instanceof Error && err.message
+          ? err.message
+          : 'Network error while publishing listing.';
+      showFeedback('err', message);
+      return { ok: false, error: message };
     }
   };
 
