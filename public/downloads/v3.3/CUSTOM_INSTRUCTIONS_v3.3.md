@@ -47,7 +47,7 @@
   * **Light Mode:** Page canvas Warm Ivory (`#FBF7F2`), Cards `#FFFFFF`, Secondary/Selector boxes `#F7F5F0`, Media backdrops `#EDE4D7`, Primary Title text `#1E241E`, Body/Paragraph text `#596059`, Borders `#E2DDD5` (`1px`), Highlighted Pills `#2E5339` (Deep Forest Olive) + `#FFFFFF` text, Unhighlighted Pills `#FFFFFF` with `1px solid #E2DDD5` border.
   * **Dark Mode:** Page canvas `#121614` (Deep Forest Charcoal), Cards `#1A201D`, Secondary/Selector boxes `#222925`, Media backdrops `#262E2A`, Primary Title text `#F4F2ED`, Body/Paragraph text `#B2B8B2`, Borders `#2E3631`, Highlighted Pills `#3A6B49` + `#FFFFFF` text.
   * **Action & Semantic Accents:**
-    * **`BUY` / `BUY DIRECT` buttons:** Rich Saddle Bronze `#6B4214` (Dark Mode `#8A5820`) + `#FFFFFF` text.
+    * **`BUY` / `BUY DIRECT` buttons:** Black `#000000` + `#FFFFFF` text (Light Mode); White `#FFFFFF` + `#000000` text (Dark Mode).
     * **`SHARE` buttons (formerly `REFER`):** Deep Forest Olive `#2E5339` (Dark Mode `#3A6B49`) + `#FFFFFF` text.
     * **Selected Borders, Checkmarks, Unread Dots & Positive Badges:** Sage Olive `#5C7C5D` (Dark Mode `#6E9470`) with `#F2F6F2` (`dark:#1F2E24`) selected fill wash.
     * **Status & Theme Dots:** Deep Emerald (`#047857`) Active dot on bottom-right of user avatar in Accounts drawer; Medium Emerald (`#10B981`) Active dot on bottom-right of Seller business logo (in Seller Hub AND on Feed Product Cards); Warm Ochre Gold (`#C88A2B`) eyebrow/star accents; Yellow Sun (`#EAB308`) for Light Mode; Silver Moon (`#CBD5E1`) for Dark Mode; destructive red (`bg-destructive text-destructive-foreground`) for `Sign out`, `Open Closure Flow`, and `Close Seller Only`.

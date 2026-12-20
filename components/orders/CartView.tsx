@@ -671,7 +671,7 @@ export default function CartView({
             <div className="flex flex-wrap gap-3">
               <Link
                 href="/orders"
-                className="px-4 py-2.5 rounded-xl bg-[#6B4214] dark:bg-[#8A5820] text-white text-xs font-bold uppercase tracking-wider"
+                className="px-4 py-2.5 rounded-xl bg-primary text-primary-foreground text-xs font-bold uppercase tracking-wider"
               >
                 View All My Orders
               </Link>
@@ -898,7 +898,7 @@ export default function CartView({
                               type="button"
                               disabled={busyKey === `direct-${item.id}`}
                               onClick={() => handleSwitchItemToDirect(item)}
-                              className="px-2.5 py-1 rounded-lg bg-[#6B4214] dark:bg-[#8A5820] text-white font-semibold cursor-pointer shrink-0"
+                              className="px-2.5 py-1 rounded-lg bg-primary text-primary-foreground font-semibold cursor-pointer shrink-0"
                             >
                               Switch to Direct
                             </button>
@@ -1202,7 +1202,7 @@ export default function CartView({
                         uncoveredSellerItems.length > 0
                       }
                       onClick={handleConfirmOrders}
-                      className="w-full h-11 px-4 rounded-xl bg-[#6B4214] dark:bg-[#8A5820] text-white text-xs font-bold uppercase tracking-wider hover:opacity-95 disabled:opacity-45 cursor-pointer"
+                      className="w-full h-11 px-4 rounded-xl bg-primary text-primary-foreground text-xs font-bold uppercase tracking-wider hover:opacity-95 disabled:opacity-45 cursor-pointer"
                     >
                       {busyKey === 'confirm-orders'
                         ? 'Placing Orders...'

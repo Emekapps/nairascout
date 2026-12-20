@@ -17,10 +17,10 @@
   --sidebar-foreground: #596059;
   --sidebar-border: #E2DDD5;
 
-  /* Primary CTA (BUY DIRECT / BUY): Rich Saddle Bronze */
-  --primary: #6B4214;
+  /* Primary CTA (BUY DIRECT / BUY): Black (Light Mode) */
+  --primary: #000000;
   --primary-foreground: #FFFFFF;
-  --primary-border: #6B4214;
+  --primary-border: #000000;
 
   --commerce: #000000;
   --commerce-foreground: #FFFFFF;
@@ -73,10 +73,10 @@
   --sidebar-foreground: #B2B8B2;
   --sidebar-border: #2E3631;
 
-  /* Primary CTA (BUY DIRECT / BUY): Warm Amber Bronze */
-  --primary: #8A5820;
-  --primary-foreground: #FFFFFF;
-  --primary-border: #8A5820;
+  /* Primary CTA (BUY DIRECT / BUY): White (Dark Mode) */
+  --primary: #FFFFFF;
+  --primary-foreground: #000000;
+  --primary-border: #FFFFFF;
 
   --commerce: #FFFFFF;
   --commerce-foreground: #000000;

@@ -942,7 +942,7 @@ export function AttributionCommissionAdminPanel() {
                       'Partial refund reversal applied (already-Paid items recorded as payout offsets).'
                     )
                   }
-                  className="px-3.5 py-2 text-xs font-semibold rounded-lg bg-[#6B4214] text-[#FFFFFF] disabled:opacity-50 cursor-pointer"
+                  className="px-3.5 py-2 text-xs font-semibold rounded-lg bg-primary text-primary-foreground disabled:opacity-50 cursor-pointer"
                 >
                   Apply Proportionate Reversal
                 </button>
