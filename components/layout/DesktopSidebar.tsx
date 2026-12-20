@@ -205,7 +205,10 @@ export function DesktopSidebar({
           <p className="px-3 pb-1 text-[11px] font-sans font-semibold uppercase tracking-wider text-muted-foreground">
             Wallet &amp; Ledger
           </p>
-          <Link href="/wallet" className={linkClass(pathname === '/wallet')}>
+          <Link
+            href="/wallet"
+            className={linkClass(pathname === '/wallet' || pathname === '/wallet/withdraw')}
+          >
             <span className="flex items-center gap-3 min-w-0">
               <Wallet className="w-4 h-4 shrink-0" aria-hidden="true" />
               <span className="truncate">Wallet</span>

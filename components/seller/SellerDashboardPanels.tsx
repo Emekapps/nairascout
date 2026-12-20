@@ -62,6 +62,52 @@ export function SellerOverviewPanel({
 
   return (
     <div className="space-y-6">
+      {/* 0. Focused Next-Action Jump Cards */}
+      <section className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+        <Link
+          href="/seller/orders"
+          className="rounded-2xl border border-border bg-card hover:bg-muted/50 p-4 flex items-center justify-between gap-3 transition-colors"
+        >
+          <div>
+            <p className="text-[11px] font-medium text-muted-foreground">Fulfilment Queue</p>
+            <p className="font-sans text-sm font-bold text-foreground mt-0.5">
+              Orders to Fulfil ({orderSummary.openOrdersCount})
+            </p>
+          </div>
+          <span className="text-xs font-semibold text-[#2E5339] dark:text-[#6E9470] shrink-0">
+            Open →
+          </span>
+        </Link>
+        <Link
+          href="/seller/listings"
+          className="rounded-2xl border border-border bg-card hover:bg-muted/50 p-4 flex items-center justify-between gap-3 transition-colors"
+        >
+          <div>
+            <p className="text-[11px] font-medium text-muted-foreground">Catalogue</p>
+            <p className="font-sans text-sm font-bold text-foreground mt-0.5">
+              Manage Listings ({productSummary.activeListingsUsed})
+            </p>
+          </div>
+          <span className="text-xs font-semibold text-[#2E5339] dark:text-[#6E9470] shrink-0">
+            Open →
+          </span>
+        </Link>
+        <Link
+          href="/seller/listings/new"
+          className="rounded-2xl border border-[#2E5339]/30 bg-[#F2F6F2] dark:bg-[#1F2E24] hover:opacity-90 p-4 flex items-center justify-between gap-3 transition-opacity"
+        >
+          <div>
+            <p className="text-[11px] font-medium text-[#2E5339] dark:text-[#6E9470]">Quick Publish</p>
+            <p className="font-sans text-sm font-bold text-foreground mt-0.5">
+              + Create New Listing
+            </p>
+          </div>
+          <span className="text-xs font-semibold text-[#2E5339] dark:text-[#6E9470] shrink-0">
+            Start →
+          </span>
+        </Link>
+      </section>
+
       {/* 1. Primary KPI Grid (Role-Aware) */}
       <section className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
         <div className="rounded-2xl border border-border bg-card p-5 shadow-xs">

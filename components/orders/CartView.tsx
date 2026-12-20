@@ -91,6 +91,9 @@ export default function CartView({
 
   const [busyKey, setBusyKey] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
+  const [checkoutStep, setCheckoutStep] = useState<1 | 2>(() =>
+    initialCheckoutSession?.status === 'ACTIVE' ? 2 : 1
+  );
 
   const [searchQuery, setSearchQuery] = useState('');
 
@@ -704,9 +707,36 @@ export default function CartView({
             </div>
           </div>
         ) : (
+          <div className="space-y-5">
+            {/* Focused 2-Step Indicator */}
+            <div className="flex items-center gap-2 p-1.5 bg-[#F7F5F0] dark:bg-[#222925] border border-border rounded-2xl w-fit text-xs">
+              <button
+                type="button"
+                onClick={() => setCheckoutStep(1)}
+                className={`px-3.5 py-2 rounded-xl font-semibold transition-colors cursor-pointer ${
+                  checkoutStep === 1
+                    ? 'bg-[#2E5339] dark:bg-[#3A6B49] text-white shadow-xs'
+                    : 'text-muted-foreground hover:text-foreground'
+                }`}
+              >
+                1. Review Cart ({cart.totalUnits})
+              </button>
+              <button
+                type="button"
+                onClick={() => setCheckoutStep(2)}
+                className={`px-3.5 py-2 rounded-xl font-semibold transition-colors cursor-pointer ${
+                  checkoutStep === 2
+                    ? 'bg-[#2E5339] dark:bg-[#3A6B49] text-white shadow-xs'
+                    : 'text-muted-foreground hover:text-foreground'
+                }`}
+              >
+                2. Delivery &amp; Confirm
+              </button>
+            </div>
+
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-            {/* Left Column: Seller-Grouped Cart Items */}
-            <div className="lg:col-span-7 space-y-4">
+            {/* Step 1: Seller-Grouped Cart Items */}
+            <div className={checkoutStep === 1 ? 'lg:col-span-8 space-y-4' : 'hidden'}>
               {(cart.hasPriceChanges || cart.hasAvailabilityIssues || cart.hasExpiredReferrals) && (
                 <div className="p-4 rounded-2xl border border-amber-500/40 bg-amber-500/10 text-xs text-amber-900 dark:text-amber-200 flex items-start gap-2.5">
                   <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" />
@@ -881,8 +911,53 @@ export default function CartView({
               ))}
             </div>
 
-            {/* Right Column: Delivery Address & Consolidated Checkout Session */}
-            <aside className="lg:col-span-5 space-y-4">
+            {/* Step 1 Compact Subtotal & Next CTA */}
+            {checkoutStep === 1 && (
+              <aside className="lg:col-span-4 space-y-4">
+                <section className="bg-card border border-border rounded-2xl p-5 space-y-4">
+                  <h2 className="font-sans text-base font-bold text-foreground">Order Subtotal</h2>
+                  <div className="space-y-2 text-xs">
+                    <div className="flex justify-between text-muted-foreground">
+                      <span>Items ({cart.totalUnits} units)</span>
+                      <span className="font-numeric font-semibold text-foreground tabular-nums">
+                        {formatKoboToNaira(cart.merchandiseSubtotalKobo)}
+                      </span>
+                    </div>
+                    <div className="flex justify-between text-muted-foreground">
+                      <span>Estimated Delivery</span>
+                      <span className="font-numeric font-semibold text-foreground tabular-nums">
+                        {formatKoboToNaira(displayedDeliveryKobo)}
+                      </span>
+                    </div>
+                    <div className="flex justify-between pt-2 border-t border-border text-sm font-bold text-foreground">
+                      <span>Estimated Total</span>
+                      <span className="font-numeric tabular-nums">
+                        {formatKoboToNaira(displayedTotalKobo)}
+                      </span>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    disabled={isSuspended || cart.hasAvailabilityIssues || cart.hasExpiredReferrals}
+                    onClick={() => setCheckoutStep(2)}
+                    className="w-full h-11 px-4 rounded-xl bg-[#2E5339] dark:bg-[#3A6B49] text-white text-xs font-bold uppercase tracking-wider hover:opacity-95 disabled:opacity-45 cursor-pointer"
+                  >
+                    Proceed to Delivery →
+                  </button>
+                </section>
+              </aside>
+            )}
+
+            {/* Step 2: Delivery Address & Consolidated Checkout Session */}
+            <aside className={checkoutStep === 2 ? 'lg:col-span-8 lg:col-start-3 space-y-4' : 'hidden'}>
+              <button
+                type="button"
+                onClick={() => setCheckoutStep(1)}
+                className="inline-flex items-center gap-1.5 text-xs font-semibold text-muted-foreground hover:text-foreground cursor-pointer"
+              >
+                <ArrowLeft className="w-3.5 h-3.5" aria-hidden="true" />
+                Back to Cart Items ({cart.totalUnits})
+              </button>
               <section className="bg-card border border-border rounded-2xl p-5 space-y-4">
                 <h2 className="font-sans text-base font-bold text-foreground">
                   Delivery &amp; Checkout Summary
@@ -1162,6 +1237,7 @@ export default function CartView({
                 </div>
               </section>
             </aside>
+          </div>
           </div>
         )}
       </div>

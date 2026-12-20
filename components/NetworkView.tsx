@@ -103,6 +103,7 @@ export default function NetworkView({
 }: NetworkViewProps) {
   const [localSubTab, setLocalSubTab] = useState<NetworkSubTab>('explorer');
   const [inviteSubTab, setInviteSubTab] = useState<'received' | 'sent'>('received');
+  const [scoutsTab, setScoutsTab] = useState<'contacts' | 'invite' | 'requests'>('contacts');
   const [localScoutSearch, setLocalScoutSearch] = useState('');
 
   const forcedSubTab: NetworkSubTab | null =
@@ -742,9 +743,58 @@ export default function NetworkView({
                 : 'grid grid-cols-1 lg:grid-cols-12 gap-8'
             }
           >
+            {viewMode === 'scouts' && (
+              <div className="flex flex-wrap items-center gap-1.5 p-1 bg-[#F7F5F0] dark:bg-[#222925] border border-border rounded-xl w-max max-w-full text-xs">
+                <button
+                  type="button"
+                  onClick={() => setScoutsTab('contacts')}
+                  className={`px-3.5 py-2 rounded-lg transition-colors whitespace-nowrap cursor-pointer border ${
+                    scoutsTab === 'contacts'
+                      ? 'bg-[#2E5339] text-[#FFFFFF] border-[#2E5339] dark:bg-[#3A6B49] dark:border-[#3A6B49] font-semibold shadow-sm'
+                      : 'bg-card text-foreground border-border font-medium hover:opacity-90'
+                  }`}
+                >
+                  My Scouts ({snapshot.scoutsList.length})
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setScoutsTab('invite')}
+                  className={`px-3.5 py-2 rounded-lg transition-colors whitespace-nowrap cursor-pointer border ${
+                    scoutsTab === 'invite'
+                      ? 'bg-[#2E5339] text-[#FFFFFF] border-[#2E5339] dark:bg-[#3A6B49] dark:border-[#3A6B49] font-semibold shadow-sm'
+                      : 'bg-card text-foreground border-border font-medium hover:opacity-90'
+                  }`}
+                >
+                  Find &amp; Invite
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setScoutsTab('requests')}
+                  className={`px-3.5 py-2 rounded-lg transition-colors whitespace-nowrap cursor-pointer border ${
+                    scoutsTab === 'requests'
+                      ? 'bg-[#2E5339] text-[#FFFFFF] border-[#2E5339] dark:bg-[#3A6B49] dark:border-[#3A6B49] font-semibold shadow-sm'
+                      : 'bg-card text-foreground border-border font-medium hover:opacity-90'
+                  }`}
+                >
+                  Requests ({receivedInvites.length + sentInvites.length})
+                </button>
+              </div>
+            )}
+
             {/* Active Contacts & Sanitized Scout Directory Search */}
-            <div className={viewMode === 'scouts' ? 'space-y-6' : 'lg:col-span-7 space-y-8'}>
-              <ScoutReferralCodeCard authenticated={snapshot.authenticated} />
+            <div
+              className={
+                viewMode === 'scouts'
+                  ? scoutsTab === 'requests'
+                    ? 'hidden'
+                    : 'space-y-6'
+                  : 'lg:col-span-7 space-y-8'
+              }
+            >
+              {(viewMode !== 'scouts' || scoutsTab === 'invite') && (
+                <ScoutReferralCodeCard authenticated={snapshot.authenticated} />
+              )}
+              {(viewMode !== 'scouts' || scoutsTab === 'contacts') && (
               <section className="space-y-4">
                 <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-1">
                   <h2 className="font-sans text-lg font-bold text-foreground">
@@ -893,8 +943,11 @@ export default function NetworkView({
                   )}
                 </div>
               </section>
+              )}
 
               {/* NS-PRD11-002 (B4): Dismissible Suggested Scouts (strictly PUBLIC operational accounts) */}
+              {(viewMode !== 'scouts' || scoutsTab === 'invite') && (
+              <>
               {visibleSuggestedScouts.length > 0 && (
                 <section className="space-y-3">
                   <div className="flex items-center justify-between gap-2">
@@ -1303,10 +1356,20 @@ export default function NetworkView({
                   )}
                 </div>
               </section>
+              </>
+              )}
             </div>
 
             {/* Pending Invitations (Received / Sent) + Privacy Controls */}
-            <div className={viewMode === 'scouts' ? 'space-y-6' : 'lg:col-span-5 space-y-6'}>
+            <div
+              className={
+                viewMode === 'scouts'
+                  ? scoutsTab === 'requests'
+                    ? 'space-y-6'
+                    : 'hidden'
+                  : 'lg:col-span-5 space-y-6'
+              }
+            >
               <div className="bg-card border border-border rounded-2xl p-5 space-y-4">
                 <div className="flex items-center justify-between gap-2">
                   <h3 className="font-sans text-base font-semibold text-foreground">

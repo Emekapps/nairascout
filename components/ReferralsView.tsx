@@ -81,6 +81,7 @@ export default function ReferralsView({
   const [searchQuery, setSearchQuery] = useState('');
   const [inboxFilter, setInboxFilter] = useState<InboxFilter>('all');
   const [inboxPage, setInboxPage] = useState(1);
+  const [sentSubTab, setSentSubTab] = useState<'history' | 'analytics'>('history');
 
   const [analyticsPeriod, setAnalyticsPeriod] = useState<ReferralAnalyticsPeriod>('30d');
   const [customStart, setCustomStart] = useState('');
@@ -790,7 +791,36 @@ export default function ReferralsView({
             </div>
           ) : (
             <>
+              {viewMode === 'sent' && (
+                <div className="flex items-center gap-1.5 p-1 bg-[#F7F5F0] dark:bg-[#222925] border border-border rounded-xl w-max text-xs">
+                  <button
+                    type="button"
+                    onClick={() => setSentSubTab('history')}
+                    className={`px-3.5 py-2 rounded-lg transition-colors whitespace-nowrap cursor-pointer border ${
+                      sentSubTab === 'history'
+                        ? 'bg-[#2E5339] text-[#FFFFFF] border-[#2E5339] dark:bg-[#3A6B49] dark:border-[#3A6B49] font-semibold shadow-sm'
+                        : 'bg-card text-foreground border-border font-medium hover:opacity-90'
+                    }`}
+                  >
+                    Sent History ({snapshot.sentReferrals.length})
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setSentSubTab('analytics')}
+                    className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg transition-colors whitespace-nowrap cursor-pointer border ${
+                      sentSubTab === 'analytics'
+                        ? 'bg-[#2E5339] text-[#FFFFFF] border-[#2E5339] dark:bg-[#3A6B49] dark:border-[#3A6B49] font-semibold shadow-sm'
+                        : 'bg-card text-foreground border-border font-medium hover:opacity-90'
+                    }`}
+                  >
+                    <BarChart3 className="w-3.5 h-3.5" aria-hidden="true" />
+                    Performance Analytics
+                  </button>
+                </div>
+              )}
+
               {/* NS-PRD12-015 (12.20): Africa/Lagos Referral Analytics Dashboard */}
+              {(viewMode !== 'sent' || sentSubTab === 'analytics') && (
               <div className="bg-card border border-border rounded-2xl p-5 space-y-4">
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                   <div className="flex items-center gap-2">
@@ -933,7 +963,9 @@ export default function ReferralsView({
                   </div>
                 )}
               </div>
+              )}
 
+              {(viewMode !== 'sent' || sentSubTab === 'history') && (
               <div className="bg-card border border-border rounded-2xl overflow-x-auto">
                 {filteredSent.length === 0 ? (
                   <div className="p-8 text-center text-sm text-muted-foreground">
@@ -1038,6 +1070,7 @@ export default function ReferralsView({
                   </table>
                 )}
               </div>
+              )}
             </>
           )}
         </section>

@@ -1309,6 +1309,30 @@ export default function AdminConsoleView({
                 </Link>
               </div>
               <div className="bg-card border border-border rounded-2xl p-5">
+                <p className="text-xs text-muted-foreground">Users &amp; Restrictions</p>
+                <p className="mt-1 font-numeric text-3xl font-bold text-foreground tabular-nums">
+                  {adminData.users.length}
+                </p>
+                <Link
+                  href="/admin/users"
+                  className="mt-3 inline-block text-xs font-semibold text-foreground hover:underline"
+                >
+                  Manage Users →
+                </Link>
+              </div>
+              <div className="bg-card border border-border rounded-2xl p-5">
+                <p className="text-xs text-muted-foreground">Attribution &amp; Commissions</p>
+                <p className="mt-1 font-sans text-sm font-bold text-[#2E5339] dark:text-[#6E9470] pt-2">
+                  13-Tier Engine
+                </p>
+                <Link
+                  href="/admin/attribution"
+                  className="mt-3 inline-block text-xs font-semibold text-foreground hover:underline"
+                >
+                  Open Governance →
+                </Link>
+              </div>
+              <div className="bg-card border border-border rounded-2xl p-5">
                 <p className="text-xs text-muted-foreground">Audit Log Events</p>
                 <p className="mt-1 font-numeric text-3xl font-bold text-foreground tabular-nums">
                   {adminData.auditLogs.length}
@@ -1321,10 +1345,13 @@ export default function AdminConsoleView({
                 </Link>
               </div>
             </div>
+            <p className="text-xs text-muted-foreground">
+              Select any queue above or in the top navigation to focus on one governance workflow at a time.
+            </p>
           </div>
         )}
 
-        {(initialSection === 'overview' || initialSection === 'verifications') && (
+        {initialSection === 'verifications' && (
           <section className="space-y-4">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <div className="flex items-center gap-2">
@@ -1575,7 +1602,7 @@ export default function AdminConsoleView({
           </section>
         )}
 
-        {(initialSection === 'overview' || initialSection === 'users') && (
+        {initialSection === 'users' && (
           <section className="space-y-6">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <div className="flex items-center gap-2">
@@ -2238,7 +2265,7 @@ export default function AdminConsoleView({
           </section>
         )}
 
-        {(initialSection === 'overview' || initialSection === 'approvals') && (
+        {initialSection === 'approvals' && (
           <section className="space-y-6">
             <div className="flex items-center gap-2">
               <Scale className="w-5 h-5 text-foreground" aria-hidden="true" />
@@ -2512,7 +2539,7 @@ export default function AdminConsoleView({
           </section>
         )}
 
-        {(initialSection === 'overview' || initialSection === 'appeals') && (
+        {initialSection === 'appeals' && (
           <section className="space-y-4">
             <div className="flex items-center gap-2">
               <Gavel className="w-5 h-5 text-foreground" aria-hidden="true" />
@@ -2620,7 +2647,7 @@ export default function AdminConsoleView({
           </section>
         )}
 
-        {(initialSection === 'overview' || initialSection === 'recoveries') && (
+        {initialSection === 'recoveries' && (
           <section className="space-y-4">
             <div className="flex items-center gap-2">
               <LifeBuoy className="w-5 h-5 text-foreground" aria-hidden="true" />
@@ -2813,7 +2840,7 @@ export default function AdminConsoleView({
           </section>
         )}
 
-        {(initialSection === 'overview' || initialSection === 'listings') && (
+        {initialSection === 'listings' && (
           <section className="space-y-4">
             <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
               <div className="flex items-center gap-2">
@@ -3079,7 +3106,7 @@ export default function AdminConsoleView({
           </section>
         )}
 
-        {(initialSection === 'overview' || initialSection === 'categories') && (
+        {initialSection === 'categories' && (
           <section className="space-y-6">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <div className="flex items-center gap-2">
@@ -3490,7 +3517,7 @@ export default function AdminConsoleView({
           </section>
         )}
 
-        {(initialSection === 'overview' || initialSection === 'content') && (
+        {initialSection === 'content' && (
           <AdminContentManager
             adminRole={adminData.adminRole}
             policies={adminData.policies ?? []}
@@ -3502,11 +3529,11 @@ export default function AdminConsoleView({
           />
         )}
 
-        {(initialSection === 'overview' || initialSection === 'attribution') && (
+        {initialSection === 'attribution' && (
           <AttributionCommissionAdminPanel />
         )}
 
-        {(initialSection === 'overview' || initialSection === 'audit_logs') && (
+        {initialSection === 'audit_logs' && (
           <section className="space-y-4">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <div className="flex items-center gap-2">

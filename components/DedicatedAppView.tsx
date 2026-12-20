@@ -50,6 +50,7 @@ export type DedicatedAppSection =
   | 'network-ancestry'
   | 'network-calculator'
   | 'wallet'
+  | 'wallet-withdraw'
   | 'wallet-ledger'
   | 'seller-hub'
   | 'seller-listings'
@@ -647,6 +648,14 @@ export default function DedicatedAppView({
             <WalletView
               snapshot={snapshot}
               viewMode="wallet"
+              onSnapshotUpdated={setSnapshot}
+            />
+          )}
+
+          {section === 'wallet-withdraw' && (
+            <WalletView
+              snapshot={snapshot}
+              viewMode="withdraw"
               onSnapshotUpdated={setSnapshot}
             />
           )}

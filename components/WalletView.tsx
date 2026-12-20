@@ -32,7 +32,7 @@ import { DismissibleNoticePanel } from './shared/DismissibleNoticePanel';
 
 interface WalletViewProps {
   snapshot: NairaScoutSnapshot;
-  viewMode?: 'all' | 'wallet' | 'ledger';
+  viewMode?: 'all' | 'wallet' | 'withdraw' | 'ledger';
   onSnapshotUpdated?: (next: NairaScoutSnapshot) => void;
 }
 
@@ -119,8 +119,12 @@ export default function WalletView({
     type: 'ok' | 'err';
     text: string;
   } | null>(null);
+  const [showAppealsSection, setShowAppealsSection] = useState(
+    () => (snapshot.wallet.onHoldKobo ?? 0) > 0 || (snapshot.wallet.activeOffsetKobo ?? 0) > 0
+  );
 
   const showWalletOverview = viewMode === 'all' || viewMode === 'wallet';
+  const showWithdraw = viewMode === 'all' || viewMode === 'withdraw';
   const showLedger = viewMode === 'all' || viewMode === 'ledger';
 
   const {
@@ -285,17 +289,29 @@ export default function WalletView({
     <div className="space-y-8">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-border pb-5">
         <h1 className="font-sans text-xl md:text-2xl font-bold tracking-tight text-foreground">
-          {viewMode === 'ledger' ? 'Financial Ledger' : 'Wallet'}
+          {viewMode === 'ledger'
+            ? 'Financial Ledger'
+            : viewMode === 'withdraw'
+              ? 'Withdraw Earnings'
+              : 'Wallet'}
         </h1>
         {viewMode === 'wallet' && (
-          <Link
-            href="/wallet/ledger"
-            className="text-xs font-semibold text-[#2E5339] dark:text-[#6E9470] hover:underline"
-          >
-            View Financial Ledger →
-          </Link>
+          <div className="flex flex-wrap items-center gap-3">
+            <Link
+              href="/wallet/withdraw"
+              className="px-3.5 py-2 text-xs font-semibold rounded-xl bg-[#2E5339] text-[#FFFFFF] dark:bg-[#3A6B49] hover:opacity-90"
+            >
+              Request Withdrawal
+            </Link>
+            <Link
+              href="/wallet/ledger"
+              className="text-xs font-semibold text-[#2E5339] dark:text-[#6E9470] hover:underline"
+            >
+              View Financial Ledger →
+            </Link>
+          </div>
         )}
-        {viewMode === 'ledger' && (
+        {(viewMode === 'ledger' || viewMode === 'withdraw') && (
           <Link
             href="/wallet"
             className="text-xs font-semibold text-[#2E5339] dark:text-[#6E9470] hover:underline"
@@ -402,28 +418,33 @@ export default function WalletView({
             </div>
           </section>
 
-          {/* Monthly Payout Policy, KYC Readiness & Withdrawal Request */}
-          <section className="bg-card border border-border rounded-2xl p-6 space-y-5">
-            <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-              <div className="lg:col-span-7 space-y-2">
+          {/* Focused Payout Timing & Primary Next Actions on /wallet */}
+          {viewMode === 'wallet' && (
+            <section className="bg-card border border-border rounded-2xl p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+              <div className="space-y-1.5">
                 <div className="flex items-center gap-2">
                   <ShieldCheck
                     className="w-4 h-4 text-[#5C7C5D] dark:text-[#6E9470]"
                     aria-hidden="true"
                   />
                   <h2 className="font-sans text-base font-semibold text-foreground">
-                    Payout — 15th of Each Month
+                    Next Payout Run — {wallet.nextPayoutDate}
                   </h2>
                 </div>
-                <p className="text-sm text-muted-foreground leading-relaxed">
-                  Commissions that became Available during the preceding calendar month qualify once
-                  cumulative eligible balance meets the ₦5,000 minimum, KYC is verified, and a
-                  same-name Nigerian bank account is confirmed. Balances are always verified directly
-                  from the authoritative ledger on the server.
+                <p className="text-xs text-muted-foreground max-w-xl leading-relaxed">
+                  Only balances that became Available in the preceding calendar month (Africa/Lagos)
+                  qualify for the 15th monthly payout once KYC, verified bank account, and ₦5,000
+                  minimum are met.
                 </p>
-                <div className="pt-2 flex flex-wrap gap-6 text-xs text-muted-foreground">
+                <div className="pt-1 flex flex-wrap gap-5 text-xs text-muted-foreground">
                   <span>
-                    KYC Identity:{' '}
+                    Eligible Now:{' '}
+                    <strong className="font-numeric text-foreground tabular-nums">
+                      {formatKoboToNaira(withdrawableNowKobo)}
+                    </strong>
+                  </span>
+                  <span>
+                    KYC:{' '}
                     <strong
                       className={
                         activeScout.kycVerified
@@ -435,102 +456,63 @@ export default function WalletView({
                     </strong>
                   </span>
                   <span>
-                    Bank Account:{' '}
-                    <strong className="text-foreground">{activeScout.bankSummary}</strong>
+                    Bank: <strong className="text-foreground">{activeScout.bankSummary}</strong>
                   </span>
-                  <span>
-                    Next Scheduled Run:{' '}
-                    <strong className="font-numeric text-foreground tabular-nums">
-                      {wallet.nextPayoutDate}
-                    </strong>
-                  </span>
-                </div>
-                <div className="flex flex-wrap items-center gap-4 pt-2">
-                  <Link
-                    href="/settings?tab=verification"
-                    className="px-4 py-2 text-xs font-semibold rounded-xl bg-secondary text-secondary-foreground border border-border hover:bg-muted"
-                  >
-                    Manage Bank &amp; KYC
-                  </Link>
-                  <Link
-                    href="/guide?policy=payout-policy"
-                    className="text-xs font-semibold text-foreground hover:underline"
-                  >
-                    Payout Policy →
-                  </Link>
                 </div>
               </div>
-
-              <form
-                onSubmit={handleRequestWithdrawal}
-                className="lg:col-span-5 border-t lg:border-t-0 lg:border-l border-border pt-4 lg:pt-0 lg:pl-6 space-y-3"
-              >
-                <div>
-                  <p className="text-xs text-muted-foreground">Eligible for Monthly Payout</p>
-                  <p className="font-numeric text-xl font-bold text-foreground tabular-nums mt-0.5">
-                    {formatKoboToNaira(withdrawableNowKobo)}
-                  </p>
-                  <p
-                    className={`text-xs font-medium mt-1 ${
-                      wallet.eligibleForNextPayout
-                        ? 'text-[#5C7C5D] dark:text-[#6E9470]'
-                        : 'text-muted-foreground'
-                    }`}
-                  >
-                    {wallet.eligibleForNextPayout
-                      ? 'Minimum ₦5,000 threshold satisfied'
-                      : 'Requires KYC, verified bank & ₦5,000 minimum'}
-                  </p>
-                </div>
-
-                <div>
-                  <label
-                    htmlFor="wallet-withdrawal-amount"
-                    className="block text-[11px] font-medium text-muted-foreground mb-1"
-                  >
-                    Withdrawal Amount (₦ · Leave blank for full Available balance)
-                  </label>
-                  <input
-                    id="wallet-withdrawal-amount"
-                    type="number"
-                    min={5000}
-                    step={100}
-                    value={withdrawAmountNaira}
-                    onChange={(e) => setWithdrawAmountNaira(e.target.value)}
-                    placeholder={`e.g. ${Math.max(5000, Math.floor(withdrawableNowKobo / 100))}`}
-                    className="w-full px-3.5 py-2 font-numeric text-sm bg-background text-foreground border border-input rounded-xl tabular-nums"
-                  />
-                </div>
-
-                {withdrawFeedback && (
-                  <p
-                    role="status"
-                    className={`text-xs font-medium ${
-                      withdrawFeedback.type === 'ok'
-                        ? 'text-[#5C7C5D] dark:text-[#6E9470]'
-                        : 'text-destructive'
-                    }`}
-                  >
-                    {withdrawFeedback.message}
-                  </p>
-                )}
-
-                <button
-                  type="submit"
-                  disabled={withdrawBusy || !canQueueWithdrawal}
-                  className="w-full px-4 py-2.5 text-xs font-semibold rounded-xl bg-[#2E5339] text-[#FFFFFF] dark:bg-[#3A6B49] hover:opacity-90 disabled:opacity-45 cursor-pointer"
+              <div className="flex flex-col sm:items-end gap-2 shrink-0">
+                <Link
+                  href="/wallet/withdraw"
+                  className="px-4 py-2.5 text-xs font-semibold text-center rounded-xl bg-[#2E5339] text-[#FFFFFF] dark:bg-[#3A6B49] hover:opacity-90"
                 >
-                  {withdrawBusy ? 'Queuing Request...' : 'Request Monthly Payout'}
-                </button>
-              </form>
-            </div>
-          </section>
+                  Request Withdrawal →
+                </Link>
+                <Link
+                  href="/wallet/ledger"
+                  className="px-4 py-2 text-xs font-semibold text-center rounded-xl border border-border bg-secondary text-secondary-foreground hover:bg-muted"
+                >
+                  Open Financial Ledger
+                </Link>
+              </div>
+            </section>
+          )}
 
-          <CommissionAppealsPanel
-            authenticated={snapshot.authenticated}
-            currentMonthAvailableKobo={wallet.currentMonthAvailableKobo ?? 0}
-            activeOffsetKobo={wallet.activeOffsetKobo ?? 0}
-          />
+          {viewMode === 'wallet' && (
+            <div className="space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <button
+                  type="button"
+                  onClick={() => setShowAppealsSection((prev) => !prev)}
+                  className="text-xs font-semibold text-[#2E5339] dark:text-[#6E9470] hover:underline cursor-pointer"
+                >
+                  {showAppealsSection
+                    ? 'Hide Holds, Recovery Offsets & Appeals'
+                    : 'Show Holds, Recovery Offsets & Appeals'}
+                </button>
+                <Link
+                  href="/guide?policy=payout-policy"
+                  className="text-xs font-semibold text-muted-foreground hover:text-foreground hover:underline"
+                >
+                  Payout Policy →
+                </Link>
+              </div>
+              {showAppealsSection && (
+                <CommissionAppealsPanel
+                  authenticated={snapshot.authenticated}
+                  currentMonthAvailableKobo={wallet.currentMonthAvailableKobo ?? 0}
+                  activeOffsetKobo={wallet.activeOffsetKobo ?? 0}
+                />
+              )}
+            </div>
+          )}
+
+          {viewMode === 'all' && (
+            <CommissionAppealsPanel
+              authenticated={snapshot.authenticated}
+              currentMonthAvailableKobo={wallet.currentMonthAvailableKobo ?? 0}
+              activeOffsetKobo={wallet.activeOffsetKobo ?? 0}
+            />
+          )}
 
           {/* NS-FND-001 & NS-FND-002: Platform Accounting Boundary & Earnings Disclosure */}
           <section className="bg-card border border-border rounded-2xl p-5 space-y-2 text-xs text-muted-foreground">
@@ -541,6 +523,159 @@ export default function WalletView({
             </p>
           </section>
         </>
+      )}
+
+      {showWithdraw && (
+        <section className="bg-card border border-border rounded-2xl p-6 space-y-6">
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+            <div className="lg:col-span-7 space-y-4">
+              <div className="space-y-1">
+                <div className="flex items-center gap-2">
+                  <ShieldCheck
+                    className="w-4 h-4 text-[#5C7C5D] dark:text-[#6E9470]"
+                    aria-hidden="true"
+                  />
+                  <h2 className="font-sans text-base font-semibold text-foreground">
+                    Payout Readiness Checklist
+                  </h2>
+                </div>
+                <p className="text-xs text-muted-foreground leading-relaxed">
+                  Complete all four checks below to queue your withdrawal for the{' '}
+                  <strong className="text-foreground">{wallet.nextPayoutDate}</strong> monthly
+                  payout run (15th of each month).
+                </p>
+              </div>
+
+              <ul className="space-y-2.5 text-xs">
+                {[
+                  {
+                    ok: activeScout.kycVerified,
+                    label: 'Identity (KYC) Verified',
+                    hint: activeScout.kycVerified
+                      ? 'Verified on file'
+                      : 'Complete KYC verification in Settings',
+                  },
+                  {
+                    ok: activeScout.bankVerified,
+                    label: 'Same-Name Nigerian Bank Account Confirmed',
+                    hint: activeScout.bankSummary,
+                  },
+                  {
+                    ok: withdrawableNowKobo >= wallet.minimumPayoutKobo,
+                    label: 'Minimum ₦5,000 Preceding-Month Available Balance',
+                    hint: `Currently eligible: ${formatKoboToNaira(withdrawableNowKobo)}`,
+                  },
+                  {
+                    ok: !remainingCooldown,
+                    label: 'No 24-Hour Post-Recovery Cooling-Off Lock',
+                    hint: remainingCooldown
+                      ? `${remainingCooldown} remaining`
+                      : 'Clear for payout requests',
+                  },
+                ].map((item) => (
+                  <li
+                    key={item.label}
+                    className={`p-3 rounded-xl border flex items-start justify-between gap-3 ${
+                      item.ok
+                        ? 'bg-[#F2F6F2] dark:bg-[#1F2E24] border-[#5C7C5D]/35'
+                        : 'bg-amber-500/10 border-amber-500/30'
+                    }`}
+                  >
+                    <div className="flex items-start gap-2.5">
+                      {item.ok ? (
+                        <CheckCircle2
+                          className="w-4 h-4 text-[#5C7C5D] dark:text-[#6E9470] shrink-0 mt-0.5"
+                          aria-hidden="true"
+                        />
+                      ) : (
+                        <Clock
+                          className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5"
+                          aria-hidden="true"
+                        />
+                      )}
+                      <div>
+                        <p className="font-semibold text-foreground">{item.label}</p>
+                        <p className="text-muted-foreground">{item.hint}</p>
+                      </div>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+
+              <div className="flex flex-wrap items-center gap-4 pt-1">
+                <Link
+                  href="/settings?tab=verification"
+                  className="px-4 py-2 text-xs font-semibold rounded-xl bg-secondary text-secondary-foreground border border-border hover:bg-muted"
+                >
+                  Manage Bank &amp; KYC
+                </Link>
+                <Link
+                  href="/wallet/ledger"
+                  className="text-xs font-semibold text-[#2E5339] dark:text-[#6E9470] hover:underline"
+                >
+                  Verify Ledger Entries →
+                </Link>
+              </div>
+            </div>
+
+            <form
+              onSubmit={handleRequestWithdrawal}
+              className="lg:col-span-5 border-t lg:border-t-0 lg:border-l border-border pt-4 lg:pt-0 lg:pl-6 space-y-4"
+            >
+              <div>
+                <p className="text-xs text-muted-foreground">Eligible for Monthly Payout</p>
+                <p className="font-numeric text-2xl font-bold text-foreground tabular-nums mt-0.5">
+                  {formatKoboToNaira(withdrawableNowKobo)}
+                </p>
+                {pendingWithdrawalKobo > 0 && (
+                  <p className="text-xs text-muted-foreground mt-1">
+                    {formatKoboToNaira(pendingWithdrawalKobo)} already queued for payout
+                  </p>
+                )}
+              </div>
+
+              <div>
+                <label
+                  htmlFor="wallet-withdrawal-amount"
+                  className="block text-[11px] font-medium text-muted-foreground mb-1"
+                >
+                  Withdrawal Amount (₦ · Leave blank for full eligible balance)
+                </label>
+                <input
+                  id="wallet-withdrawal-amount"
+                  type="number"
+                  min={5000}
+                  step={100}
+                  value={withdrawAmountNaira}
+                  onChange={(e) => setWithdrawAmountNaira(e.target.value)}
+                  placeholder={`e.g. ${Math.max(5000, Math.floor(withdrawableNowKobo / 100))}`}
+                  className="w-full px-3.5 py-2.5 font-numeric text-sm bg-background text-foreground border border-input rounded-xl tabular-nums"
+                />
+              </div>
+
+              {withdrawFeedback && (
+                <p
+                  role="status"
+                  className={`text-xs font-medium ${
+                    withdrawFeedback.type === 'ok'
+                      ? 'text-[#5C7C5D] dark:text-[#6E9470]'
+                      : 'text-destructive'
+                  }`}
+                >
+                  {withdrawFeedback.message}
+                </p>
+              )}
+
+              <button
+                type="submit"
+                disabled={withdrawBusy || !canQueueWithdrawal}
+                className="w-full px-4 py-3 text-xs font-semibold rounded-xl bg-[#2E5339] text-[#FFFFFF] dark:bg-[#3A6B49] hover:opacity-90 disabled:opacity-45 cursor-pointer"
+              >
+                {withdrawBusy ? 'Queuing Request...' : 'Confirm Payout Request'}
+              </button>
+            </form>
+          </div>
+        </section>
       )}
 
       {showLedger && (

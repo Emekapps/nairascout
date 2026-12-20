@@ -14,6 +14,7 @@ import {
   ReceiptText,
   Search,
   ShoppingCart,
+  SlidersHorizontal,
 } from '@/components/icons';
 import {
   getBuyerOrderStatusDisplay,
@@ -73,7 +74,16 @@ export default function OrdersDashboardView({
   const [busyOrderId, setBusyOrderId] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
   const [headerSearch, setHeaderSearch] = useState('');
+  const [filtersOpen, setFiltersOpen] = useState(false);
   const [nowMs, setNowMs] = useState<number>(0);
+
+  const activeAdvancedFilterCount = [
+    queryText.trim(),
+    sellerFilter.trim(),
+    fromDate,
+    toDate,
+    attributionFilter !== 'ALL' ? attributionFilter : '',
+  ].filter(Boolean).length;
 
   useEffect(() => {
     const timer = setTimeout(() => setNowMs(Date.now()), 0);
@@ -242,36 +252,58 @@ export default function OrdersDashboardView({
           </div>
         )}
 
-        {/* Status Filter Pills */}
-        <div className="-mx-1 px-1 overflow-x-auto scrollbar-none [&::-webkit-scrollbar]:hidden [-ms-overflow-style:none] [scrollbar-width:none]">
-          <div className="flex items-center gap-2 w-max text-xs">
-            {[
-              { id: 'ALL', label: `All (${summary.allCount})` },
-              { id: 'IN_PROGRESS', label: `In Progress (${summary.inProgressCount})` },
-              { id: 'Delivered', label: `Confirm Receipt (${summary.awaitingConfirmationCount})` },
-              { id: 'Completed', label: `Completed (${summary.completedCount})` },
-              { id: 'ISSUES', label: `Disputes & Refunds (${summary.disputedOrRefundedCount})` },
-            ].map((pill) => (
-              <button
-                key={pill.id}
-                type="button"
-                onClick={() => {
-                  setStatusFilter(pill.id);
-                  void fetchOrders({ statusOverride: pill.id });
-                }}
-                className={`px-3.5 py-2 rounded-full border whitespace-nowrap cursor-pointer transition-colors ${
-                  statusFilter === pill.id
-                    ? 'bg-[#2E5339] text-white border-[#2E5339] dark:bg-[#3A6B49] dark:border-[#3A6B49] font-semibold'
-                    : 'bg-card text-foreground border-border font-medium hover:bg-muted'
-                }`}
-              >
-                {pill.label}
-              </button>
-            ))}
+        {/* Status Filter Pills + Collapsible Search & Filters Toggle */}
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+          <div className="-mx-1 px-1 overflow-x-auto scrollbar-none [&::-webkit-scrollbar]:hidden [-ms-overflow-style:none] [scrollbar-width:none]">
+            <div className="flex items-center gap-2 w-max text-xs">
+              {[
+                { id: 'ALL', label: `All (${summary.allCount})` },
+                { id: 'IN_PROGRESS', label: `In Progress (${summary.inProgressCount})` },
+                { id: 'Delivered', label: `Confirm Receipt (${summary.awaitingConfirmationCount})` },
+                { id: 'Completed', label: `Completed (${summary.completedCount})` },
+                { id: 'ISSUES', label: `Disputes & Refunds (${summary.disputedOrRefundedCount})` },
+              ].map((pill) => (
+                <button
+                  key={pill.id}
+                  type="button"
+                  onClick={() => {
+                    setStatusFilter(pill.id);
+                    void fetchOrders({ statusOverride: pill.id });
+                  }}
+                  className={`px-3.5 py-2 rounded-full border whitespace-nowrap cursor-pointer transition-colors ${
+                    statusFilter === pill.id
+                      ? 'bg-[#2E5339] text-white border-[#2E5339] dark:bg-[#3A6B49] dark:border-[#3A6B49] font-semibold'
+                      : 'bg-card text-foreground border-border font-medium hover:bg-muted'
+                  }`}
+                >
+                  {pill.label}
+                </button>
+              ))}
+            </div>
           </div>
+
+          <button
+            type="button"
+            aria-expanded={filtersOpen}
+            onClick={() => setFiltersOpen((prev) => !prev)}
+            className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border text-xs font-semibold shrink-0 cursor-pointer transition-colors self-start sm:self-auto ${
+              filtersOpen || activeAdvancedFilterCount > 0
+                ? 'bg-[#F2F6F2] dark:bg-[#1F2E24] border-[#5C7C5D]/50 text-[#2E5339] dark:text-[#6E9470]'
+                : 'bg-card border-border text-foreground hover:bg-muted'
+            }`}
+          >
+            <SlidersHorizontal className="w-3.5 h-3.5" aria-hidden="true" />
+            <span>Search &amp; Filters</span>
+            {activeAdvancedFilterCount > 0 && (
+              <span className="px-1.5 py-0.5 rounded-full bg-[#2E5339] dark:bg-[#3A6B49] text-white font-numeric text-[10px] tabular-nums">
+                {activeAdvancedFilterCount}
+              </span>
+            )}
+          </button>
         </div>
 
-        {/* Search & Filters Bar */}
+        {/* Collapsible Search & Filters Bar */}
+        {filtersOpen && (
         <form
           onSubmit={(e) => {
             e.preventDefault();
@@ -364,6 +396,7 @@ export default function OrdersDashboardView({
             </label>
           </div>
         </form>
+        )}
 
         {/* Order Cards */}
         {orders.length === 0 ? (

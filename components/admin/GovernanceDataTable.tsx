@@ -3,12 +3,20 @@
 // NS-BPG-010 & NS-M13-010: Reusable sortable, searchable, paginated @tanstack/react-table for Admin governance records
 import { useState } from 'react';
 import {
-  flexRender,
-  getCoreRowModel,
-  getFilteredRowModel,
-  getPaginationRowModel,
-  getSortedRowModel,
-  useReactTable,
+  columnFilteringFeature,
+  createFilteredRowModel,
+  createPaginatedRowModel,
+  createSortedRowModel,
+  filterFn_includesString,
+  globalFilteringFeature,
+  rowPaginationFeature,
+  rowSortingFeature,
+  sortFn_alphanumeric,
+  sortFn_basic,
+  sortFn_datetime,
+  sortFn_text,
+  tableFeatures,
+  useTable,
   type ColumnDef,
   type SortingState,
 } from '@tanstack/react-table';
@@ -21,9 +29,35 @@ import {
   Search,
 } from '@/components/icons';
 
+export const governanceTableFeatures = tableFeatures({
+  columnFilteringFeature,
+  globalFilteringFeature,
+  rowSortingFeature,
+  rowPaginationFeature,
+  filteredRowModel: createFilteredRowModel(),
+  sortedRowModel: createSortedRowModel(),
+  paginatedRowModel: createPaginatedRowModel(),
+  filterFns: {
+    includesString: filterFn_includesString,
+  },
+  sortFns: {
+    alphanumeric: sortFn_alphanumeric,
+    basic: sortFn_basic,
+    datetime: sortFn_datetime,
+    text: sortFn_text,
+  },
+});
+
+export type GovernanceTableFeatures = typeof governanceTableFeatures;
+export type GovernanceColumnDef<TData extends object> = ColumnDef<
+  GovernanceTableFeatures,
+  TData,
+  any
+>;
+
 interface GovernanceDataTableProps<TData extends object> {
   data: TData[];
-  columns: ColumnDef<TData, any>[];
+  columns: GovernanceColumnDef<TData>[];
   searchPlaceholder?: string;
   emptyMessage: string;
   initialSorting?: SortingState;
@@ -41,9 +75,8 @@ export function GovernanceDataTable<TData extends object>({
   const [sorting, setSorting] = useState<SortingState>(initialSorting);
   const [globalFilter, setGlobalFilter] = useState('');
 
-  // TanStack Table returns dynamic row helpers; safe inside this client boundary
-  // eslint-disable-next-line react-hooks/incompatible-library
-  const table = useReactTable({
+  const table = useTable({
+    features: governanceTableFeatures,
     data,
     columns,
     state: {
@@ -53,10 +86,6 @@ export function GovernanceDataTable<TData extends object>({
     onSortingChange: setSorting,
     onGlobalFilterChange: setGlobalFilter,
     globalFilterFn: 'includesString',
-    getCoreRowModel: getCoreRowModel(),
-    getSortedRowModel: getSortedRowModel(),
-    getFilteredRowModel: getFilteredRowModel(),
-    getPaginationRowModel: getPaginationRowModel(),
     initialState: {
       pagination: {
         pageSize,
@@ -65,8 +94,8 @@ export function GovernanceDataTable<TData extends object>({
   });
 
   const filteredCount = table.getFilteredRowModel().rows.length;
-  const pageIndex = table.getState().pagination.pageIndex;
-  const activePageSize = table.getState().pagination.pageSize;
+  const pageIndex = table.state.pagination.pageIndex;
+  const activePageSize = table.state.pagination.pageSize;
   const pageCount = Math.max(1, table.getPageCount());
   const rangeStart = filteredCount === 0 ? 0 : pageIndex * activePageSize + 1;
   const rangeEnd = Math.min(filteredCount, (pageIndex + 1) * activePageSize);
@@ -126,7 +155,7 @@ export function GovernanceDataTable<TData extends object>({
                           onClick={header.column.getToggleSortingHandler()}
                           className="inline-flex items-center gap-1 hover:text-foreground cursor-pointer select-none"
                         >
-                          {flexRender(header.column.columnDef.header, header.getContext())}
+                          <table.FlexRender header={header} />
                           {sorted === 'asc' ? (
                             <ArrowUp className="w-3 h-3 text-[#2E5339] dark:text-[#6E9470]" aria-hidden="true" />
                           ) : sorted === 'desc' ? (
@@ -136,7 +165,7 @@ export function GovernanceDataTable<TData extends object>({
                           )}
                         </button>
                       ) : (
-                        flexRender(header.column.columnDef.header, header.getContext())
+                        <table.FlexRender header={header} />
                       )}
                     </th>
                   );
@@ -154,9 +183,9 @@ export function GovernanceDataTable<TData extends object>({
             ) : (
               table.getRowModel().rows.map((row) => (
                 <tr key={row.id} className="hover:bg-muted/35">
-                  {row.getVisibleCells().map((cell) => (
+                  {row.getAllCells().map((cell) => (
                     <td key={cell.id} className="px-3 py-2 whitespace-nowrap">
-                      {flexRender(cell.column.columnDef.cell, cell.getContext())}
+                      <table.FlexRender cell={cell} />
                     </td>
                   ))}
                 </tr>

@@ -2,7 +2,6 @@
 
 import { useMemo, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import type { ColumnDef } from '@tanstack/react-table';
 import {
   AlertTriangle,
   CheckCircle2,
@@ -13,7 +12,10 @@ import {
   ShieldAlert,
 } from '@/components/icons';
 import { formatKoboToNaira } from '@/lib/commission-engine';
-import { GovernanceDataTable } from './GovernanceDataTable';
+import {
+  GovernanceDataTable,
+  type GovernanceColumnDef,
+} from './GovernanceDataTable';
 
 type AdminGovOverview = {
   attributions: Array<{
@@ -181,7 +183,7 @@ export function AttributionCommissionAdminPanel() {
     (c) => c.status === 'PENDING_CHECKER'
   ).length;
 
-  const calculationColumns = useMemo<ColumnDef<AdminGovOverview['calculations'][number]>[]>(
+  const calculationColumns = useMemo<GovernanceColumnDef<AdminGovOverview['calculations'][number]>[]>(
     () => [
       {
         accessorKey: 'orderId',
@@ -239,7 +241,7 @@ export function AttributionCommissionAdminPanel() {
     []
   );
 
-  const attributionColumns = useMemo<ColumnDef<AdminGovOverview['attributions'][number]>[]>(
+  const attributionColumns = useMemo<GovernanceColumnDef<AdminGovOverview['attributions'][number]>[]>(
     () => [
       {
         accessorFn: (row) => row.orderId ?? '—',
@@ -292,7 +294,7 @@ export function AttributionCommissionAdminPanel() {
     []
   );
 
-  const assessmentColumns = useMemo<ColumnDef<AdminGovOverview['assessments'][number]>[]>(
+  const assessmentColumns = useMemo<GovernanceColumnDef<AdminGovOverview['assessments'][number]>[]>(
     () => [
       {
         accessorKey: 'orderId',
@@ -345,7 +347,7 @@ export function AttributionCommissionAdminPanel() {
     []
   );
 
-  const reconciliationColumns = useMemo<ColumnDef<AdminGovOverview['reconciliations'][number]>[]>(
+  const reconciliationColumns = useMemo<GovernanceColumnDef<AdminGovOverview['reconciliations'][number]>[]>(
     () => [
       {
         accessorKey: 'reportType',
